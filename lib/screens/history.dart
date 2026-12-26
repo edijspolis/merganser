@@ -647,7 +647,7 @@ class _RowState extends State<_Row> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          c.summary.isEmpty ? 'No message' : c.summary,
+          c.summary,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: Type.ui(size: 17, weight: FontWeight.w600, height: 24 / 17, color: on ? Ink.ink : Ink.foam),
@@ -676,7 +676,7 @@ class _RowState extends State<_Row> {
                   ),
                 Expanded(
                   child: Text(
-                    '$who, $when',
+                    c.known ? '$who, $when' : when,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Type.ui(size: 14, color: dim),

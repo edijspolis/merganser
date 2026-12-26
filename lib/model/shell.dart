@@ -192,6 +192,7 @@ class Shell extends ChangeNotifier {
   bool _peeking = false;
 
   Future<void> peekAll() async {
+    unawaited(_findPlaces());
     if (_peeking) return;
     _peeking = true;
     final queue = [for (final r in settings.repositories) r.path];
@@ -203,7 +204,7 @@ class Shell extends ChangeNotifier {
           lost.remove(path);
         } on Problem catch (p) {
           peeks.remove(path);
-          lost[path] = Directory(path).existsSync() ? p.message : 'This folder is gone';
+          lost[path] = await Directory(path).exists() ? p.message : 'This folder is gone';
         }
         _tell();
       }
@@ -218,8 +219,14 @@ class Shell extends ChangeNotifier {
 
   Future<void> open(String folder) async {
     if (opening != null) return;
-    final path = _real(folder);
-    if (desk?.path == path) return goTo(desk!.place);
+    opening = folder;
+    _tell();
+    final path = await _real(folder);
+    if (_gone) return;
+    if (desk?.path == path) {
+      opening = null;
+      return goTo(desk!.place);
+    }
     opening = path;
     _tell();
     try {
@@ -244,6 +251,7 @@ class Shell extends ChangeNotifier {
       _library = false;
       hush();
     } on Problem catch (p) {
+      final there = await Directory(path).exists();
       say(switch (p.kind) {
         ProblemKind.untrusted => Message(
           '${baseName(path)} belongs to someone else on this computer. Opening it can run programs they put there.',
@@ -251,7 +259,7 @@ class Shell extends ChangeNotifier {
           onAction: () => _then(() => trustFolder(path: path), path),
           trouble: true,
         ),
-        ProblemKind.notARepository when Directory(path).existsSync() => Message(
+        ProblemKind.notARepository when there => Message(
           'There is no repository in ${baseName(path)}',
           action: 'Start one there',
           onAction: () => _then(() => startRepository(path: path), path),
@@ -329,13 +337,24 @@ class Shell extends ChangeNotifier {
   double cloned = 0;
   Timer? _clock;
 
-  /// Where most repositories are, for folder pickers to start at.
-  String get _usualPlace {
-    final near = settings.repositories.map((r) => folderName(r.path)).where((f) => Directory(f).existsSync() && !f.startsWith(settings.folder)).firstOrNull;
-    return near ?? Settings.home();
-  }
+  /// Where most repositories are, for folder pickers to start at, and where clones go.
+  String _usualPlace = Settings.home(), cloneInto = Settings.home();
 
-  String get cloneInto => settings.cloneInto != null && Directory(settings.cloneInto!).existsSync() ? settings.cloneInto! : _usualPlace;
+  /// Looks which of those folders exist. That can take a while when a disk sleeps, so nothing on screen waits for it.
+  Future<void> _findPlaces() async {
+    var usual = Settings.home();
+    for (final r in [...settings.repositories]) {
+      final folder = folderName(r.path);
+      if (folder.startsWith(settings.folder) || !await Directory(folder).exists()) continue;
+      usual = folder;
+      break;
+    }
+    final chosen = settings.cloneInto, into = chosen != null && await Directory(chosen).exists() ? chosen : usual;
+    if (_gone || (usual == _usualPlace && into == cloneInto)) return;
+    _usualPlace = usual;
+    cloneInto = into;
+    _tell();
+  }
 
   Future<void> chooseCloneInto() async {
     final folder = await getDirectoryPath(initialDirectory: cloneInto, confirmButtonText: 'Clone into this folder');
@@ -343,6 +362,7 @@ class Shell extends ChangeNotifier {
     settings
       ..cloneInto = folder
       ..save();
+    cloneInto = folder;
     _tell();
   }
 
@@ -362,6 +382,7 @@ class Shell extends ChangeNotifier {
     });
     _tell();
     try {
+      await _findPlaces();
       final path = await work.run(url: from, parent: cloneInto);
       if (_gone) return;
       url.clear();
@@ -379,9 +400,9 @@ class Shell extends ChangeNotifier {
 }
 
 /// Where a path really leads: no links, no dots, no slash at the end.
-String _real(String path) {
+Future<String> _real(String path) async {
   try {
-    return Directory(path).resolveSymbolicLinksSync();
+    return await Directory(path).resolveSymbolicLinks();
   } on FileSystemException {
     return path;
   }

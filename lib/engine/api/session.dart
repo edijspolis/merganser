@@ -17,9 +17,12 @@ Future<Session> openSession({required String path}) =>
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Look>>
 abstract class Look implements RustOpaqueInterface {
   /// The row a commit is on.
+  Future<List<CommitRow>> readRows({required int start, required int count});
+
   int? rowOf({required String id});
 
-  /// Quick enough to call while drawing.
+  /// Quick enough to call while drawing, as it never waits for the disk. Texts that [`Look::read_rows`] hasn't read
+  /// yet are missing.
   List<CommitRow> rows({required int start, required int count});
 
   /// Rows whose message, author or hash contains every word of `text`.

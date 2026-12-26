@@ -11,7 +11,7 @@ use gix::ObjectId;
 use super::cli::{self, look};
 use super::fault::unreadable;
 use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
-use super::history::{History, Mark, MarkKind};
+use super::history::{History, Known, Mark, MarkKind};
 use super::{Fault, FaultKind, Outcome};
 
 /// With more branches than this, only the most recently used ones get a line.
@@ -24,6 +24,7 @@ pub struct Repo {
     /// A branch keeps its colour for as long as the repository is open.
     colors: Mutex<HashMap<String, u8>>,
     last: Mutex<Option<Arc<History>>>,
+    known: Known,
 }
 
 /// What is checked out. No `id` means the first commit is still to come, no `branch` means a bare commit is checked out.
@@ -107,7 +108,7 @@ impl Repo {
         let mut next = || lines.next().ok_or_else(|| Fault::other("Git gave an answer that makes no sense.").detail(text.clone()));
         let (root, git_dir, common) = (next()?, next()?, next()?);
         let common_dir = if common.is_absolute() { common } else { path.join(common) };
-        Ok(Repo { root, git_dir, common_dir, colors: Mutex::default(), last: Mutex::default() })
+        Ok(Repo { root, git_dir, common_dir, colors: Mutex::default(), last: Mutex::default(), known: Known::default() })
     }
 
     /// Tells git that this folder is fine to work in, although another user owns it.
@@ -317,7 +318,7 @@ impl Repo {
         tags.iter().for_each(|(name, id)| mark(id, name, MarkKind::Tag, MAIN_COLOR));
 
         let you = repo.config_snapshot().string("user.email").map(|e| e.to_str_lossy().to_lowercase());
-        let history = Arc::new(History::new(repo.clone().into_sync(), graph, marks, mine, head_row, you));
+        let history = Arc::new(History::new(repo.clone().into_sync(), graph, marks, mine, head_row, you, self.known.clone()));
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(history.clone());
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());

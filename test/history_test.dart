@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -331,6 +333,19 @@ void main() {
     await lab.until(() => lab.shell.message?.text == 'Replaced origin/storm-alerts with yours', 'the push');
     expect(await there(), startsWith(await lab.git(['rev-parse', 'HEAD'])));
     expect(find.text('Fetch'), findsOneWidget);
+    await lab.close();
+  });
+
+  testWidgets('reads far away commits once they are on screen', (t) async {
+    final lab = await Lab.open(t);
+    await t.runAsync(() => Process.run('sh', ['-c', 'for i in \$(seq 400); do git commit --quiet --allow-empty -m "Far \$i"; done'], workingDirectory: lab.repo));
+    await lab.refresh();
+    await lab.until(() => lab.desk.count > 400, 'the commits');
+    final far = lab.desk.rowOf(await lab.git(['rev-parse', 'HEAD~300']))!;
+    expect(lab.desk.row(far).known, false);
+    expect(lab.desk.row(far).parents, 1);
+    await lab.until(() => lab.desk.row(far).known, 'the text');
+    expect(lab.desk.row(far).summary, 'Far 100');
     await lab.close();
   });
 

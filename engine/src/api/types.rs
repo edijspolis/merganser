@@ -188,6 +188,8 @@ pub struct RefName {
 #[derive(Debug, Clone)]
 pub struct CommitRow {
     pub id: String,
+    /// The texts are read. Until then they are empty.
+    pub known: bool,
     pub summary: String,
     pub author: String,
     pub email: String,
@@ -208,6 +210,7 @@ impl From<history::Row> for CommitRow {
     fn from(r: history::Row) -> Self {
         CommitRow {
             id: r.id.to_string(),
+            known: r.known,
             summary: r.summary,
             author: r.author,
             email: r.email,

@@ -109,7 +109,7 @@ impl Bench {
 
     pub fn rows(&self) -> Vec<Row> {
         let s = self.look();
-        s.history.rows(0, u32::MAX)
+        s.history.read(0, u32::MAX)
     }
 
     /// Every changed file as `kind path +added -removed`, with a star when it's staged.

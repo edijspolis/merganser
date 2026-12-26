@@ -55,13 +55,18 @@ impl Look {
         }
     }
 
-    /// Quick enough to call while drawing.
+    /// Quick enough to call while drawing, as it never waits for the disk. Texts that [`Look::read_rows`] hasn't read
+    /// yet are missing.
     #[frb(sync)]
     pub fn rows(&self, start: u32, count: u32) -> Vec<CommitRow> {
         self.history.rows(start, count).into_iter().map(Into::into).collect()
     }
 
     /// The row a commit is on.
+    pub fn read_rows(&self, start: u32, count: u32) -> Vec<CommitRow> {
+        self.history.read(start, count).into_iter().map(Into::into).collect()
+    }
+
     #[frb(sync)]
     pub fn row_of(&self, id: String) -> Option<u32> {
         self.history.graph.row(&ObjectId::from_hex(id.as_bytes()).ok()?)
@@ -92,6 +97,9 @@ impl Session {
     /// Looks at branches and history. `limit` 0 means all of it.
     pub fn look(&self, limit: u32) -> Result<Look, Problem> {
         let snapshot = self.repo.snapshot(if limit == 0 { usize::MAX } else { limit as usize })?;
+        // what is on screen first: the newest commits, and those around the one you're on
+        snapshot.history.read(0, 192);
+        snapshot.history.read(snapshot.history.head_row.unwrap_or(0).saturating_sub(64), 192);
         Ok(Look { history: snapshot.history.clone(), snapshot })
     }
 

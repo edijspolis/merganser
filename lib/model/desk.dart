@@ -208,12 +208,14 @@ class Desk extends ChangeNotifier {
     }
   }
 
-  void _report(Problem p) {
-    if (!_gone) say(_about(p));
+  Future<void> _report(Problem p) async {
+    final about = await _about(p);
+    if (!_gone) say(about);
   }
 
   /// When the folder is gone, that explains every other problem.
-  Message _about(Problem p) => Directory(path).existsSync() ? Message(p.message, detail: p.detail, trouble: true) : Message('The folder ${baseName(path)} is gone', detail: path, trouble: true);
+  Future<Message> _about(Problem p) async =>
+      await Directory(path).exists() ? Message(p.message, detail: p.detail, trouble: true) : Message('The folder ${baseName(path)} is gone', detail: path, trouble: true);
 
   // ---- history ----
 
@@ -228,8 +230,17 @@ class Desk extends ChangeNotifier {
     if (rows == null) {
       rows = _pages[n] = _look.rows(start: n * _page, count: _page);
       if (_pages.length > 24) _pages.remove(_pages.keys.first);
+      if (rows.any((r) => !r.known)) unawaited(_readPage(n));
     }
     return rows[i % _page];
+  }
+
+  /// Reads the texts of a page that is on screen without them. The disk may take its time, and the window goes on.
+  Future<void> _readPage(int n) async {
+    final look = _look, rows = await look.readRows(start: n * _page, count: _page);
+    if (_gone || !identical(look, _look) || !_pages.containsKey(n)) return;
+    _pages[n] = rows;
+    _tell();
   }
 
   /// How many commits came in on top with the last look, and a number that says it was a new one.
@@ -335,7 +346,8 @@ class Desk extends ChangeNotifier {
     final look = _look, found = await look.search(text: text);
     // a newer look came in while searching
     if (!identical(look, _look)) return find(text, most);
-    return [for (final r in found.take(most)) row(r)];
+    final rows = await [for (final r in found.take(most)) look.readRows(start: r, count: 1)].wait;
+    return [for (final r in rows) ...r];
   }
 
   // ---- changes ----
@@ -856,7 +868,7 @@ class Desk extends ChangeNotifier {
       if (p.kind == ProblemKind.noIdentity && onNoIdentity != null) {
         onNoIdentity!(() => unawaited(_run(word, work, instead: instead)));
       } else {
-        say(instead?.call(p) ?? _about(p));
+        say(instead?.call(p) ?? await _about(p));
       }
       unawaited(refresh());
       return false;

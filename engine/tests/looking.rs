@@ -50,7 +50,7 @@ fn the_sample_looks_like_the_design() {
     let s = b.look();
     assert!(s.history.graph.complete);
     lines_arrive(&s.history.graph);
-    let rows = s.history.rows(0, 99);
+    let rows = s.history.read(0, 99);
     let lanes: Vec<(&str, u16)> = rows.iter().map(|r| (r.summary.as_str(), r.lane)).collect();
     assert_eq!(
         lanes,
@@ -100,7 +100,7 @@ fn colours_stay_when_you_switch() {
     let s = b.look();
     let of = |n: &str| s.branches.iter().find(|b| b.name == n).unwrap().color;
     assert_eq!((of("storm-alerts"), of("main"), of("offline-tables"), of("moon-phase-fix")), (1, 0, 2, 3));
-    assert_eq!((s.branches[0].name.as_str(), s.history.rows(2, 1)[0].lane), ("offline-tables", 1));
+    assert_eq!((s.branches[0].name.as_str(), s.history.read(2, 1)[0].lane), ("offline-tables", 1));
     assert_eq!(s.stash.as_ref().map(|s| s.count), Some(1));
     lines_arrive(&s.history.graph);
 }
@@ -256,7 +256,7 @@ fn detached_shallow_and_linked() {
     assert_ne!(second.repo.pulse(), before);
     let s = second.look();
     assert_eq!((s.head.branch.is_none(), s.branches.iter().any(|b| b.here)), (true, false));
-    assert!(s.history.rows(0, 99).iter().any(|r| r.here && r.marks.iter().any(|m| m.name == "HEAD")));
+    assert!(s.history.read(0, 99).iter().any(|r| r.here && r.marks.iter().any(|m| m.name == "HEAD")));
     lines_arrive(&s.history.graph);
 
     let server = format!("file://{}", lab.path("tidewatch-server.git").display());
@@ -275,7 +275,7 @@ fn branches_that_only_the_server_has() {
     let s = lab.open("copy").look();
     let names: Vec<_> = s.branches.iter().map(|b| (b.name.as_str(), b.remote_only)).collect();
     assert_eq!(names, [("main", false), ("origin/offline-tables", true), ("origin/storm-alerts", true), ("origin/moon-phase-fix", true)]);
-    let rows = s.history.rows(0, 1);
+    let rows = s.history.read(0, 1);
     assert_eq!(rows[0].marks.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["main"], "origin/main says nothing new here");
 }
 
@@ -321,7 +321,7 @@ fn odd_histories() {
     b.git(&["merge", "-q", "--no-edit", "--allow-unrelated-histories", "other"]);
     let s = b.look();
     assert_eq!(s.history.graph.len(), 7);
-    assert!(s.history.rows(0, 9).iter().any(|r| r.parents == 3));
+    assert!(s.history.read(0, 9).iter().any(|r| r.parents == 3));
     lines_arrive(&s.history.graph);
     for part in 1..7 {
         lines_arrive(&b.repo.snapshot(part).unwrap().history.graph);
@@ -411,4 +411,20 @@ fn notices_what_is_under_way() {
     assert!(!try_run(&b.repo.root, &["rebase", "main"]).0);
     assert_eq!(b.look().doing, Some(Doing::Rebase));
     assert!(matches!(diff::detail(&b.repo.gix().unwrap(), None, b.look().head.id.unwrap()).unwrap().files[0].kind, ChangeKind::Edited | ChangeKind::New));
+}
+
+#[test]
+fn drawing_never_reads_from_the_disk() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let first = b.look().history;
+    assert!(first.rows(0, 99).iter().all(|r| !r.known && r.summary.is_empty() && !r.links.is_empty() | (r.parents == 0)));
+    let read = first.read(0, 3);
+    assert!(read.iter().all(|r| r.known && !r.summary.is_empty()));
+    // the next look knows them already, even when the disk is gone
+    let next = b.look().history;
+    std::fs::rename(b.repo.git_dir.join("objects"), b.repo.git_dir.join("away")).unwrap();
+    let rows = next.rows(0, 4);
+    assert_eq!(rows.iter().map(|r| r.known).collect::<Vec<_>>(), [true, true, true, false]);
+    assert_eq!(rows[0].summary, read[0].summary);
 }

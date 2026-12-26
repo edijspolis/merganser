@@ -62,26 +62,50 @@ class Settings {
   /// Saves in a moment, so that a burst of changes is written once.
   void save() {
     _soon?.cancel();
-    _soon = Timer(const Duration(milliseconds: 400), saveNow);
+    _soon = Timer(const Duration(milliseconds: 400), _write);
   }
 
+  String get _text => const JsonEncoder.withIndent('  ').convert({
+    'repositories': [
+      for (final r in repositories) {'path': r.path, 'opened': r.opened},
+    ],
+    'last': last,
+    'cloneInto': cloneInto,
+    'sideBySide': sideBySide,
+    'stillWater': stillWater,
+    'drafts': drafts,
+  });
+
+  Future<void>? _writing;
+  bool _closed = false;
+
+  /// Writes without making the window wait for the disk, one time after the other.
+  Future<void> _write() async {
+    while (_writing != null) {
+      await _writing;
+    }
+    if (_closed) return;
+    final text = _text;
+    await (_writing = () async {
+      try {
+        await Directory(folder).create(recursive: true);
+        // written next to the old one first, so a crash can't leave half a file
+        final next = await File('${_file.path}.new').writeAsString(text, flush: true);
+        if (!_closed) await next.rename(_file.path);
+      } on FileSystemException {
+        // a full or read-only disk must not stop anyone from working
+      }
+    }().whenComplete(() => _writing = null));
+  }
+
+  /// Writes for the last time, before the app goes away.
   void saveNow() {
     _soon?.cancel();
-    final text = const JsonEncoder.withIndent('  ').convert({
-      'repositories': [
-        for (final r in repositories) {'path': r.path, 'opened': r.opened},
-      ],
-      'last': last,
-      'cloneInto': cloneInto,
-      'sideBySide': sideBySide,
-      'stillWater': stillWater,
-      'drafts': drafts,
-    });
+    _closed = true;
     try {
       Directory(folder).createSync(recursive: true);
-      // written next to the old one first, so a crash can't leave half a file
-      File('${_file.path}.new')
-        ..writeAsStringSync(text, flush: true)
+      File('${_file.path}.last')
+        ..writeAsStringSync(_text, flush: true)
         ..renameSync(_file.path);
     } on FileSystemException {
       // a full or read-only disk must not stop anyone from working

@@ -80,7 +80,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     if (shell.screen != _screen) {
       _screen = shell.screen;
       _from = _share;
-      _slide.duration = MotionScope.time(context, 600);
+      _slide.duration = MotionScope.time(context, 320);
       _slide.forward(from: 0);
       // typing shouldn't go to a field that is out of sight
       FocusManager.instance.primaryFocus?.unfocus();
@@ -167,14 +167,17 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
                         switch (_screen) {
                           Screen.changes => Rise(
                             key: const ValueKey('changes'),
+                            ms: 250,
                             child: ChangesScreen(shell: shell, desk: desk!),
                           ),
                           Screen.merge => Rise(
                             key: const ValueKey('merge'),
+                            ms: 250,
                             child: MergeScreen(desk: desk!, keys: _mergeKeys),
                           ),
                           Screen.repositories => Rise(
                             key: const ValueKey('repositories'),
+                            ms: 250,
                             child: RepositoriesScreen(shell: shell),
                           ),
                           Screen.history => const SizedBox(),

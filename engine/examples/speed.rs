@@ -24,7 +24,7 @@ fn main() {
     println!("{:<34}{:>9} lanes, {} branches, {} hidden", "", g.widest, all.branches.len(), all.hidden);
     for start in [0, g.len() as u32 / 2, g.len().saturating_sub(40) as u32] {
         let t = Instant::now();
-        all.history.rows(start, 40);
+        all.history.read(start, 40);
         time(&format!("40 rows from {start}"), t);
     }
     let t = Instant::now();

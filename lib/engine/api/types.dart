@@ -282,6 +282,9 @@ class CommitInfo {
 
 class CommitRow {
   final String id;
+
+  /// The texts are read. Until then they are empty.
+  final bool known;
   final String summary;
   final String author;
   final String email;
@@ -301,6 +304,7 @@ class CommitRow {
 
   const CommitRow({
     required this.id,
+    required this.known,
     required this.summary,
     required this.author,
     required this.email,
@@ -318,6 +322,7 @@ class CommitRow {
   @override
   int get hashCode =>
       id.hashCode ^
+      known.hashCode ^
       summary.hashCode ^
       author.hashCode ^
       email.hashCode ^
@@ -337,6 +342,7 @@ class CommitRow {
       other is CommitRow &&
           runtimeType == other.runtimeType &&
           id == other.id &&
+          known == other.known &&
           summary == other.summary &&
           author == other.author &&
           email == other.email &&

@@ -1,7 +1,7 @@
 //! A finished look at history. It never changes; a newer look replaces it.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use gix::bstr::ByteSlice;
 use gix::ObjectId;
@@ -28,6 +28,8 @@ pub struct Mark {
 #[derive(Clone, Debug)]
 pub struct Row {
     pub id: ObjectId,
+    /// The texts are read. Until then they are empty.
+    pub known: bool,
     pub summary: String,
     pub author: String,
     pub email: String,
@@ -46,6 +48,17 @@ pub struct Row {
     pub links: Vec<u32>,
 }
 
+/// What a commit says and who wrote it.
+#[derive(Debug, Default)]
+pub struct Words {
+    summary: String,
+    author: String,
+    email: String,
+}
+
+/// The texts read so far. Commits never change, so one look can hand them on to the next.
+pub type Known = Arc<Mutex<HashMap<ObjectId, Arc<Words>>>>;
+
 pub struct History {
     pub graph: Graph,
     pub head_row: Option<u32>,
@@ -55,36 +68,57 @@ pub struct History {
     shared: gix::ThreadSafeRepository,
     /// Kept warm for reading rows while scrolling.
     reader: Mutex<gix::Repository>,
+    known: Known,
 }
 
 impl History {
-    pub fn new(shared: gix::ThreadSafeRepository, graph: Graph, marks: HashMap<u32, Vec<Mark>>, mine: Bits, head_row: Option<u32>, you: Option<String>) -> Self {
+    pub fn new(shared: gix::ThreadSafeRepository, graph: Graph, marks: HashMap<u32, Vec<Mark>>, mine: Bits, head_row: Option<u32>, you: Option<String>, known: Known) -> Self {
         let mut reader = shared.to_thread_local();
         reader.object_cache_size_if_unset(2 * 1024 * 1024);
-        History { graph, head_row, you, marks, mine, shared, reader: Mutex::new(reader) }
+        History { graph, head_row, you, marks, mine, shared, reader: Mutex::new(reader), known }
     }
 
-    /// Reads a window of rows. A screenful takes well under a millisecond, so this may run while drawing.
+    /// A window of rows, without touching the disk: this runs while drawing, and a disk that is busy or asleep would
+    /// stop the whole window. Rows nobody has [read](Self::read) yet come without their texts.
     pub fn rows(&self, start: u32, count: u32) -> Vec<Row> {
-        let repo = self.reader.lock().unwrap_or_else(|e| e.into_inner());
-        let end = (start.saturating_add(count) as usize).min(self.graph.len()) as u32;
-        (start..end).map(|row| self.read_row(&repo, row)).collect()
+        let known = self.known();
+        self.range(start, count).map(|row| self.row(row, known.get(&self.graph.ids[row as usize]).map(|w| &**w))).collect()
     }
 
-    fn read_row(&self, repo: &gix::Repository, row: u32) -> Row {
-        let (g, r) = (&self.graph, row as usize);
-        let (mut summary, mut author, mut email) = (String::from("This commit can't be read"), String::new(), String::new());
-        if let Ok(commit) = repo.find_commit(g.ids[r]) {
-            summary = commit.message().map(|m| m.summary().to_str_lossy().into_owned()).unwrap_or_default();
-            if let Ok(a) = commit.author() {
-                (author, email) = (a.name.trim().to_str_lossy().into_owned(), a.email.trim().to_str_lossy().into_owned());
-            }
+    /// The same with every text, from the disk if need be.
+    pub fn read(&self, start: u32, count: u32) -> Vec<Row> {
+        let missing: Vec<ObjectId> = {
+            let known = self.known();
+            self.range(start, count).map(|r| self.graph.ids[r as usize]).filter(|id| !known.contains_key(id)).collect()
+        };
+        if !missing.is_empty() {
+            let words: Vec<_> = {
+                let repo = self.reader.lock().unwrap_or_else(|e| e.into_inner());
+                missing.into_iter().map(|id| (id, Arc::new(words(&repo, id)))).collect()
+            };
+            self.known().extend(words);
         }
+        self.rows(start, count)
+    }
+
+    fn known(&self) -> MutexGuard<'_, HashMap<ObjectId, Arc<Words>>> {
+        self.known.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn range(&self, start: u32, count: u32) -> std::ops::Range<u32> {
+        start..(start.saturating_add(count) as usize).min(self.graph.len()) as u32
+    }
+
+    fn row(&self, row: u32, words: Option<&Words>) -> Row {
+        let (g, r) = (&self.graph, row as usize);
+        let text = |of: fn(&Words) -> &String| words.map(of).cloned().unwrap_or_default();
+        let email = text(|w| &w.email);
         Row {
             id: g.ids[r],
+            known: words.is_some(),
             you: self.is_you(&email),
-            summary: if summary.trim().is_empty() { "No message".into() } else { summary },
-            author,
+            summary: text(|w| &w.summary),
+            author: text(|w| &w.author),
             email,
             time: g.times[r],
             parents: g.parents(row).len() as u32,
@@ -143,4 +177,14 @@ impl History {
         })?;
         Ok(found.concat())
     }
+}
+
+fn words(repo: &gix::Repository, id: ObjectId) -> Words {
+    let Ok(commit) = repo.find_commit(id) else {
+        return Words { summary: "This commit can't be read".into(), ..Words::default() };
+    };
+    let summary = commit.message().map(|m| m.summary().to_str_lossy().into_owned()).unwrap_or_default();
+    let summary = if summary.trim().is_empty() { "No message".into() } else { summary };
+    let (author, email) = commit.author().map(|a| (a.name.trim().to_str_lossy().into_owned(), a.email.trim().to_str_lossy().into_owned())).unwrap_or_default();
+    Words { summary, author, email }
 }
