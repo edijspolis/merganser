@@ -26,7 +26,7 @@ class ChangesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final changes = desk.changes;
     if (changes == null) return const SizedBox();
-    if (changes.isEmpty && desk.clashes.isEmpty) return _Nothing(desk);
+    if (changes.isEmpty && desk.clashes.isEmpty && desk.amending == null) return _Nothing(desk);
     final ticked = desk.ticked;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -209,62 +209,90 @@ class _Panel extends StatelessWidget {
   final Desk desk;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    clipBehavior: Clip.none,
-    children: [
-      // the list fades out as it goes under
-      const Positioned(
-        top: -26,
-        left: 0,
-        right: 0,
-        height: 27,
-        child: IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00051e1a), Color(0xff051e1a)]),
+  Widget build(BuildContext context) {
+    final amending = desk.amending != null;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // the list fades out as it goes under
+        const Positioned(
+          top: -26,
+          left: 0,
+          right: 0,
+          height: 27,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00051e1a), Color(0xff051e1a)]),
+              ),
             ),
           ),
         ),
-      ),
-      Container(
-        color: const Color(0xff051e1a),
-        padding: const EdgeInsets.fromLTRB(20, 2, 20, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Message', style: Type.ui(weight: FontWeight.w600)),
-            const SizedBox(height: 10),
-            FieldFrame(
-              child: Field(
-                controller: desk.message,
-                label: 'Message',
-                hint: 'What did you change?',
-                lines: 3,
-                style: Type.ui(size: 17),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        Container(
+          color: const Color(0xff051e1a),
+          padding: const EdgeInsets.fromLTRB(20, 2, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(amending ? 'Message of the last commit' : 'Message', style: Type.ui(weight: FontWeight.w600)),
+                  ),
+                  if (desk.state.head != null && !desk.merging)
+                    Tap(
+                      onTap: desk.busy != null ? null : (amending ? desk.stopAmending : desk.startAmending),
+                      radius: 12,
+                      height: 36,
+                      center: true,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        amending ? 'Stop amending' : 'Amend last commit',
+                        style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.calm),
+                      ),
+                    ),
+                ],
               ),
-            ),
-            const SizedBox(height: 10),
-            ListenableBuilder(
-              listenable: desk.message,
-              builder: (_, _) {
-                final blocked = desk.blocked;
-                return MainButton(blocked ?? 'Commit ${plural(desk.ticked, 'file')} to ${desk.hereName}', onTap: blocked != null || desk.busy != null ? null : desk.commit);
-              },
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Expanded(child: _Quiet('Stash everything for later', desk.busy != null || desk.merging || (desk.changes?.isEmpty ?? true) ? null : desk.stash)),
-                if (desk.state.stash != null) Expanded(child: _Quiet('Bring back the stash', desk.busy != null || desk.merging ? null : desk.unstash)),
-              ],
-            ),
-          ],
+              const SizedBox(height: 4),
+              if (amending && desk.published)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text('${desk.here!.upstream} has this commit already, so you\'ll have to force push after this.', style: Type.ui(size: 15, color: Ink.mist)),
+                ),
+              FieldFrame(
+                child: Field(
+                  controller: desk.message,
+                  label: 'Message',
+                  hint: 'What did you change?',
+                  lines: 3,
+                  style: Type.ui(size: 17),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                ),
+              ),
+              const SizedBox(height: 10),
+              ListenableBuilder(
+                listenable: desk.message,
+                builder: (_, _) {
+                  final blocked = desk.blocked;
+                  final files = plural(desk.ticked, 'file');
+                  final does = !amending ? 'Commit $files to ${desk.hereName}' : (desk.ticked == 0 ? 'Amend the message' : 'Amend, adding $files');
+                  return MainButton(blocked ?? does, onTap: blocked != null || desk.busy != null ? null : desk.commit);
+                },
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(child: _Quiet('Stash everything for later', desk.busy != null || desk.merging || (desk.changes?.isEmpty ?? true) ? null : desk.stash)),
+                  if (desk.state.stash != null) Expanded(child: _Quiet('Bring back the stash', desk.busy != null || desk.merging ? null : desk.unstash)),
+                ],
+              ),
+            ],
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 class _Quiet extends StatelessWidget {

@@ -305,6 +305,35 @@ void main() {
     await lab.close();
   });
 
+  testWidgets('replaces an amended commit on the server, after asking', (t) async {
+    final lab = await Lab.open(t);
+    Future<String> there() => lab.git(['ls-remote', 'origin', 'refs/heads/storm-alerts']);
+    await lab.tap('Push 1');
+    await lab.until(() => lab.shell.message?.text.startsWith('Pushed') ?? false, 'the push');
+    final before = await there();
+    await lab.tap('Amend');
+    expect(find.textContaining('origin/storm-alerts has this commit already'), findsOneWidget);
+    await lab.shot('amend-pushed');
+    await lab.tap('Untick all');
+    await t.enterText(find.byType(EditableText).last, 'Warn crews in time');
+    await lab.rest();
+    await lab.tap('Amend the message');
+    expect(find.text('Amended. origin/storm-alerts still has the old version'), findsOneWidget);
+    await lab.shot('amended');
+    await lab.tap('Force push');
+    expect(find.text('Replace origin/storm-alerts?'), findsOneWidget);
+    expect(find.textContaining('"Warn crews 40 minutes before the tide turns"'), findsWidgets);
+    await lab.shot('force-push');
+    await lab.tap('Cancel');
+    expect(await there(), before);
+    await lab.tap('Force push');
+    await lab.tap(find.text('Force push').last);
+    await lab.until(() => lab.shell.message?.text == 'Replaced origin/storm-alerts with yours', 'the push');
+    expect(await there(), startsWith(await lab.git(['rev-parse', 'HEAD'])));
+    expect(find.text('Fetch'), findsOneWidget);
+    await lab.close();
+  });
+
   testWidgets('finds things to do and commits', (t) async {
     final lab = await Lab.open(t);
     await lab.tap('Find');

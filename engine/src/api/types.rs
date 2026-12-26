@@ -125,6 +125,8 @@ pub struct BranchInfo {
     pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
+    /// Everything only the upstream has are older versions of commits you amended.
+    pub rewritten: bool,
     /// Commits the current branch lacks.
     pub fresh: u32,
 }
@@ -143,6 +145,7 @@ impl From<&repo::Branch> for BranchInfo {
             upstream: b.upstream.clone(),
             ahead: b.ahead,
             behind: b.behind,
+            rewritten: b.rewritten,
             fresh: b.fresh,
         }
     }
@@ -440,6 +443,23 @@ pub struct WhoSaid {
     pub who: String,
     pub you: bool,
     pub time: i64,
+}
+
+/// A commit that only the server has.
+#[derive(Debug, Clone)]
+pub struct LostCommit {
+    pub summary: String,
+    pub who: String,
+    pub you: bool,
+}
+
+/// What the server would lose if your branch took the place of the one there.
+#[derive(Debug, Clone)]
+pub struct LostInfo {
+    pub tip: String,
+    pub count: u32,
+    /// The newest few of them.
+    pub some: Vec<LostCommit>,
 }
 
 #[derive(Debug, Clone)]

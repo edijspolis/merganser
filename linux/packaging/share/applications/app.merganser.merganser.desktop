@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Merganser
+GenericName=Git Client
+Comment=See your git history as a river
+Exec=merganser %f
+Icon=app.merganser.merganser
+Terminal=false
+StartupNotify=true
+StartupWMClass=app.merganser.merganser
+Categories=Development;RevisionControl;
+Keywords=git;commit;branch;merge;repository;history;

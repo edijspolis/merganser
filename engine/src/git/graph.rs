@@ -228,6 +228,11 @@ impl Graph {
 
     /// Counts what is reachable from `from` but not marked in `known`.
     pub fn count_beyond(&self, from: u32, known: &Bits) -> u32 {
+        self.beyond(from, known).len() as u32
+    }
+
+    /// The rows reachable from `from` but not marked in `known`.
+    pub fn beyond(&self, from: u32, known: &Bits) -> std::collections::HashSet<u32> {
         let mut seen = std::collections::HashSet::new();
         let mut todo = vec![from];
         while let Some(row) = todo.pop() {
@@ -235,7 +240,7 @@ impl Graph {
                 todo.extend_from_slice(self.parents(row));
             }
         }
-        seen.len() as u32
+        seen
     }
 
     /// Whether `below` lies on the first-parent line that starts at `top`.

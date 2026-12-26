@@ -43,6 +43,54 @@ void main() {
     await lab.close();
   });
 
+  testWidgets('amends the last commit, and takes it back', (t) async {
+    final lab = await open(t);
+    const old = 'Warn crews 40 minutes before the tide turns';
+    final author = await lab.git(['log', '-1', '--format=%an %ad']);
+    await t.enterText(message(), 'Half a thought');
+    await lab.tap('Amend last commit');
+    expect(lab.desk.message.text, startsWith(old));
+    expect(lab.shell.settings.drafts[lab.desk.path], 'Half a thought');
+    await lab.tap('Untick all');
+    expect(find.text('Change the message or tick a file'), findsOneWidget);
+    await t.enterText(message(), 'Warn crews in time');
+    await lab.rest();
+    await lab.shot('amend');
+    await lab.tap('Amend the message');
+    expect(lab.shell.screen, Screen.history);
+    expect(await lab.git(['log', '-1', '--format=%s']), 'Warn crews in time');
+    expect(await lab.git(['log', '-1', '--format=%an %ad']), author);
+    expect(lab.desk.changes!.length, 4);
+    expect(lab.desk.message.text, 'Half a thought');
+    await lab.tap('Undo');
+    expect(await lab.git(['log', '-1', '--format=%s']), old);
+    expect(lab.shell.screen, Screen.changes);
+    expect(lab.desk.message.text, 'Warn crews in time');
+    // now with a file
+    await lab.tap('Untick all');
+    await lab.tap(find.bySemanticsLabel('Include notes.txt in the commit'));
+    final count = await lab.git(['rev-list', '--count', 'HEAD']);
+    await lab.tap('Amend, adding 1 file');
+    expect(await lab.git(['rev-list', '--count', 'HEAD']), count);
+    expect(await lab.git(['show', '--format=', '--name-only', 'HEAD']), contains('notes.txt'));
+    await lab.close();
+  });
+
+  testWidgets('stops amending when the last commit is another one', (t) async {
+    final lab = await open(t);
+    await t.enterText(message(), 'Mine');
+    await lab.tap('Amend last commit');
+    await lab.git(['commit', '--quiet', '--allow-empty', '-m', 'From outside']);
+    await lab.refresh();
+    expect(lab.desk.amending, null);
+    expect(lab.desk.message.text, 'Mine');
+    await lab.tap('Amend last commit');
+    expect(lab.desk.message.text, 'From outside');
+    await lab.tap('Stop amending');
+    expect(lab.desk.message.text, 'Mine');
+    await lab.close();
+  });
+
   testWidgets('leaves single lines out', (t) async {
     final lab = await open(t);
     await lab.tap('Untick all');

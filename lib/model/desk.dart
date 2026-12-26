@@ -112,6 +112,9 @@ class Desk extends ChangeNotifier {
   /// Told when git doesn't know who is committing, with what to do once it does.
   void Function(VoidCallback again)? onNoIdentity;
 
+  /// Told when the branch on the server should be replaced, which needs a yes first.
+  VoidCallback? onReplace;
+
   Look _look;
   RepoState state;
   bool _gone = false;
@@ -243,6 +246,8 @@ class Desk extends ChangeNotifier {
     final came = top == null ? 0 : next.rowOf(id: top) ?? 0;
     // the first full look isn't news, it only adds what is further down
     growth = (look: growth.look + 1, rows: full ? came : 0);
+    // someone else moved on, so what was the last commit isn't any more
+    if (amending != null && amending != state.head) stopAmending();
     if (selected == null || next.rowOf(id: selected!) == null) selected = state.head;
     unawaited(_select(selected, again: true));
     if (filter.isNotEmpty) unawaited(search(filter));
@@ -428,16 +433,60 @@ class Desk extends ChangeNotifier {
     _tell();
   }
 
+  /// The commit that gets a new version, while you're at that.
+  String? amending;
+  String _before = '', _kept = '';
+
+  /// The message for a new commit, also while the field shows that of the last one.
+  String get draft => amending == null ? message.text : _kept;
+
+  /// The commit you're on is on the server already.
+  bool get published => here?.upstream != null && ahead == 0;
+
+  /// Shows the message of the last commit, to change it or to add the ticked files.
+  Future<void> startAmending() async {
+    final id = state.head;
+    if (id == null || busy != null || _stuck()) return;
+    if (amending == null) {
+      try {
+        final text = await session.messageOf(id: id);
+        if (_gone || state.head != id || amending != null) return;
+        _amend(id, text, before: text);
+      } on Problem catch (p) {
+        return _report(p);
+      }
+    }
+    goTo(Place.changes);
+    _tell();
+  }
+
+  void _amend(String id, String text, {required String before}) {
+    _kept = draft;
+    amending = id;
+    _before = before;
+    message.text = text;
+  }
+
+  /// Goes back to a new commit, and to what was written for that.
+  void stopAmending() {
+    if (amending == null) return;
+    amending = null;
+    message.text = _kept;
+    _tell();
+  }
+
   /// Why committing isn't possible right now, if so.
   String? get blocked {
     if (merging) return 'Finish the ${underwayWord(state.underway)} first';
-    if (ticked == 0) return 'Tick a file first';
+    if (ticked == 0 && amending == null) return 'Tick a file first';
     if (message.text.trim().isEmpty) return 'Write a message first';
+    if (ticked == 0 && message.text.trim() == _before.trim()) return 'Change the message or tick a file';
     return null;
   }
 
   Future<void> commit() async {
     if (blocked != null) return;
+    final last = amending, before = _before;
     final text = message.text,
         partly = {
           for (final c in changes!)
@@ -447,9 +496,9 @@ class Desk extends ChangeNotifier {
       for (final c in changes!)
         if (ticksOf(c).on) TickedFile(path: c.file.path, leftOut: Uint32List.fromList(ticksOf(c).out.toList()..sort()), stamp: ticksOf(c).stamp),
     ];
-    await _run('Committing', () async {
-      final done = await session.commit(files: files, message: text);
-      message.clear();
+    await _run(last == null ? 'Committing' : 'Amending', () async {
+      final done = last == null ? await session.commit(files: files, message: text) : await session.amend(last: last, files: files, message: text);
+      last == null ? message.clear() : stopAmending();
       // what was left out on purpose stays out
       for (final path in partly) {
         ticks[path] = Ticks(on: false);
@@ -459,12 +508,20 @@ class Desk extends ChangeNotifier {
       await refresh();
       say(
         Message(
-          'Committed to ${state.branch ?? 'no branch'}',
+          last == null
+              ? 'Committed to ${state.branch ?? 'no branch'}'
+              : rewritten
+              ? 'Amended. ${here!.upstream} still has the old version'
+              : 'Amended the last commit',
           action: 'Undo',
           onAction: () => undo(
             done.undo!,
             after: () {
-              if (message.text.isEmpty) message.text = text;
+              if (last != null) {
+                _amend(last, text, before: before);
+              } else if (message.text.isEmpty) {
+                message.text = text;
+              }
               ticks.clear();
               place = Place.changes;
             },
@@ -575,7 +632,7 @@ class Desk extends ChangeNotifier {
   Future<void> stash() async {
     if (_stuck()) return;
     // git leaves repositories inside this one where they are
-    final n = changes?.where((c) => c.file.state != FileState.submodule).length ?? 0, text = message.text.trim();
+    final n = changes?.where((c) => c.file.state != FileState.submodule).length ?? 0, text = draft.trim();
     await _run('Working', () async {
       final step = await session.stash(message: text.isEmpty ? plural(n, 'changed file') : text);
       await refresh();
@@ -610,10 +667,14 @@ class Desk extends ChangeNotifier {
   int get ahead => here?.ahead ?? 0;
   int get behind => here?.behind ?? 0;
 
+  /// The server only has older versions of commits you amended. Pulling would bring those back.
+  bool get rewritten => here?.rewritten ?? false;
+
   /// The branch has a server to go to but isn't there yet.
   bool get unpublished => state.remote != null && here != null && here!.upstream == null && state.head != null;
 
   Future<void> sync() async {
+    if (rewritten) return onReplace?.call();
     if (behind > 0) return pull();
     if (ahead > 0 || unpublished) return push();
     return fetch();
@@ -630,6 +691,23 @@ class Desk extends ChangeNotifier {
     await refresh();
     say(Message('Pushed to $to'));
   }, instead: (p) => p.kind != ProblemKind.behind ? null : Message(p.message, detail: p.detail, action: 'Pull', onAction: pull, trouble: true));
+
+  /// What the server would lose by [pushOver], or nothing when that can't be found out.
+  Future<LostInfo?> lost() async {
+    try {
+      return await session.lost(look: _look);
+    } on Problem catch (p) {
+      _report(p);
+      return null;
+    }
+  }
+
+  /// Puts your branch in the place of the one on the server, while that one still ends at [tip].
+  Future<void> pushOver(String tip) => _run('Pushing', () async {
+    final to = await session.pushOver(tip: tip);
+    await refresh();
+    say(Message('Replaced $to with yours'));
+  }, instead: (p) => p.kind != ProblemKind.stale ? null : Message(p.message, detail: p.detail, action: 'Fetch', onAction: fetch, trouble: true));
 
   Future<void> pull() async {
     if (_stuck()) return;

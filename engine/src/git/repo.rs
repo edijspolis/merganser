@@ -1,6 +1,6 @@
 //! One opened repository: where it is, which branches it has, and what it is in the middle of.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -48,6 +48,8 @@ pub struct Branch {
     /// Commits the upstream lacks, and commits only it has.
     pub ahead: u32,
     pub behind: u32,
+    /// Everything only the upstream has are older versions of commits you amended.
+    pub rewritten: bool,
     /// Commits the current branch lacks.
     pub fresh: u32,
 }
@@ -284,11 +286,16 @@ impl Repo {
                 continue;
             }
             let row = graph.row(&t.id);
-            let (mut ahead, mut behind) = (0, 0);
+            let (mut ahead, mut behind, mut rewritten) = (0, 0, false);
             if let (Some(r), Some(u)) = (row, up.and_then(|u| row_of(u))) {
                 if r != u {
                     ahead = graph.count_beyond(r, &graph.reach([u]));
-                    behind = graph.count_beyond(u, &graph.reach([r]));
+                    let theirs = graph.beyond(u, &graph.reach([r]));
+                    behind = theirs.len() as u32;
+                    if ahead > 0 && behind > 0 {
+                        let old = self.amended(&t.name);
+                        rewritten = theirs.iter().all(|row| old.contains(&graph.ids[*row as usize]));
+                    }
                 }
             }
             branches.push(Branch {
@@ -303,6 +310,7 @@ impl Repo {
                 upstream: up.cloned(),
                 ahead,
                 behind,
+                rewritten,
                 fresh: row.map_or(0, |r| graph.count_beyond(r, &mine)),
             });
         }
@@ -314,6 +322,16 @@ impl Repo {
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
         Ok(Snapshot { head, branches, remote, doing: doing(&repo), stash: self.stash(&repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, history })
+    }
+
+    /// The commits that were amended on a branch, as they were before. Git writes that down in the branch's log.
+    fn amended(&self, branch: &str) -> HashSet<ObjectId> {
+        let log = std::fs::read(self.common_dir.join("logs/refs/heads").join(branch)).unwrap_or_default();
+        let old = |line: &[u8]| {
+            let (who, what) = line.split_once_str("\t")?;
+            what.starts_with(b"commit (amend)").then(|| ObjectId::from_hex(who.split_str(" ").next()?).ok())?
+        };
+        log.lines().filter_map(old).collect()
     }
 
     /// The branch everything else grows from.

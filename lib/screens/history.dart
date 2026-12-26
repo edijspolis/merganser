@@ -87,6 +87,7 @@ class BranchPills extends StatelessWidget {
 
   static String _says(BranchInfo b, Desk desk) {
     if (b.here) {
+      if (b.rewritten) return 'amended';
       if (b.behind > 0) return '${b.behind} to pull';
       if (b.ahead > 0) return '${b.ahead} to push';
       return b.upstream != null ? 'in sync' : (desk.state.remote == null ? '' : 'not published');

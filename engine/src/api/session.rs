@@ -119,6 +119,19 @@ impl Session {
         Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(ops::Undo::Commit(made))) })
     }
 
+    /// The whole message of a commit.
+    pub fn message_of(&self, id: String) -> Result<String, Problem> {
+        Ok(commit::message(&self.repo, id_of(&id)?)?)
+    }
+
+    /// Puts a new version in the place of the newest commit, which has to be `last`.
+    pub fn amend(&self, last: String, files: Vec<TickedFile>, message: String) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        let picks: Vec<commit::Pick> = files.into_iter().map(Into::into).collect();
+        let made = commit::amend(&self.repo, id_of(&last)?, &picks, &message)?;
+        Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(ops::Undo::Commit(made))) })
+    }
+
     pub fn switch_branch(&self, name: String, remote_only: bool, stash_first: bool) -> Result<u32, Problem> {
         let _turn = self.turn();
         Ok(self.remember(ops::switch(&self.repo, &name, remote_only, stash_first)?))
@@ -197,6 +210,20 @@ impl Session {
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(ops::push(&self.repo, &stop, |p| self.step(p))?)
+    }
+
+    /// What the server would lose by [`Session::push_over`].
+    pub fn lost(&self, look: &Look) -> Result<LostInfo, Problem> {
+        let lost = ops::lost(&self.repo)?;
+        let some = lost.some.into_iter().map(|[summary, who, email]| LostCommit { you: look.history.is_you(&email), summary, who }).collect();
+        Ok(LostInfo { tip: lost.tip.to_string(), count: lost.count, some })
+    }
+
+    /// Replaces the branch on the server by the current one, as long as it still ends at `tip`.
+    pub fn push_over(&self, tip: String) -> Result<String, Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(ops::push_over(&self.repo, id_of(&tip)?, &stop, |p| self.step(p))?)
     }
 
     /// How far the running fetch, pull or push is, from 0 to 1.

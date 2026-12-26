@@ -318,25 +318,86 @@ pub fn pull(repo: &Repo, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<Join
     }
 }
 
+/// Where a push of the current branch goes.
+struct Way {
+    branch: String,
+    remote: String,
+    /// The full name of the branch over there.
+    to: String,
+    /// The branch follows that one already.
+    follows: bool,
+}
+
+impl Way {
+    fn find(repo: &Repo) -> Outcome<Way> {
+        let (branch, lib) = (repo.here()?, repo.gix()?);
+        let config = lib.config_snapshot();
+        let text = |key: String| config.string(key.as_str()).map(|v| v.to_str_lossy().into_owned());
+        let remotes: Vec<String> = lib.remote_names().iter().map(|n| n.to_str_lossy().into_owned()).collect();
+        let known = |r: &String| remotes.contains(r);
+        let remote = text(format!("branch.{branch}.pushRemote"))
+            .or_else(|| text("remote.pushDefault".into()))
+            .or_else(|| text(format!("branch.{branch}.remote")))
+            .filter(known)
+            .or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned())
+            .ok_or_else(|| Fault::other("This repository isn't connected to a server, so there's nowhere to push to."))?;
+        let follows = text(format!("branch.{branch}.merge")).filter(|_| text(format!("branch.{branch}.remote")).as_ref() == Some(&remote));
+        Ok(Way { to: follows.clone().unwrap_or_else(|| format!("refs/heads/{branch}")), follows: follows.is_some(), branch, remote })
+    }
+
+    fn send(&self, repo: &Repo, args: &[String], stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<String> {
+        let mut c = git(&repo.root);
+        c.args(["push", "--progress"]).args(args).arg(&self.remote).arg(format!("refs/heads/{}:{}", self.branch, self.to));
+        cli::watched(&mut c, stop, |s| step(progress(s).unwrap_or(0.0)))?;
+        Ok(format!("{}/{}", self.remote, self.to.trim_start_matches("refs/heads/")))
+    }
+}
+
 /// Sends the current branch. The first time, the branch starts to follow the one it makes on the server.
-pub fn push(repo: &Repo, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<String> {
-    let (branch, lib) = (repo.here()?, repo.gix()?);
-    let config = lib.config_snapshot();
-    let text = |key: String| config.string(key.as_str()).map(|v| v.to_str_lossy().into_owned());
-    let remotes: Vec<String> = lib.remote_names().iter().map(|n| n.to_str_lossy().into_owned()).collect();
-    let known = |r: &String| remotes.contains(r);
-    let remote = text(format!("branch.{branch}.pushRemote"))
-        .or_else(|| text("remote.pushDefault".into()))
-        .or_else(|| text(format!("branch.{branch}.remote")))
-        .filter(known)
-        .or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned())
-        .ok_or_else(|| Fault::other("This repository isn't connected to a server, so there's nowhere to push to."))?;
-    let follows = text(format!("branch.{branch}.merge")).filter(|_| text(format!("branch.{branch}.remote")).as_ref() == Some(&remote));
-    let to = follows.clone().unwrap_or_else(|| format!("refs/heads/{branch}"));
-    let mut c = git(&repo.root);
-    c.args(["push", "--progress"]).args(follows.is_none().then_some("--set-upstream")).arg(&remote).arg(format!("refs/heads/{branch}:{to}"));
-    cli::watched(&mut c, stop, |s| step(progress(s).unwrap_or(0.0)))?;
-    Ok(format!("{remote}/{}", to.trim_start_matches("refs/heads/")))
+pub fn push(repo: &Repo, stop: &Stop, step: impl FnMut(f64)) -> Outcome<String> {
+    let way = Way::find(repo)?;
+    let first = if way.follows { vec![] } else { vec!["--set-upstream".into()] };
+    way.send(repo, &first, stop, step)
+}
+
+/// What the server would lose if the current branch took the place of the one there.
+#[derive(Clone, Debug)]
+pub struct Lost {
+    /// The newest commit on the server, as far as we know.
+    pub tip: ObjectId,
+    pub count: u32,
+    /// The newest few of them: what they say, who wrote them, and that person's email address.
+    pub some: Vec<[String; 3]>,
+}
+
+pub fn lost(repo: &Repo) -> Outcome<Lost> {
+    let way = Way::find(repo)?;
+    if !way.follows {
+        return Err(Fault::other("This branch is pushed to another place than it is pulled from, so it can't replace anything from here."));
+    }
+    let ask = |args: &[&str]| cli::done(look(&repo.root).args(args), None).map(|r| r.text());
+    let up = ask(&["for-each-ref", "--format=%(upstream)", &format!("refs/heads/{}", way.branch)])?;
+    let tip = ask(&["rev-parse", "--verify", up.trim()])?;
+    let beyond = format!("HEAD..{tip}");
+    let count = ask(&["rev-list", "--count", &beyond])?.trim().parse().unwrap_or(0);
+    let log = ask(&["log", "-3", "--no-show-signature", "--format=%s%x00%an%x00%ae", &beyond])?;
+    let some = log.lines().filter_map(|l| l.split('\0').map(String::from).collect::<Vec<_>>().try_into().ok()).collect();
+    Ok(Lost { tip: ObjectId::from_hex(tip.as_bytes()).map_err(unreadable)?, count, some })
+}
+
+/// Puts the current branch in the place of the one on the server, but only while that one still ends at `tip`.
+/// Whatever someone else pushed since then stops it.
+pub fn push_over(repo: &Repo, tip: ObjectId, stop: &Stop, step: impl FnMut(f64)) -> Outcome<String> {
+    let way = Way::find(repo)?;
+    way.send(repo, &[format!("--force-with-lease={}:{tip}", way.to)], stop, step).map_err(|f| {
+        if f.kind == FaultKind::Behind {
+            Fault { kind: FaultKind::Stale, message: "Someone changed this branch on the server in the meantime, so nothing was replaced.".into(), ..f }
+        } else if f.detail.contains("[remote rejected]") {
+            Fault { message: "The server doesn't let you replace commits on this branch.".into(), ..f }
+        } else {
+            f
+        }
+    })
 }
 
 /// The folder a clone of `url` gets: the last part of the address.

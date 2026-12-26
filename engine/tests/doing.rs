@@ -4,7 +4,7 @@ mod lab;
 
 use lab::{run, try_run, Lab, NOW};
 use merganser_engine::git::cli::Stop;
-use merganser_engine::git::commit::{commit, Pick};
+use merganser_engine::git::commit::{self, commit, Pick};
 use merganser_engine::git::ops::{self, Joined, Undo};
 use merganser_engine::git::repo::{Doing, Repo};
 use merganser_engine::git::{conflict, status, FaultKind};
@@ -460,6 +460,136 @@ fn talks_to_the_server() {
 
     std::fs::remove_dir_all(lab.path("tidewatch-server.git")).unwrap();
     assert!(ops::fetch(&b.repo, &stop, quiet).is_err());
+}
+
+#[test]
+fn amends_the_last_commit() {
+    let lab = Lab::new();
+    let b = lab.empty("a");
+    b.write("a.txt", "one\n");
+    b.git(&["add", "-A"]);
+    b.git(&["commit", "-q", "-m", "First", "--author=Mara <mara@example.com>"]);
+    let first = b.look().head.id.unwrap();
+    b.write("a.txt", "one\ntwo\nthree\n");
+    b.write("other.txt", "x\n");
+    b.git(&["add", "other.txt"]);
+
+    // the message alone: whatever is staged or changed stays as it is, and the author, too
+    let made = commit::amend(&b.repo, first, &[], "Better\n\n# with more to say").unwrap();
+    assert_eq!(made.before, Some(first));
+    assert_eq!(b.git(&["log", "--format=%an %B"]), "Mara Better\n\n# with more to say");
+    assert_eq!(commit::message(&b.repo, made.id).unwrap(), "Better\n\n# with more to say");
+    assert_eq!(b.changes(), ["Edited a.txt +2 -0", "New other.txt +1 -0 *"]);
+
+    // with one line more in it
+    let more = commit::amend(&b.repo, made.id, &[b.pick("a.txt", &[1])], "Better").unwrap();
+    assert_eq!((b.git(&["show", "HEAD:a.txt"]).as_str(), b.git(&["rev-list", "--count", "HEAD"]).as_str()), ("one\ntwo", "1"));
+    assert_eq!(b.changes(), ["Edited a.txt +1 -0", "New other.txt +1 -0 *"]);
+    ops::undo(&b.repo, &Undo::Commit(more)).unwrap();
+    assert_eq!((b.look().head.id, b.text("a.txt").as_str()), (Some(made.id), "one\ntwo\nthree\n"));
+
+    // only the commit you saw
+    assert_eq!(commit::amend(&b.repo, first, &[], "Late").unwrap_err().kind, FaultKind::Stale);
+}
+
+#[test]
+fn notices_a_quick_edit_of_the_same_length() {
+    // git only looks at whole seconds and the size, unless the file is as new as the index
+    let lab = Lab::new();
+    let b = lab.empty("a");
+    b.write("a.txt", "one\n");
+    b.save("First");
+    b.write("a.txt", "two\n");
+    let pick = b.pick("a.txt", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    commit(&b.repo, &[pick], "Second").unwrap();
+    assert_eq!(b.git(&["show", "HEAD:a.txt"]), "two");
+}
+
+#[test]
+fn amends_empty_commits_and_merges() {
+    let lab = Lab::new();
+    let b = lab.empty("a");
+    b.write("a.txt", "one\n");
+    b.save("First");
+    b.write("a.txt", "two\n");
+    b.save("Second");
+    b.write("a.txt", "one\n");
+    let head = || b.look().head.id.unwrap();
+    let second = head();
+    let fault = commit::amend(&b.repo, second, &[b.pick("a.txt", &[])], "Second").unwrap_err();
+    assert!(fault.message.contains("leave nothing"), "{fault:?}");
+    assert_eq!((head(), b.changes().len()), (second, 1));
+    b.git(&["checkout", "-q", "a.txt"]);
+    b.git(&["commit", "-q", "--allow-empty", "-m", "Empty"]);
+    commit::amend(&b.repo, head(), &[], "Still empty").unwrap();
+    b.git(&["checkout", "-q", "-b", "side", "HEAD~1"]);
+    b.write("b.txt", "b\n");
+    b.save("Side");
+    b.git(&["merge", "-q", "--no-edit", "main"]);
+    commit::amend(&b.repo, head(), &[], "Joined").unwrap();
+    assert_eq!(b.git(&["log", "-1", "--format=%s %P"]).split(' ').count(), 3, "still a merge");
+}
+
+#[test]
+fn replaces_only_what_you_saw_on_the_server() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let stop = Stop::default();
+    let here = || b.look().branches[0].clone();
+    let there = || run(&lab.path("tidewatch-server.git"), &["rev-parse", "storm-alerts"]);
+    ops::push(&b.repo, &stop, quiet).unwrap();
+    let old = here().id;
+    // twice, because only the first version is on the server
+    commit::amend(&b.repo, old, &[], "Once").unwrap();
+    commit::amend(&b.repo, here().id, &[], "Twice").unwrap();
+    assert_eq!((here().ahead, here().behind, here().rewritten), (1, 1, true));
+    let lost = ops::lost(&b.repo).unwrap();
+    assert_eq!((lost.tip, lost.count, lost.some.len()), (old, 1, 1));
+    assert_eq!(ops::push_over(&b.repo, lost.tip, &stop, quiet).unwrap(), "origin/storm-alerts");
+    assert_eq!((there(), here().ahead, here().behind, here().rewritten), (here().id.to_string(), 0, 0, false));
+
+    // Mara builds on it while you amend again
+    run(&lab.path("."), &["clone", "-q", "-b", "storm-alerts", "tidewatch-server.git", "mara"]);
+    let mara = lab.open("mara");
+    mara.write("mara.txt", "hello\n");
+    let hers = mara.save("From Mara");
+    ops::push(&mara.repo, &stop, quiet).unwrap();
+    commit::amend(&b.repo, here().id, &[], "Again").unwrap();
+    let lost = ops::lost(&b.repo).unwrap();
+    assert_eq!(ops::push_over(&b.repo, lost.tip, &stop, quiet).unwrap_err().kind, FaultKind::Stale);
+    // not even after a fetch in between, because that isn't what you agreed to
+    ops::fetch(&b.repo, &stop, quiet).unwrap();
+    assert_eq!(ops::push_over(&b.repo, lost.tip, &stop, quiet).unwrap_err().kind, FaultKind::Stale);
+    assert_eq!(there(), hers);
+    // her commit isn't yours to replace without a thought
+    assert_eq!((here().behind, here().rewritten), (2, false));
+    let lost = ops::lost(&b.repo).unwrap();
+    assert_eq!((lost.count, lost.some[0][0].as_str()), (2, "From Mara"));
+
+    // a server that says no
+    run(&lab.path("tidewatch-server.git"), &["config", "receive.denyNonFastForwards", "true"]);
+    let fault = ops::push_over(&b.repo, lost.tip, &stop, quiet).unwrap_err();
+    assert!(fault.message.contains("doesn't let you"), "{fault:?}");
+    assert_eq!(there(), hers);
+}
+
+#[test]
+fn an_undone_pull_is_not_a_rewrite() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let stop = Stop::default();
+    ops::push(&b.repo, &stop, quiet).unwrap();
+    run(&lab.path("."), &["clone", "-q", "-b", "storm-alerts", "tidewatch-server.git", "mara"]);
+    let mara = lab.open("mara");
+    mara.write("mara.txt", "hello\n");
+    mara.save("From Mara");
+    ops::push(&mara.repo, &stop, quiet).unwrap();
+    let Joined::Done(made) = ops::pull(&b.repo, &stop, quiet).unwrap() else { panic!() };
+    ops::undo(&b.repo, &Undo::Move(made)).unwrap();
+    commit(&b.repo, &[b.pick("notes.txt", &[])], "Notes").unwrap();
+    let here = b.look().branches[0].clone();
+    assert_eq!((here.ahead, here.behind, here.rewritten), (1, 1, false));
 }
 
 #[test]

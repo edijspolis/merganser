@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BranchInfo {
@@ -22,6 +22,9 @@ class BranchInfo {
   final String? upstream;
   final int ahead;
   final int behind;
+
+  /// Everything only the upstream has are older versions of commits you amended.
+  final bool rewritten;
 
   /// Commits the current branch lacks.
   final int fresh;
@@ -38,6 +41,7 @@ class BranchInfo {
     this.upstream,
     required this.ahead,
     required this.behind,
+    required this.rewritten,
     required this.fresh,
   });
 
@@ -54,6 +58,7 @@ class BranchInfo {
       upstream.hashCode ^
       ahead.hashCode ^
       behind.hashCode ^
+      rewritten.hashCode ^
       fresh.hashCode;
 
   @override
@@ -72,6 +77,7 @@ class BranchInfo {
           upstream == other.upstream &&
           ahead == other.ahead &&
           behind == other.behind &&
+          rewritten == other.rewritten &&
           fresh == other.fresh;
 }
 
@@ -83,14 +89,26 @@ class ChangeInfo {
   final Uint32List leftOut;
   final PlatformInt64 stamp;
 
-  const ChangeInfo({required this.file, required this.staged, required this.leftOut, required this.stamp});
+  const ChangeInfo({
+    required this.file,
+    required this.staged,
+    required this.leftOut,
+    required this.stamp,
+  });
 
   @override
-  int get hashCode => file.hashCode ^ staged.hashCode ^ leftOut.hashCode ^ stamp.hashCode;
+  int get hashCode =>
+      file.hashCode ^ staged.hashCode ^ leftOut.hashCode ^ stamp.hashCode;
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is ChangeInfo && runtimeType == other.runtimeType && file == other.file && staged == other.staged && leftOut == other.leftOut && stamp == other.stamp;
+      identical(this, other) ||
+      other is ChangeInfo &&
+          runtimeType == other.runtimeType &&
+          file == other.file &&
+          staged == other.staged &&
+          leftOut == other.leftOut &&
+          stamp == other.stamp;
 }
 
 class ChangesInfo {
@@ -103,7 +121,12 @@ class ChangesInfo {
   int get hashCode => changes.hashCode ^ clashes.hashCode;
 
   @override
-  bool operator ==(Object other) => identical(this, other) || other is ChangesInfo && runtimeType == other.runtimeType && changes == other.changes && clashes == other.clashes;
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChangesInfo &&
+          runtimeType == other.runtimeType &&
+          changes == other.changes &&
+          clashes == other.clashes;
 }
 
 class ClashFileInfo {
@@ -113,15 +136,32 @@ class ClashFileInfo {
   final List<ClashPart> parts;
   final PlatformInt64 stamp;
 
-  const ClashFileInfo({required this.path, required this.kind, required this.spots, required this.parts, required this.stamp});
+  const ClashFileInfo({
+    required this.path,
+    required this.kind,
+    required this.spots,
+    required this.parts,
+    required this.stamp,
+  });
 
   @override
-  int get hashCode => path.hashCode ^ kind.hashCode ^ spots.hashCode ^ parts.hashCode ^ stamp.hashCode;
+  int get hashCode =>
+      path.hashCode ^
+      kind.hashCode ^
+      spots.hashCode ^
+      parts.hashCode ^
+      stamp.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is ClashFileInfo && runtimeType == other.runtimeType && path == other.path && kind == other.kind && spots == other.spots && parts == other.parts && stamp == other.stamp;
+      other is ClashFileInfo &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          kind == other.kind &&
+          spots == other.spots &&
+          parts == other.parts &&
+          stamp == other.stamp;
 }
 
 class ClashInfo {
@@ -130,14 +170,26 @@ class ClashInfo {
   final String theirs;
   final List<ClashFileInfo> files;
 
-  const ClashInfo({this.underway, required this.ours, required this.theirs, required this.files});
+  const ClashInfo({
+    this.underway,
+    required this.ours,
+    required this.theirs,
+    required this.files,
+  });
 
   @override
-  int get hashCode => underway.hashCode ^ ours.hashCode ^ theirs.hashCode ^ files.hashCode;
+  int get hashCode =>
+      underway.hashCode ^ ours.hashCode ^ theirs.hashCode ^ files.hashCode;
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is ClashInfo && runtimeType == other.runtimeType && underway == other.underway && ours == other.ours && theirs == other.theirs && files == other.files;
+      identical(this, other) ||
+      other is ClashInfo &&
+          runtimeType == other.runtimeType &&
+          underway == other.underway &&
+          ours == other.ours &&
+          theirs == other.theirs &&
+          files == other.files;
 }
 
 class ClashPart {
@@ -147,14 +199,26 @@ class ClashPart {
   final List<DiffLine> ours;
   final List<DiffLine> theirs;
 
-  const ClashPart({required this.spot, required this.text, required this.ours, required this.theirs});
+  const ClashPart({
+    required this.spot,
+    required this.text,
+    required this.ours,
+    required this.theirs,
+  });
 
   @override
-  int get hashCode => spot.hashCode ^ text.hashCode ^ ours.hashCode ^ theirs.hashCode;
+  int get hashCode =>
+      spot.hashCode ^ text.hashCode ^ ours.hashCode ^ theirs.hashCode;
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is ClashPart && runtimeType == other.runtimeType && spot == other.spot && text == other.text && ours == other.ours && theirs == other.theirs;
+      identical(this, other) ||
+      other is ClashPart &&
+          runtimeType == other.runtimeType &&
+          spot == other.spot &&
+          text == other.text &&
+          ours == other.ours &&
+          theirs == other.theirs;
 }
 
 class CommitInfo {
@@ -186,7 +250,17 @@ class CommitInfo {
 
   @override
   int get hashCode =>
-      id.hashCode ^ short.hashCode ^ title.hashCode ^ body.hashCode ^ author.hashCode ^ email.hashCode ^ time.hashCode ^ you.hashCode ^ parents.hashCode ^ mine.hashCode ^ files.hashCode;
+      id.hashCode ^
+      short.hashCode ^
+      title.hashCode ^
+      body.hashCode ^
+      author.hashCode ^
+      email.hashCode ^
+      time.hashCode ^
+      you.hashCode ^
+      parents.hashCode ^
+      mine.hashCode ^
+      files.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -289,7 +363,13 @@ class Decided {
   int get hashCode => path.hashCode ^ sides.hashCode ^ stamp.hashCode;
 
   @override
-  bool operator ==(Object other) => identical(this, other) || other is Decided && runtimeType == other.runtimeType && path == other.path && sides == other.sides && stamp == other.stamp;
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Decided &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          sides == other.sides &&
+          stamp == other.stamp;
 }
 
 enum DecisionKind { lines, weDeleted, theyDeleted, whole, settled }
@@ -310,10 +390,27 @@ class DiffInfo {
   /// Changes when the diff does.
   final PlatformInt64 stamp;
 
-  const DiffInfo({required this.path, this.oldPath, required this.state, required this.lines, required this.hidden, required this.widest, this.note, required this.stamp});
+  const DiffInfo({
+    required this.path,
+    this.oldPath,
+    required this.state,
+    required this.lines,
+    required this.hidden,
+    required this.widest,
+    this.note,
+    required this.stamp,
+  });
 
   @override
-  int get hashCode => path.hashCode ^ oldPath.hashCode ^ state.hashCode ^ lines.hashCode ^ hidden.hashCode ^ widest.hashCode ^ note.hashCode ^ stamp.hashCode;
+  int get hashCode =>
+      path.hashCode ^
+      oldPath.hashCode ^
+      state.hashCode ^
+      lines.hashCode ^
+      hidden.hashCode ^
+      widest.hashCode ^
+      note.hashCode ^
+      stamp.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -341,15 +438,32 @@ class DiffLine {
   /// Stretches of one colour, as `length << 3 | kind`.
   final Uint32List spans;
 
-  const DiffLine({required this.state, required this.oldNo, required this.newNo, required this.text, required this.spans});
+  const DiffLine({
+    required this.state,
+    required this.oldNo,
+    required this.newNo,
+    required this.text,
+    required this.spans,
+  });
 
   @override
-  int get hashCode => state.hashCode ^ oldNo.hashCode ^ newNo.hashCode ^ text.hashCode ^ spans.hashCode;
+  int get hashCode =>
+      state.hashCode ^
+      oldNo.hashCode ^
+      newNo.hashCode ^
+      text.hashCode ^
+      spans.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is DiffLine && runtimeType == other.runtimeType && state == other.state && oldNo == other.oldNo && newNo == other.newNo && text == other.text && spans == other.spans;
+      other is DiffLine &&
+          runtimeType == other.runtimeType &&
+          state == other.state &&
+          oldNo == other.oldNo &&
+          newNo == other.newNo &&
+          text == other.text &&
+          spans == other.spans;
 }
 
 class FileInfo {
@@ -360,10 +474,23 @@ class FileInfo {
   final int removed;
   final bool binary;
 
-  const FileInfo({required this.path, this.oldPath, required this.state, required this.added, required this.removed, required this.binary});
+  const FileInfo({
+    required this.path,
+    this.oldPath,
+    required this.state,
+    required this.added,
+    required this.removed,
+    required this.binary,
+  });
 
   @override
-  int get hashCode => path.hashCode ^ oldPath.hashCode ^ state.hashCode ^ added.hashCode ^ removed.hashCode ^ binary.hashCode;
+  int get hashCode =>
+      path.hashCode ^
+      oldPath.hashCode ^
+      state.hashCode ^
+      added.hashCode ^
+      removed.hashCode ^
+      binary.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -398,7 +525,13 @@ class JoinResult {
   int get hashCode => kind.hashCode ^ id.hashCode ^ undo.hashCode;
 
   @override
-  bool operator ==(Object other) => identical(this, other) || other is JoinResult && runtimeType == other.runtimeType && kind == other.kind && id == other.id && undo == other.undo;
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is JoinResult &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          id == other.id &&
+          undo == other.undo;
 }
 
 enum LineState {
@@ -408,6 +541,54 @@ enum LineState {
 
   /// Unchanged lines were left out here.
   gap,
+}
+
+/// A commit that only the server has.
+class LostCommit {
+  final String summary;
+  final String who;
+  final bool you;
+
+  const LostCommit({
+    required this.summary,
+    required this.who,
+    required this.you,
+  });
+
+  @override
+  int get hashCode => summary.hashCode ^ who.hashCode ^ you.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LostCommit &&
+          runtimeType == other.runtimeType &&
+          summary == other.summary &&
+          who == other.who &&
+          you == other.you;
+}
+
+/// What the server would lose if your branch took the place of the one there.
+class LostInfo {
+  final String tip;
+  final int count;
+
+  /// The newest few of them.
+  final List<LostCommit> some;
+
+  const LostInfo({required this.tip, required this.count, required this.some});
+
+  @override
+  int get hashCode => tip.hashCode ^ count.hashCode ^ some.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LostInfo &&
+          runtimeType == other.runtimeType &&
+          tip == other.tip &&
+          count == other.count &&
+          some == other.some;
 }
 
 class PeekRow {
@@ -421,7 +602,13 @@ class PeekRow {
   int get hashCode => lane.hashCode ^ color.hashCode ^ links.hashCode;
 
   @override
-  bool operator ==(Object other) => identical(this, other) || other is PeekRow && runtimeType == other.runtimeType && lane == other.lane && color == other.color && links == other.links;
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PeekRow &&
+          runtimeType == other.runtimeType &&
+          lane == other.lane &&
+          color == other.color &&
+          links == other.links;
 }
 
 /// Something went wrong, in words for the person and in git's own.
@@ -430,16 +617,40 @@ class Problem implements FrbException {
   final String message;
   final String detail;
 
-  const Problem({required this.kind, required this.message, required this.detail});
+  const Problem({
+    required this.kind,
+    required this.message,
+    required this.detail,
+  });
 
   @override
   int get hashCode => kind.hashCode ^ message.hashCode ^ detail.hashCode;
 
   @override
-  bool operator ==(Object other) => identical(this, other) || other is Problem && runtimeType == other.runtimeType && kind == other.kind && message == other.message && detail == other.detail;
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Problem &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          message == other.message &&
+          detail == other.detail;
 }
 
-enum ProblemKind { noGit, notARepository, untrusted, localChanges, signIn, offline, behind, busy, noIdentity, stale, unfinished, stopped, other }
+enum ProblemKind {
+  noGit,
+  notARepository,
+  untrusted,
+  localChanges,
+  signIn,
+  offline,
+  behind,
+  busy,
+  noIdentity,
+  stale,
+  unfinished,
+  stopped,
+  other,
+}
 
 enum RefKind { local, remote, tag }
 
@@ -454,7 +665,13 @@ class RefName {
   int get hashCode => name.hashCode ^ kind.hashCode ^ color.hashCode;
 
   @override
-  bool operator ==(Object other) => identical(this, other) || other is RefName && runtimeType == other.runtimeType && name == other.name && kind == other.kind && color == other.color;
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RefName &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          kind == other.kind &&
+          color == other.color;
 }
 
 /// What the list of repositories says about one of them.
@@ -468,10 +685,27 @@ class RepoPeek {
   final Underway? underway;
   final List<PeekRow> rows;
 
-  const RepoPeek({required this.name, this.branch, this.time, required this.ahead, required this.behind, required this.changes, this.underway, required this.rows});
+  const RepoPeek({
+    required this.name,
+    this.branch,
+    this.time,
+    required this.ahead,
+    required this.behind,
+    required this.changes,
+    this.underway,
+    required this.rows,
+  });
 
   @override
-  int get hashCode => name.hashCode ^ branch.hashCode ^ time.hashCode ^ ahead.hashCode ^ behind.hashCode ^ changes.hashCode ^ underway.hashCode ^ rows.hashCode;
+  int get hashCode =>
+      name.hashCode ^
+      branch.hashCode ^
+      time.hashCode ^
+      ahead.hashCode ^
+      behind.hashCode ^
+      changes.hashCode ^
+      underway.hashCode ^
+      rows.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -562,13 +796,23 @@ class StashInfo {
   final String message;
   final PlatformInt64 time;
 
-  const StashInfo({required this.count, required this.message, required this.time});
+  const StashInfo({
+    required this.count,
+    required this.message,
+    required this.time,
+  });
 
   @override
   int get hashCode => count.hashCode ^ message.hashCode ^ time.hashCode;
 
   @override
-  bool operator ==(Object other) => identical(this, other) || other is StashInfo && runtimeType == other.runtimeType && count == other.count && message == other.message && time == other.time;
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StashInfo &&
+          runtimeType == other.runtimeType &&
+          count == other.count &&
+          message == other.message &&
+          time == other.time;
 }
 
 /// A file to commit, without the lines that are left out.
@@ -577,13 +821,23 @@ class TickedFile {
   final Uint32List leftOut;
   final PlatformInt64 stamp;
 
-  const TickedFile({required this.path, required this.leftOut, required this.stamp});
+  const TickedFile({
+    required this.path,
+    required this.leftOut,
+    required this.stamp,
+  });
 
   @override
   int get hashCode => path.hashCode ^ leftOut.hashCode ^ stamp.hashCode;
 
   @override
-  bool operator ==(Object other) => identical(this, other) || other is TickedFile && runtimeType == other.runtimeType && path == other.path && leftOut == other.leftOut && stamp == other.stamp;
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TickedFile &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          leftOut == other.leftOut &&
+          stamp == other.stamp;
 }
 
 enum Underway { merge, cherryPick, revert, rebase, other }
@@ -595,12 +849,24 @@ class WhoSaid {
   final bool you;
   final PlatformInt64 time;
 
-  const WhoSaid({required this.summary, required this.who, required this.you, required this.time});
+  const WhoSaid({
+    required this.summary,
+    required this.who,
+    required this.you,
+    required this.time,
+  });
 
   @override
-  int get hashCode => summary.hashCode ^ who.hashCode ^ you.hashCode ^ time.hashCode;
+  int get hashCode =>
+      summary.hashCode ^ who.hashCode ^ you.hashCode ^ time.hashCode;
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || other is WhoSaid && runtimeType == other.runtimeType && summary == other.summary && who == other.who && you == other.you && time == other.time;
+      identical(this, other) ||
+      other is WhoSaid &&
+          runtimeType == other.runtimeType &&
+          summary == other.summary &&
+          who == other.who &&
+          you == other.you &&
+          time == other.time;
 }

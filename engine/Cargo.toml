@@ -2,7 +2,7 @@
 name = "merganser_engine"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.95"
+rust-version = "1.101"
 publish = false
 
 [lib]
@@ -24,3 +24,5 @@ opt-level = 1
 [profile.release]
 lto = "thin"
 strip = true
+# error texts name source files; leave out the folders of whoever built it
+trim-paths = "all"

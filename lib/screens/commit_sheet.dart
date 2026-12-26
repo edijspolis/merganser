@@ -166,6 +166,7 @@ class _CommitSheetState extends State<CommitSheet> {
             children: [
               if (!info.mine && info.parents.length < 2) PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info)),
               if (info.mine && info.parents.isNotEmpty) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
+              if (info.id == desk.state.head) PaperButton('Amend', onTap: desk.busy != null ? null : desk.startAmending),
               PaperButton(
                 'Copy hash',
                 onTap: () {

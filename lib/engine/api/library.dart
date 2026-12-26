@@ -10,26 +10,38 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
 /// Finds the repositories in a folder and a few levels below it.
-Future<List<String>> findRepositories({required String folder, required int deep}) => RustLib.instance.api.crateApiLibraryFindRepositories(folder: folder, deep: deep);
+Future<List<String>> findRepositories({
+  required String folder,
+  required int deep,
+}) => RustLib.instance.api.crateApiLibraryFindRepositories(
+  folder: folder,
+  deep: deep,
+);
 
 /// What the list says about a repository.
-Future<RepoPeek> peekRepository({required String path}) => RustLib.instance.api.crateApiLibraryPeekRepository(path: path);
+Future<RepoPeek> peekRepository({required String path}) =>
+    RustLib.instance.api.crateApiLibraryPeekRepository(path: path);
 
 /// Lets git work in a folder that another user owns.
-Future<void> trustFolder({required String path}) => RustLib.instance.api.crateApiLibraryTrustFolder(path: path);
+Future<void> trustFolder({required String path}) =>
+    RustLib.instance.api.crateApiLibraryTrustFolder(path: path);
 
 /// Starts a repository in a folder.
-Future<void> startRepository({required String path}) => RustLib.instance.api.crateApiLibraryStartRepository(path: path);
+Future<void> startRepository({required String path}) =>
+    RustLib.instance.api.crateApiLibraryStartRepository(path: path);
 
 /// Builds the sample project inside `folder` and returns its path.
-Future<String> makeSample({required String folder}) => RustLib.instance.api.crateApiLibraryMakeSample(folder: folder);
+Future<String> makeSample({required String folder}) =>
+    RustLib.instance.api.crateApiLibraryMakeSample(folder: folder);
 
 /// The folder name a clone of `url` gets, or nothing when that isn't an address.
-String? cloneName({required String url}) => RustLib.instance.api.crateApiLibraryCloneName(url: url);
+String? cloneName({required String url}) =>
+    RustLib.instance.api.crateApiLibraryCloneName(url: url);
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Cloning>>
 abstract class Cloning implements RustOpaqueInterface {
-  static Future<Cloning> default_() => RustLib.instance.api.crateApiLibraryCloningDefault();
+  static Future<Cloning> default_() =>
+      RustLib.instance.api.crateApiLibraryCloningDefault();
 
   factory Cloning() => RustLib.instance.api.crateApiLibraryCloningNew();
 

@@ -11,7 +11,8 @@ import 'types.dart';
 
 // These functions are ignored because they are not marked as `pub`: `fresh_stop`, `id_of`, `joined`, `remember`, `step`, `turn`
 
-Future<Session> openSession({required String path}) => RustLib.instance.api.crateApiSessionOpenSession(path: path);
+Future<Session> openSession({required String path}) =>
+    RustLib.instance.api.crateApiSessionOpenSession(path: path);
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Look>>
 abstract class Look implements RustOpaqueInterface {
@@ -29,6 +30,13 @@ abstract class Look implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Session>>
 abstract class Session implements RustOpaqueInterface {
+  /// Puts a new version in the place of the newest commit, which has to be `last`.
+  Future<JoinResult> amend({
+    required String last,
+    required List<TickedFile> files,
+    required String message,
+  });
+
   /// Puts everything back the way it was before the merge.
   Future<void> cancel();
 
@@ -40,10 +48,17 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<ClashInfo> clash();
 
-  Future<JoinResult> commit({required List<TickedFile> files, required String message});
+  Future<JoinResult> commit({
+    required List<TickedFile> files,
+    required String message,
+  });
 
   /// The diff of one file in a commit. Long ones are cut unless you ask for all of it.
-  Future<DiffInfo> commitDiff({required String id, required String path, required bool all});
+  Future<DiffInfo> commitDiff({
+    required String id,
+    required String path,
+    required bool all,
+  });
 
   Future<CommitInfo> commitInfo({required Look look, required String id});
 
@@ -60,7 +75,13 @@ abstract class Session implements RustOpaqueInterface {
   /// Looks at branches and history. `limit` 0 means all of it.
   Future<Look> look({required int limit});
 
+  /// What the server would lose by [`Session::push_over`].
+  Future<LostInfo> lost({required Look look});
+
   Future<JoinResult> merge({required String name, required bool remoteOnly});
+
+  /// The whole message of a commit.
+  Future<String> messageOf({required String id});
 
   String name();
 
@@ -80,10 +101,17 @@ abstract class Session implements RustOpaqueInterface {
   /// Sends the current branch and says where it went.
   Future<String> push();
 
+  /// Replaces the branch on the server by the current one, as long as it still ends at `tip`.
+  Future<String> pushOver({required String tip});
+
   Future<JoinResult> revert({required String id, required bool isMerge});
 
   /// Tells git who is committing, in this repository or in all of them.
-  Future<void> setIdentity({required String name, required String email, required bool everywhere});
+  Future<void> setIdentity({
+    required String name,
+    required String email,
+    required bool everywhere,
+  });
 
   /// Puts all changes aside. Nothing comes back when there were none.
   Future<int?> stash({required String message});
@@ -94,12 +122,21 @@ abstract class Session implements RustOpaqueInterface {
   /// Stops the running fetch, pull or push.
   void stop();
 
-  Future<int> switchBranch({required String name, required bool remoteOnly, required bool stashFirst});
+  Future<int> switchBranch({
+    required String name,
+    required bool remoteOnly,
+    required bool stashFirst,
+  });
 
   Future<void> undo({required int step});
 
   Future<void> unstash();
 
   /// The commit behind one side of a decision.
-  Future<WhoSaid?> whoSaid({required Look look, required String path, required int spot, required bool theirs});
+  Future<WhoSaid?> whoSaid({
+    required Look look,
+    required String path,
+    required int spot,
+    required bool theirs,
+  });
 }

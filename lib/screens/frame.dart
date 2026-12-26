@@ -322,6 +322,8 @@ class _Sync extends StatelessWidget {
     final busy = _talking.contains(desk.busy), hot = busy || desk.ahead > 0 || desk.behind > 0 || desk.unpublished;
     final text = busy
         ? desk.busy!
+        : desk.rewritten
+        ? 'Force push'
         : desk.behind > 0
         ? 'Pull ${desk.behind}'
         : desk.ahead > 0
@@ -331,6 +333,8 @@ class _Sync extends StatelessWidget {
         : 'Fetch';
     final tip = busy
         ? 'Click to stop'
+        : desk.rewritten
+        ? '${desk.here!.upstream} still has what you amended'
         : desk.behind > 0 && desk.ahead > 0
         ? '${desk.ahead} of yours to push after that'
         : null;

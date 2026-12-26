@@ -22,6 +22,12 @@ void main() {
   testWidgets('icons', (t) async {
     await t.runAsync(() async {
       File('assets/icon/merganser.png').writeAsBytesSync(await draw(256));
+      // Linux looks in a folder for each size
+      for (final size in const [16, 24, 32, 48, 64, 128, 256, 512]) {
+        File('linux/packaging/share/icons/hicolor/${size}x$size/apps/app.merganser.merganser.png')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(await draw(size));
+      }
       // macOS wants some air around it
       for (final size in const [16, 32, 64, 128, 256, 512, 1024]) {
         File('macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_$size.png').writeAsBytesSync(await draw(size, margin: size < 64 ? 0 : .09));

@@ -40,7 +40,10 @@ impl OwnIndex {
         let own = OwnIndex(repo.git_dir.join(format!("merganser-index-{}", std::process::id())));
         let real = repo.git_dir.join("index");
         if real.exists() {
+            let written = real.metadata()?.modified()?;
             std::fs::copy(real, &own.0)?;
+            // git compares files with this time to know which ones may have changed right after it looked
+            std::fs::File::options().write(true).open(&own.0)?.set_modified(written)?;
         }
         Ok(own)
     }
@@ -62,6 +65,24 @@ impl Drop for OwnIndex {
 pub fn commit(repo: &Repo, picks: &[Pick], message: &str) -> Outcome<Made> {
     if picks.is_empty() {
         return Err(Fault::other("Nothing is ticked, so there is nothing to commit."));
+    }
+    write(repo, picks, message, None)
+}
+
+/// Puts a new version in the place of the newest commit, which has to be `last`: with another message, with more in
+/// it, or both. The author stays who it was.
+pub fn amend(repo: &Repo, last: ObjectId, picks: &[Pick], message: &str) -> Outcome<Made> {
+    write(repo, picks, message, Some(last))
+}
+
+/// The whole message of a commit.
+pub fn message(repo: &Repo, id: ObjectId) -> Outcome<String> {
+    Ok(cli::done(cli::look(&repo.root).args(["log", "-1", "--no-show-signature", "--format=%B"]).arg(id.to_string()), None)?.text().trim().to_string())
+}
+
+fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>) -> Outcome<Made> {
+    if let Some(last) = last {
+        repo.expect_head(last)?;
     }
     let lib = repo.gix()?;
     if super::repo::doing(&lib).is_some() {
@@ -101,11 +122,21 @@ pub fn commit(repo: &Repo, picks: &[Pick], message: &str) -> Outcome<Made> {
         cli::done(index.git(repo).args(["update-index", "-z", "--add", "--remove", "--stdin"]), Some(&whole))?;
     }
 
-    let ran = cli::run(index.git(repo).args(["commit", "--quiet", "--file=-"]), Some(message.trim().as_bytes()))?;
+    let mut c = index.git(repo);
+    c.args(["commit", "--quiet", "--file=-"]).args(last.is_some().then_some("--amend"));
+    // a new message alone can't empty a commit, but the commit may have been empty before
+    c.args((last.is_some() && picks.is_empty()).then_some("--allow-empty"));
+    let ran = cli::run(&mut c, Some(message.trim().as_bytes()))?;
     if !ran.ok() {
+        if last.is_some() && ran.printed().contains("You asked to amend the most recent commit") {
+            return Err(Fault::other("That would leave nothing in the last commit. Untick something.").detail(ran.printed()));
+        }
         return Err(refused(repo, &ran.printed()));
     }
-    cli::done(git(&repo.root).args(["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul"]), Some(&touched))?;
+    // without any paths, git would unstage everything
+    if !touched.is_empty() {
+        cli::done(git(&repo.root).args(["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul"]), Some(&touched))?;
+    }
     let id = repo.head(&repo.gix()?)?.id.ok_or_else(|| Fault::other("Git said it committed, but there is no commit."))?;
     Ok(Made { id, before: head.id })
 }

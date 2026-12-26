@@ -5,20 +5,32 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
 - **History**: every branch as a stream, with the commit you pick on paper next to it. Branch, switch, merge,
   cherry-pick, revert, push and pull from here.
 - **Changes**: tick files, or click single lines to leave them out, then commit.
+  Or amend the last commit: change its message, or add the ticked files to it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it.
 - **Repositories**: all of them with a small sketch of their recent history, and a field to clone more.
 
 Almost everything can be undone with the button that appears right after you did it.
+
+After you amended a commit that was pushed already, the button at the top turns into "Force push". It says first what the
+server loses, and stops if anyone pushed in the meantime.
 
 ## Start it
 
     tool/run.sh                 # opens what you had open last
     tool/run.sh ~/code/thing    # opens that repository
 
-Needs Flutter 3.50 or newer, Rust 1.95 or newer, git 2.34 or newer and, on Linux, `clang cmake ninja-build
+Needs Flutter 3.50 or newer, Rust 1.101 or newer, git 2.34 or newer and, on Linux, `clang cmake ninja-build
 pkg-config libgtk-3-dev`. The finished program is in `build/linux/x64/release/bundle/`; that whole folder can be
 copied elsewhere. The same project builds with `flutter build windows` and `flutter build macos` on those systems,
 which nobody has tried yet.
+
+## Install it
+
+    tool/package.sh
+
+This makes a package for Debian, Ubuntu, Mint and their relatives in `build/`, and prints the command that installs it.
+After that Merganser is in the menu, and in a terminal `merganser .` opens the repository you are in. `sudo apt remove
+merganser` takes it off again; your settings stay in `~/.local/share/merganser`. Making the package needs `dpkg-dev`.
 
 ## Keys
 

@@ -159,6 +159,30 @@ class Shell extends ChangeNotifier {
     ),
   );
 
+  /// Says what the server would lose, and replaces its version of the branch after a yes.
+  Future<void> askReplace() async {
+    final d = desk!, lost = await d.lost();
+    if (lost == null || _gone || desk != d) return;
+    // nothing to lose, so an ordinary push will do
+    if (lost.count == 0) return d.push();
+    final up = d.here?.upstream ?? 'the server', rest = lost.count - lost.some.length;
+    final names = [for (final c in lost.some) '"${c.summary}" by ${c.you ? 'you' : c.who}', if (rest > 0) '$rest more'];
+    ask?.call(
+      Question(
+        title: 'Replace $up?',
+        note:
+            'Your ${d.hereName} takes its place. ${plural(lost.count, 'commit')} there ${lost.count == 1 ? 'goes' : 'go'} away: ${names.join(', ')}.\n\n'
+            'You can\'t undo this here, and anyone who works on this branch has to catch up by hand.',
+        fields: const [],
+        button: 'Force push',
+        onDone: (_, _) async {
+          unawaited(d.pushOver(lost.tip));
+          return null;
+        },
+      ),
+    );
+  }
+
   // ---- the repositories on this computer ----
 
   final peeks = <String, RepoPeek>{};
@@ -206,11 +230,12 @@ class Shell extends ChangeNotifier {
         ..dispose();
       desk = next
         ..addListener(_tell)
-        ..onNoIdentity = askWho;
+        ..onNoIdentity = askWho
+        ..onReplace = askReplace;
       next.message
         ..text = settings.drafts[next.path] ?? ''
         ..addListener(() {
-          final text = next.message.text;
+          final text = next.draft;
           if (text == (settings.drafts[next.path] ?? '')) return;
           text.trim().isEmpty ? settings.drafts.remove(next.path) : settings.drafts[next.path] = text;
           settings.save();
