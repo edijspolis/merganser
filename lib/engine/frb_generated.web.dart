@@ -238,6 +238,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PeekRow> dco_decode_list_peek_row(dynamic raw);
 
   @protected
+  List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
+
+  @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
 
   @protected
@@ -289,7 +292,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WhoSaid? dco_decode_opt_box_autoadd_who_said(dynamic raw);
 
   @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
   PeekRow dco_decode_peek_row(dynamic raw);
+
+  @protected
+  Pictures dco_decode_pictures(dynamic raw);
 
   @protected
   Problem dco_decode_problem(dynamic raw);
@@ -551,6 +560,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PeekRow> sse_decode_list_peek_row(SseDeserializer deserializer);
 
   @protected
+  List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
+
+  @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
 
   @protected
@@ -604,7 +616,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WhoSaid? sse_decode_opt_box_autoadd_who_said(SseDeserializer deserializer);
 
   @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
   PeekRow sse_decode_peek_row(SseDeserializer deserializer);
+
+  @protected
+  Pictures sse_decode_pictures(SseDeserializer deserializer);
 
   @protected
   Problem sse_decode_problem(SseDeserializer deserializer);
@@ -904,6 +922,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_peek_row(List<PeekRow> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_prim_u_32_loose(
+    List<int> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_32_strict(
     Uint32List self,
     SseSerializer serializer,
@@ -985,7 +1009,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_prim_u_8_strict(
+    Uint8List? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_peek_row(PeekRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pictures(Pictures self, SseSerializer serializer);
 
   @protected
   void sse_encode_problem(Problem self, SseSerializer serializer);

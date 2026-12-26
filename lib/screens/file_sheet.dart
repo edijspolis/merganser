@@ -363,6 +363,7 @@ class _FileStoryState extends State<_FileStory> {
     return SelectionArea(
       child: SidewaysArea(
         sideways: _diffSideways,
+        on: diff?.note == null,
         child: CustomScrollView(
           controller: _diffScroll,
           slivers: [
@@ -396,7 +397,15 @@ class _FileStoryState extends State<_FileStory> {
                 child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),
               ),
             ),
-            if (_diffTrouble case final text?) SliverToBoxAdapter(child: _says(text)) else if (diff != null) DiffLines(diff: diff, sideways: _diffSideways, onAll: () => _open(c, all: true)),
+            if (_diffTrouble case final text?)
+              SliverToBoxAdapter(child: _says(text))
+            else if (diff != null)
+              DiffLines(
+                diff: diff,
+                sideways: _diffSideways,
+                onAll: () => _open(c, all: true),
+                pictures: () => desk.session.commitPictures(id: c.id, path: c.path),
+              ),
             const SliverPadding(padding: EdgeInsets.only(bottom: 32)),
           ],
         ),

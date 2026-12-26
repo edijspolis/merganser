@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `of`, `of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BlameInfo {
@@ -483,6 +483,9 @@ class DiffInfo {
   /// Said in place of lines, for pictures and the like.
   final String? note;
 
+  /// The note is about pictures, which can be shown instead.
+  final bool picture;
+
   /// Changes when the diff does.
   final PlatformInt64 stamp;
 
@@ -494,6 +497,7 @@ class DiffInfo {
     required this.hidden,
     required this.widest,
     this.note,
+    required this.picture,
     required this.stamp,
   });
 
@@ -506,6 +510,7 @@ class DiffInfo {
       hidden.hashCode ^
       widest.hashCode ^
       note.hashCode ^
+      picture.hashCode ^
       stamp.hashCode;
 
   @override
@@ -520,6 +525,7 @@ class DiffInfo {
           hidden == other.hidden &&
           widest == other.widest &&
           note == other.note &&
+          picture == other.picture &&
           stamp == other.stamp;
 }
 
@@ -863,6 +869,25 @@ class PeekRow {
           lane == other.lane &&
           color == other.color &&
           links == other.links;
+}
+
+/// A picture before and after a change, as the bytes of its file.
+class Pictures {
+  final Uint8List? old;
+  final Uint8List? new_;
+
+  const Pictures({this.old, this.new_});
+
+  @override
+  int get hashCode => old.hashCode ^ new_.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Pictures &&
+          runtimeType == other.runtimeType &&
+          old == other.old &&
+          new_ == other.new_;
 }
 
 /// Something went wrong, in words for the person and in git's own.

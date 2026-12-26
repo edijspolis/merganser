@@ -8,6 +8,9 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   what is merged, and pull or push a branch without switching to it.
 - **Changes**: tick files, or click single lines to leave them out, then commit.
   Or amend the last commit: change its message, or add the ticked files to it.
+- **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.
+  All of that can be undone.
+- **Pictures**: a changed picture is shown as it was and as it is now (PNG, JPEG, GIF, WebP, BMP and ICO).
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
   Open it from a file in History or Changes, or find any file with Ctrl+K.
 - **Tags** (Ctrl+T): name a commit, with a message if you like, and find any tag again. Compare them with the server's, push

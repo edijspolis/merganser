@@ -10,7 +10,7 @@ use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
 use super::repo::{doing, Repo};
-use super::{branches, keys, stashes, tags, Fault, FaultKind, Outcome};
+use super::{branches, keys, lines, stashes, tags, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +29,8 @@ pub enum Undo {
     Stashes(Vec<(ObjectId, String)>),
     /// Put changes back that were thrown away.
     Restore(ObjectId),
+    /// Put single lines back into a file.
+    Lines(lines::Edit),
     /// Put a deleted branch back, and let it follow what it followed.
     Branch { name: String, id: ObjectId, follows: Option<(String, String)> },
     /// Put a deleted branch back on the server.
@@ -266,6 +268,7 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
             cli::done(git(&repo.root).args(["stash", "apply", "--quiet"]).arg(id.to_string()), None)?;
             Ok(())
         }
+        Undo::Lines(edit) => lines::put_back(repo, edit),
         Undo::Branch { name, id, follows } => {
             cli::done(git(&repo.root).args(["branch", "--quiet", "--", name]).arg(id.to_string()), None)?;
             if let Some((remote, merge)) = follows {

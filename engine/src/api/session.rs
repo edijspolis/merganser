@@ -7,7 +7,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, ops, repo::Repo, repo::Snapshot, stashes, status, tags, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, lines, ops, repo::Repo, repo::Snapshot, stashes, status, tags, Fault};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -115,6 +115,10 @@ impl Session {
         Ok(diff::in_commit(&self.repo.gix()?, id_of(&id)?, &path, all)?.into())
     }
 
+    pub fn commit_pictures(&self, id: String, path: String) -> Result<Pictures, Problem> {
+        Ok(diff::versions(&self.repo.gix()?, id_of(&id)?, &path)?.into())
+    }
+
     /// The commits that changed a file, up to `from` or to where you are.
     /// In a large repository this can take a while, so asking for something else about a file ends it.
     pub fn file_history(&self, look: &Look, path: String, from: Option<String>, most: u32) -> Result<FileHistory, Problem> {
@@ -171,6 +175,10 @@ impl Session {
 
     pub fn change_diff(&self, file: FileInfo, all: bool) -> Result<DiffInfo, Problem> {
         Ok(status::file(&self.repo, &file.into(), all)?.into())
+    }
+
+    pub fn change_pictures(&self, file: FileInfo) -> Result<Pictures, Problem> {
+        Ok(status::versions(&self.repo, &file.into())?.into())
     }
 
     pub fn commit(&self, files: Vec<TickedFile>, message: String) -> Result<JoinResult, Problem> {
@@ -319,6 +327,10 @@ impl Session {
         Ok(stashes::in_stash(&self.repo.gix()?, id_of(&id)?, &path, all)?.into())
     }
 
+    pub fn stash_pictures(&self, id: String, path: String) -> Result<Pictures, Problem> {
+        Ok(stashes::versions(&self.repo.gix()?, id_of(&id)?, &path)?.into())
+    }
+
     /// Brings a stash back, and can leave a copy on the list. It can only be undone when nothing else was changed.
     pub fn unstash(&self, id: String, keep: bool) -> Result<Option<u32>, Problem> {
         let _turn = self.turn();
@@ -342,6 +354,12 @@ impl Session {
         let _turn = self.turn();
         let paths: Vec<String> = files.into_iter().flat_map(|f| f.old_path.into_iter().chain([f.path])).collect();
         Ok(ops::discard(&self.repo, &paths)?.map(|u| self.remember(u)))
+    }
+
+    /// Throws some changed lines of a file away, counted in the diff with this stamp.
+    pub fn discard_lines(&self, file: FileInfo, lines: Vec<u32>, stamp: i64) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        Ok(self.remember(lines::discard(&self.repo, &file.into(), &lines, stamp as u64)?))
     }
 
     pub fn undo(&self, step: u32) -> Result<(), Problem> {

@@ -111,10 +111,10 @@ void main() {
     await lab.tap('Untick all');
     expect(find.text('Tick a file first'), findsOneWidget);
     await lab.tap('sounds.ts');
-    expect(find.text('0 of 4 changed lines included. Click a line to leave it out.'), findsOneWidget);
+    expect(find.text('0 of 4 changed lines included. Click a line to leave it out, right-click to throw it away.'), findsOneWidget);
     await lab.tap(find.bySemanticsLabel(RegExp('quietHours: true')));
     await lab.tap(find.bySemanticsLabel(RegExp('quietHours: false')));
-    expect(find.text('2 of 4 changed lines included. Click a line to leave it out.'), findsOneWidget);
+    expect(find.text('2 of 4 changed lines included. Click a line to leave it out, right-click to throw it away.'), findsOneWidget);
     await lab.shot('lines');
     await lab.tap('Side by side');
     await lab.shot('side-by-side');
@@ -139,7 +139,7 @@ void main() {
     await lab.tap(find.bySemanticsLabel(RegExp('foghorn')));
     await lab.write('src/alerts/sounds.ts', '// at the top\n${lab.read('src/alerts/sounds.ts')}');
     await lab.refresh();
-    expect(find.text('4 of 5 changed lines included. Click a line to leave it out.'), findsOneWidget);
+    expect(find.text('4 of 5 changed lines included. Click a line to leave it out, right-click to throw it away.'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('left out.*foghorn')), findsOneWidget);
     await lab.close();
   });

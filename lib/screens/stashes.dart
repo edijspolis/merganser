@@ -253,7 +253,7 @@ class _StashesState extends State<_Stashes> {
       },
       child: SidewaysArea(
         sideways: _sideways,
-        on: !_allFiles,
+        on: !_allFiles && diff?.note == null,
         child: CustomScrollView(
           controller: _scroll,
           slivers: [
@@ -329,7 +329,12 @@ class _StashesState extends State<_Stashes> {
                   ),
                 )
               else if (diff != null)
-                DiffLines(diff: diff, sideways: _sideways, onAll: () => _show(diff.path, all: true)),
+                DiffLines(
+                  diff: diff,
+                  sideways: _sideways,
+                  onAll: () => _show(diff.path, all: true),
+                  pictures: () => desk.session.stashPictures(id: s.id, path: diff.path),
+                ),
             ],
             const SliverPadding(padding: EdgeInsets.only(bottom: 32)),
           ],

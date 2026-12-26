@@ -10,6 +10,7 @@ pub mod history;
 pub mod keys;
 pub mod lex;
 pub mod library;
+pub mod lines;
 pub mod ops;
 pub mod repo;
 pub mod sample;

@@ -460,6 +460,8 @@ pub struct DiffInfo {
     pub widest: u32,
     /// Said in place of lines, for pictures and the like.
     pub note: Option<String>,
+    /// The note is about pictures, which can be shown instead.
+    pub picture: bool,
     /// Changes when the diff does.
     pub stamp: i64,
 }
@@ -474,8 +476,22 @@ impl From<diff::FileDiff> for DiffInfo {
             hidden: d.hidden,
             widest: d.widest,
             note: d.note,
+            picture: d.picture,
             stamp: d.stamp as i64,
         }
+    }
+}
+
+/// A picture before and after a change, as the bytes of its file.
+#[derive(Debug, Clone)]
+pub struct Pictures {
+    pub old: Option<Vec<u8>>,
+    pub new: Option<Vec<u8>>,
+}
+
+impl From<diff::Versions> for Pictures {
+    fn from((old, new): diff::Versions) -> Self {
+        Pictures { old, new }
     }
 }
 

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../engine/api/types.dart';
 import '../look/code.dart';
 import '../look/ink.dart';
+import '../look/menu.dart';
 import '../look/tap.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
@@ -12,6 +13,7 @@ import '../model/words.dart';
 import 'changes.dart';
 import 'commit_sheet.dart';
 import 'file_sheet.dart';
+import 'pictures.dart';
 
 /// What changed in the open file, where every changed line can be left out of the commit.
 class ChangeSheet extends StatefulWidget {
@@ -72,6 +74,34 @@ class _ChangeSheetState extends State<ChangeSheet> {
     _digits = '$most'.length;
   }
 
+  /// Whether single lines of it can be taken back. A deleted file only comes back whole.
+  static bool _canTake(ChangeInfo c) => const [FileState.new_, FileState.edited, FileState.renamed].contains(c.file.state);
+
+  /// What can be done to the changed line `at`, and to those around it.
+  void _menu(ChangeInfo change, DiffInfo diff, int at, Offset where) {
+    if (desk.busy != null) return;
+    final lines = diff.lines, ticks = desk.ticksOf(change), added = lines[at].state == LineState.added;
+    var first = at, last = at;
+    while (first > 0 && _changed(lines[first - 1])) {
+      first--;
+    }
+    while (last < lines.length - 1 && _changed(lines[last + 1])) {
+      last++;
+    }
+    final around = last - first + 1, out = ticks.on ? ticks.out.length : 0;
+    // all of a new file is the file itself, and there is a button for that
+    final all = change.file.state == FileState.new_ && around == ticks.lines.length;
+    showPaperMenu(context, at: where, [
+      if (_canTake(change)) ...[
+        MenuEntry(added ? 'Throw this line away' : 'Bring this line back', note: 'You can undo this', onTap: () => desk.discardLines(change, diff, [_count[at]])),
+        if (around > 1 && !all)
+          MenuEntry('Throw away this change', note: 'The $around lines here go back to how they were', onTap: () => desk.discardLines(change, diff, [for (var i = first; i <= last; i++) _count[i]])),
+        if (out > 1) MenuEntry('Throw away all you left out', note: plural(out, 'line'), onTap: () => desk.discardLines(change, diff, ticks.out.toList())),
+      ],
+      MenuEntry(ticks.takes(_count[at]) ? 'Leave this line out' : 'Take this line in', note: 'Of the next commit', onTap: () => desk.flipLine(_count[at])),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (desk.changes == null) return const SizedBox();
@@ -98,6 +128,7 @@ class _ChangeSheetState extends State<ChangeSheet> {
     final split = widget.shell.settings.sideBySide;
     return SidewaysArea(
       sideways: _sideways,
+      on: diff?.note == null,
       child: CustomScrollView(
         controller: _scroll,
         slivers: [
@@ -124,10 +155,10 @@ class _ChangeSheetState extends State<ChangeSheet> {
     final says = diff == null
         ? ''
         : diff.hidden > 0
-        ? '${plural(f.added + f.removed, 'changed line')}. Click a line to leave it out.'
+        ? '${plural(f.added + f.removed, 'changed line')}. Click a line to leave it out${_canTake(change) ? ', right-click to throw it away' : ''}.'
         : all == 0
         ? (ticks.on ? 'It goes into the commit as it is.' : 'It stays out of the commit.')
-        : '${grouped(kept)} of ${plural(all, 'changed line')} included. Click a line to leave it out.';
+        : '${grouped(kept)} of ${plural(all, 'changed line')} included. Click a line to leave it out${_canTake(change) ? ', right-click to throw it away' : ''}.';
     return Wrap(
       spacing: 24,
       runSpacing: 16,
@@ -158,6 +189,19 @@ class _ChangeSheetState extends State<ChangeSheet> {
               QuietButton('History', tip: 'The commits that changed this file', height: 44, onTap: () => showChanged(context, widget.shell, f)),
               if (f.state != FileState.submodule) QuietButton('Blame', tip: 'Who last changed each line', height: 44, onTap: () => showChanged(context, widget.shell, f, blame: true)),
             ],
+            if (ticks.partly && diff != null && _canTake(change))
+              Tap(
+                onTap: desk.busy != null ? null : () => desk.discardLines(change, diff, ticks.out.toList()),
+                hover: Ink.soft,
+                height: 44,
+                center: true,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                tip: 'You can undo this',
+                child: Text(
+                  'Throw away the ${plural(ticks.out.length, 'line')} left out',
+                  style: Type.ui(weight: FontWeight.w600, color: Ink.minus),
+                ),
+              ),
             if (canDiscard(f))
               Tap(
                 onTap: desk.busy != null ? null : () => desk.discard([change]),
@@ -212,7 +256,12 @@ class _ChangeSheetState extends State<ChangeSheet> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(40, 14, 40, 0),
           sliver: SliverToBoxAdapter(
-            child: Text(note, style: Type.ui(color: Ink.dim)),
+            child: diff.picture
+                ? PictureDiff(
+                    diff: diff,
+                    load: () => desk.session.changePictures(file: change.file),
+                  )
+                : Text(note, style: Type.ui(color: Ink.dim)),
           ),
         ),
       ];
@@ -226,8 +275,14 @@ class _ChangeSheetState extends State<ChangeSheet> {
           itemBuilder: (_, i) {
             final (a, b) = _pairs[i];
             if (a != null && lines[a].state == LineState.gap) return SizedBox(height: 32, child: GapLine(lines[a].text, height: 32, indent: 48));
-            Widget half(int? n, bool old) =>
-                _Half(line: n == null ? null : lines[n], old: old, digits: _digits, taken: n == null || taken(n), onTap: n == null || _count[n] < 0 ? null : () => desk.flipLine(_count[n]));
+            Widget half(int? n, bool old) => _Half(
+              line: n == null ? null : lines[n],
+              old: old,
+              digits: _digits,
+              taken: n == null || taken(n),
+              onTap: n == null || _count[n] < 0 ? null : () => desk.flipLine(_count[n]),
+              onRightTap: n == null ? null : (at) => _menu(change, diff, n, at),
+            );
             return IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -247,7 +302,14 @@ class _ChangeSheetState extends State<ChangeSheet> {
             return SliverFixedExtentList.builder(
               itemExtent: _TickLine.height,
               itemCount: lines.length,
-              itemBuilder: (_, i) => _TickLine(lines[i], sideways: _sideways, digits: _digits, taken: taken(i), onTap: _count[i] < 0 ? null : () => desk.flipLine(_count[i])),
+              itemBuilder: (_, i) => _TickLine(
+                lines[i],
+                sideways: _sideways,
+                digits: _digits,
+                taken: taken(i),
+                onTap: _count[i] < 0 ? null : () => desk.flipLine(_count[i]),
+                onRightTap: (at) => _menu(change, diff, i, at),
+              ),
             );
           },
         ),
@@ -266,12 +328,13 @@ Color _tint(LineState s, bool taken) => !taken
 
 /// A line of a unified diff with a box to tick.
 class _TickLine extends StatelessWidget {
-  const _TickLine(this.line, {required this.sideways, required this.digits, required this.taken, required this.onTap});
+  const _TickLine(this.line, {required this.sideways, required this.digits, required this.taken, required this.onTap, required this.onRightTap});
   final DiffLine line;
   final Sideways sideways;
   final int digits;
   final bool taken;
   final VoidCallback? onTap;
+  final void Function(Offset at) onRightTap;
 
   static const height = 35.0;
   static double _number(int digits) => max(28.0, digits * 16 * codeWidth);
@@ -338,6 +401,7 @@ class _TickLine extends StatelessWidget {
     if (onTap == null) return row;
     return Tap(
       onTap: onTap,
+      onRightTap: onRightTap,
       inset: true,
       radius: 0,
       color: _tint(line.state, taken),
@@ -351,11 +415,12 @@ class _TickLine extends StatelessWidget {
 
 /// One side of a line that is shown next to the other.
 class _Half extends StatelessWidget {
-  const _Half({required this.line, required this.old, required this.digits, required this.taken, required this.onTap});
+  const _Half({required this.line, required this.old, required this.digits, required this.taken, required this.onTap, required this.onRightTap});
   final DiffLine? line;
   final bool old, taken;
   final int digits;
   final VoidCallback? onTap;
+  final void Function(Offset at)? onRightTap;
 
   @override
   Widget build(BuildContext context) {
@@ -389,6 +454,7 @@ class _Half extends StatelessWidget {
     final sign = l.state == LineState.added ? Ink.plus : Ink.minus;
     return Tap(
       onTap: onTap,
+      onRightTap: onRightTap,
       inset: true,
       radius: 0,
       color: _tint(l.state, taken),

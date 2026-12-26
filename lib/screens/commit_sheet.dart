@@ -11,6 +11,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'file_sheet.dart';
+import 'pictures.dart';
 import 'tags.dart';
 
 /// How large the headings on paper are.
@@ -61,7 +62,7 @@ class _CommitSheetState extends State<CommitSheet> {
     return SelectionArea(
       child: SidewaysArea(
         sideways: _sideways,
-        on: !_allFiles,
+        on: !_allFiles && diff?.note == null,
         child: CustomScrollView(
           controller: _scroll,
           slivers: [
@@ -99,7 +100,13 @@ class _CommitSheetState extends State<CommitSheet> {
                   ),
                 ),
               if (files.where((f) => f.path == diff?.path).firstOrNull case final f?) SliverToBoxAdapter(child: _fileBar(context, info, f)),
-              if (diff != null) DiffLines(diff: diff, sideways: _sideways, onAll: () => desk.openFile(diff.path, all: true)),
+              if (diff != null)
+                DiffLines(
+                  diff: diff,
+                  sideways: _sideways,
+                  onAll: () => desk.openFile(diff.path, all: true),
+                  pictures: () => desk.session.commitPictures(id: info.id, path: diff.path),
+                ),
             ],
             const SliverPadding(padding: EdgeInsets.only(bottom: 40)),
           ],
@@ -485,10 +492,13 @@ class PaperButton extends StatelessWidget {
 
 /// The lines of a diff, built as they come into view.
 class DiffLines extends StatelessWidget {
-  const DiffLines({super.key, required this.diff, required this.sideways, required this.onAll});
+  const DiffLines({super.key, required this.diff, required this.sideways, required this.onAll, required this.pictures});
   final DiffInfo diff;
   final Sideways sideways;
   final VoidCallback onAll;
+
+  /// Reads both versions, if this is a picture.
+  final Future<Pictures> Function() pictures;
 
   @override
   Widget build(BuildContext context) {
@@ -496,7 +506,7 @@ class DiffLines extends StatelessWidget {
       return SliverPadding(
         padding: const EdgeInsets.fromLTRB(40, 14, 40, 0),
         sliver: SliverToBoxAdapter(
-          child: Text(note, style: Type.ui(color: Ink.dim)),
+          child: diff.picture ? PictureDiff(diff: diff, load: pictures) : Text(note, style: Type.ui(color: Ink.dim)),
         ),
       );
     }

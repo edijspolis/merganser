@@ -73,13 +73,13 @@ void main() {
       'data/long.csv',
       [for (var i = 0; i < 9000; i++) '$i;${i * 7 % 13};some text to make it wide enough to be interesting, and then some more of it so that it has to be moved sideways'].join('\n'),
     );
-    File('${lab.repo}/logo.png').writeAsBytesSync(File('assets/icon/merganser.png').readAsBytesSync());
+    File('${lab.repo}/data.bin').writeAsBytesSync([for (var i = 0; i < 3000; i++) i % 256]);
     await lab.refresh();
     lab.shell.goTo(Place.changes);
     await lab.rest();
-    await lab.tap('logo.png');
+    await lab.tap('data.bin');
     expect(find.textContaining('Not a text file'), findsOneWidget);
-    await lab.shot('picture');
+    await lab.shot('not-text');
     await lab.tap('long.csv');
     expect(lab.desk.changeDiff!.hidden, greaterThan(0));
     await lab.shot('long');

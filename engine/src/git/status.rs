@@ -165,11 +165,13 @@ pub struct Seen {
     pub old: Option<Vec<u8>>,
     pub new: Option<Vec<u8>>,
     pub note: Option<String>,
+    /// Set when all there is are pictures, and changes with them.
+    pub picture: Option<u64>,
 }
 
 pub fn seen(repo: &Repo, sum: &FileSum) -> Outcome<Seen> {
     let file = repo.root.join(&sum.path);
-    let only = |note: String| Ok(Seen { hunks: Vec::new(), old: None, new: None, note: Some(note) });
+    let only = |note: String| Ok(Seen { hunks: Vec::new(), old: None, new: None, note: Some(note), picture: None });
     if sum.kind == ChangeKind::Submodule {
         return only("Another repository inside this one moved to a different commit.".into());
     }
@@ -182,7 +184,8 @@ pub fn seen(repo: &Repo, sum: &FileSum) -> Outcome<Seen> {
         },
     };
     if let Some(note) = diff::blocked(old.as_deref(), new.as_deref()) {
-        return only(note);
+        let picture = diff::pictures(old.as_deref(), new.as_deref());
+        return Ok(Seen { hunks: Vec::new(), old, new, note: Some(note), picture });
     }
     // git compares edited files itself, as it knows how each one is stored
     let hunks = match (&old, &new) {
@@ -200,7 +203,7 @@ pub fn seen(repo: &Repo, sum: &FileSum) -> Outcome<Seen> {
         ChangeKind::Edited => "Only the file's permissions or type changed.".to_string(),
         _ => "The file is empty.".to_string(),
     });
-    Ok(Seen { hunks, old, new, note })
+    Ok(Seen { hunks, old, new, note, picture: None })
 }
 
 /// A file as the last commit has it.
@@ -216,7 +219,13 @@ fn committed(repo: &Repo, path: &str) -> Outcome<Option<Vec<u8>>> {
 pub fn file(repo: &Repo, sum: &FileSum, all: bool) -> Outcome<FileDiff> {
     let s = seen(repo, sum)?;
     let (lines, hidden, widest) = diff::lines_of(&sum.path, &s.hunks, s.old.as_deref(), s.new.as_deref(), all);
-    Ok(FileDiff { path: sum.path.clone(), old_path: sum.old_path.clone(), kind: sum.kind, lines, hidden, widest, note: s.note, stamp: diff::stamp(&s.hunks) })
+    Ok(FileDiff { path: sum.path.clone(), old_path: sum.old_path.clone(), kind: sum.kind, lines, hidden, widest, note: s.note, picture: s.picture.is_some(), stamp: s.picture.unwrap_or_else(|| diff::stamp(&s.hunks)) })
+}
+
+/// A changed file as the last commit has it and as it is now.
+pub fn versions(repo: &Repo, sum: &FileSum) -> Outcome<diff::Versions> {
+    let s = seen(repo, sum)?;
+    Ok((s.old, s.new))
 }
 
 /// Reads the hunks of a patch that covers one file.

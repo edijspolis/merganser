@@ -157,7 +157,7 @@ fn refused(repo: &Repo, printed: &str) -> Fault {
 }
 
 /// Writes the version of a file that has only the wanted changes, and returns its mode and id.
-fn part_of(repo: &Repo, lib: &gix::Repository, change: &Change, pick: &Pick) -> Outcome<(String, ObjectId)> {
+pub(super) fn part_of(repo: &Repo, lib: &gix::Repository, change: &Change, pick: &Pick) -> Outcome<(String, ObjectId)> {
     let seen = status::seen(repo, &change.sum)?;
     if diff::stamp(&seen.hunks) != pick.stamp {
         return Err(moved_on(&pick.path));

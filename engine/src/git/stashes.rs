@@ -107,6 +107,14 @@ pub fn in_stash(lib: &gix::Repository, id: ObjectId, path: &str, all: bool) -> O
     }
 }
 
+/// The same file before and after, as it is in the store.
+pub fn versions(lib: &gix::Repository, id: ObjectId, path: &str) -> Outcome<diff::Versions> {
+    match untracked(lib, id)? {
+        Some(extra) if !diff::paths(lib, id)?.iter().any(|p| p == path) => diff::versions(lib, extra, path),
+        _ => diff::versions(lib, id, path),
+    }
+}
+
 /// Brings a stash back, and takes it off the list unless you want to keep it there.
 /// Checks first that it fits, because git leaves a mess behind when it doesn't.
 /// The way to undo it only comes back when no other changes were around, as they'd be mixed up now.

@@ -81,6 +81,8 @@ pub struct FileDiff {
     pub widest: u32,
     /// Shown in place of lines, for pictures and the like.
     pub note: Option<String>,
+    /// Every version there is of this file is a picture that can be shown.
+    pub picture: bool,
     /// Changes when the diff does.
     pub stamp: u64,
 }
@@ -313,9 +315,27 @@ pub fn blocked(old: Option<&[u8]>, new: Option<&[u8]>) -> Option<String> {
     }
 }
 
+/// Whether this is a picture of a kind the app can draw.
+fn is_picture(b: &[u8]) -> bool {
+    let bmp = || b.starts_with(b"BM") && b.get(2..6).is_some_and(|n| n == (b.len() as u32).to_le_bytes());
+    b.starts_with(b"\x89PNG\r\n\x1a\n") || b.starts_with(b"\xff\xd8\xff") || b.starts_with(b"GIF8") || b.starts_with(b"\0\0\x01\0") || (b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP")) || bmp()
+}
+
+/// Something that changes when one of the two pictures does. Nothing when they aren't both pictures.
+pub fn pictures(old: Option<&[u8]>, new: Option<&[u8]>) -> Option<u64> {
+    let mut all = old.iter().chain(&new).peekable();
+    all.peek()?;
+    if !all.all(|b| is_picture(b) && b.len() <= HUGE) {
+        return None;
+    }
+    let mut h = DefaultHasher::new();
+    (old, new).hash(&mut h);
+    Some(h.finish())
+}
+
 /// Puts a diff together from two whole files.
 pub fn whole(path: String, old_path: Option<String>, kind: ChangeKind, old: Option<Vec<u8>>, new: Option<Vec<u8>>, all: bool) -> FileDiff {
-    let mut out = FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: blocked(old.as_deref(), new.as_deref()), stamp: 0 };
+    let mut out = FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: blocked(old.as_deref(), new.as_deref()), picture: false, stamp: 0 };
     if out.note.is_none() {
         let hunks = compare(old.as_deref().unwrap_or_default(), new.as_deref().unwrap_or_default());
         (out.lines, out.hidden, out.widest) = lines_of(&out.path, &hunks, old.as_deref(), new.as_deref(), all);
@@ -330,6 +350,8 @@ pub fn whole(path: String, old_path: Option<String>, kind: ChangeKind, old: Opti
                 .into(),
             );
         }
+    } else if let Some(stamp) = pictures(old.as_deref(), new.as_deref()) {
+        (out.picture, out.stamp) = (true, stamp);
     }
     out
 }
@@ -341,6 +363,9 @@ pub fn size(bytes: usize) -> String {
         _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
     }
 }
+
+/// The bytes of a file before and after a change, where there are any.
+pub type Versions = (Option<Vec<u8>>, Option<Vec<u8>>);
 
 /// One changed file between two trees, with the blobs to compare.
 struct Pair {
@@ -437,9 +462,15 @@ pub fn in_commit(repo: &gix::Repository, id: ObjectId, path: &str, all: bool) ->
     if kind == ChangeKind::Submodule {
         let short = |id: Option<ObjectId>| id.map_or("nothing".to_string(), |i| i.to_hex_with_len(7).to_string());
         let note = format!("Points to another repository, from {} to {}.", short(pair.old), short(pair.new));
-        return Ok(FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: Some(note), stamp: 0 });
+        return Ok(FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: Some(note), picture: false, stamp: 0 });
     }
     Ok(whole(path, old_path, kind, blob(repo, pair.old)?, blob(repo, pair.new)?, all))
+}
+
+/// A file before and after a commit.
+pub fn versions(repo: &gix::Repository, id: ObjectId, path: &str) -> Outcome<Versions> {
+    let pair = pairs(repo, id)?.into_iter().find(|p| p.sum.path == path).ok_or_else(|| super::Fault::other("This commit doesn't change that file."))?;
+    Ok((blob(repo, pair.old)?, blob(repo, pair.new)?))
 }
 
 #[cfg(test)]

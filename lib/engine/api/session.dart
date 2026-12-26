@@ -53,6 +53,8 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<DiffInfo> changeDiff({required FileInfo file, required bool all});
 
+  Future<Pictures> changePictures({required FileInfo file});
+
   Future<ChangesInfo> changes();
 
   Future<JoinResult> cherryPick({required String id});
@@ -73,6 +75,8 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<CommitInfo> commitInfo({required Look look, required String id});
 
+  Future<Pictures> commitPictures({required String id, required String path});
+
   Future<int> deleteBranch({required String name});
 
   /// Deletes branches here and on the server.
@@ -89,6 +93,13 @@ abstract class Session implements RustOpaqueInterface {
 
   /// Throws the changes to these files away.
   Future<int?> discard({required List<FileInfo> files});
+
+  /// Throws some changed lines of a file away, counted in the diff with this stamp.
+  Future<int> discardLines({
+    required FileInfo file,
+    required List<int> lines,
+    required PlatformInt64 stamp,
+  });
 
   Future<void> fetch();
 
@@ -194,6 +205,8 @@ abstract class Session implements RustOpaqueInterface {
 
   /// The files in a stash.
   Future<List<FileInfo>> stashFiles({required String id});
+
+  Future<Pictures> stashPictures({required String id, required String path});
 
   /// Stops the running fetch, pull or push.
   void stop();

@@ -563,6 +563,41 @@ class Desk extends ChangeNotifier {
     });
   }
 
+  /// Throws single changed lines of a file away, by their numbers in this diff.
+  Future<void> discardLines(ChangeInfo c, DiffInfo diff, List<int> which) async {
+    if (which.isEmpty) return;
+    final path = c.file.path, t = _ticksFor(c), gone = which.toSet();
+    final before = Ticks(on: t.on, out: t.out, stamp: t.stamp)..lines = t.lines;
+    await _run('Working', () async {
+      final step = await session.discardLines(file: c.file, lines: Uint32List.fromList(which..sort()), stamp: diff.stamp);
+      // the others keep their ticks, whatever number they get now
+      final kept = [
+        for (var i = 0; i < before.lines.length; i++)
+          if (!gone.contains(i)) i,
+      ];
+      t
+        ..lines = [for (final i in kept) before.lines[i]]
+        ..out.clear()
+        ..out.addAll([
+          for (final (now, i) in kept.indexed)
+            if (before.out.contains(i)) now,
+        ]);
+      // only what stays out is left of the file
+      if (kept.isNotEmpty && t.out.length == kept.length) {
+        t.on = false;
+        t.out.clear();
+      }
+      await refresh();
+      say(
+        Message(
+          'Threw away ${plural(which.length, 'changed line')}',
+          action: 'Undo',
+          onAction: () => undo(step, after: () => ticks[path] = before),
+        ),
+      );
+    });
+  }
+
   // ---- branches ----
 
   BranchInfo? get here => state.branches.where((b) => b.here).firstOrNull;
