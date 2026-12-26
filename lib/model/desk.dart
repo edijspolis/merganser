@@ -1,0 +1,808 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+
+import '../engine/api/session.dart';
+import '../engine/api/types.dart';
+import 'words.dart';
+
+enum Place { history, changes, merge }
+
+/// Something the app says at the bottom of the window.
+class Message {
+  const Message(this.text, {this.action, this.onAction, this.detail = '', this.trouble = false});
+  final String text;
+
+  /// What the button says and does.
+  final String? action;
+  final VoidCallback? onAction;
+
+  /// What git printed, for those who want to know.
+  final String detail;
+  final bool trouble;
+}
+
+/// Which parts of a changed file go into the next commit.
+class Ticks {
+  Ticks({this.on = true, Iterable<int> out = const [], this.stamp = 0}) : out = {...out};
+
+  bool on;
+
+  /// The changed lines that stay behind, counted in the diff with this [stamp].
+  final Set<int> out;
+  int stamp;
+
+  /// What every changed line says, to find the ones left out again when the file changes.
+  List<String> lines = const [];
+
+  bool takes(int line) => on && !out.contains(line);
+  bool get partly => on && out.isNotEmpty;
+
+  void flip(int line, int of) {
+    if (!on) {
+      on = true;
+      out.addAll([for (var i = 0; i < of; i++) i]);
+    }
+    if (!out.remove(line)) out.add(line);
+    if (out.length >= of) {
+      on = false;
+      out.clear();
+    }
+  }
+
+  /// Carries the lines that were left out over to a newer diff of the file.
+  void follow(DiffInfo diff) {
+    final now = [
+      for (final l in diff.lines)
+        if (l.state == LineState.added || l.state == LineState.removed) '${l.state.index}${l.text}',
+    ];
+    if (out.isNotEmpty && stamp != diff.stamp && lines.isNotEmpty) {
+      final places = <String, List<int>>{};
+      for (final (i, line) in now.indexed) {
+        (places[line] ??= []).add(i);
+      }
+      final seen = <String, int>{}, moved = <int>{};
+      for (final (i, line) in lines.indexed) {
+        final nth = seen.update(line, (n) => n + 1, ifAbsent: () => 0);
+        final at = places[line];
+        if (out.contains(i) && at != null && nth < at.length) moved.add(at[nth]);
+      }
+      out
+        ..clear()
+        ..addAll(moved);
+    }
+    lines = now;
+    stamp = diff.stamp;
+  }
+}
+
+/// One place where two sides disagree.
+class Decision {
+  Decision(this.file, this.spot);
+  final ClashFileInfo file;
+
+  /// The number of this decision within its file.
+  final int spot;
+  Side? side;
+  WhoSaid? ours, theirs;
+}
+
+/// An open repository and everything the screens show of it.
+class Desk extends ChangeNotifier {
+  Desk._(this.session, this._look, this.say) : state = _look.state(), path = session.path(), name = session.name() {
+    selected = state.head;
+  }
+
+  /// Opens the repository around `path`. The newest commits are there at once, the rest follows.
+  static Future<Desk> open(String path, {required void Function(Message) say, bool watch = true}) async {
+    final session = await openSession(path: path);
+    final desk = Desk._(session, await session.look(limit: 1500), say);
+    unawaited(desk._select(desk.selected));
+    if (watch) desk._watch();
+    return desk;
+  }
+
+  final Session session;
+  final String path, name;
+  final void Function(Message) say;
+
+  /// Told when git doesn't know who is committing, with what to do once it does.
+  void Function(VoidCallback again)? onNoIdentity;
+
+  Look _look;
+  RepoState state;
+  bool _gone = false;
+
+  Place place = Place.history;
+
+  void goTo(Place to) {
+    if (place == to) return;
+    place = to;
+    if (to == Place.changes) unawaited(refreshChanges());
+    notifyListeners();
+  }
+
+  void _tell() {
+    if (!_gone) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    _timer?.cancel();
+    _look.dispose();
+    message.dispose();
+    super.dispose();
+  }
+
+  // ---- keeping up with the repository ----
+
+  Timer? _timer;
+  int _pulse = 0;
+  Future<void>? _looking, _next;
+  DateTime _lookedAt = DateTime(0);
+  int _cost = 0;
+
+  /// Whether anyone is looking at the window.
+  bool focused = true;
+
+  void _watch() {
+    unawaited(refresh());
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (!focused || _looking != null || busy != null) return;
+      try {
+        if (await session.pulse() != _pulse) return unawaited(refresh());
+      } on Problem {
+        return;
+      }
+      // looking for changed files costs more, so big repositories are asked less often
+      final wait = max(place == Place.changes ? 4000 : 12000, _cost * 25);
+      if (DateTime.now().difference(_lookedAt).inMilliseconds > wait) unawaited(refreshChanges());
+    });
+  }
+
+  static const _joins = {Underway.merge, Underway.cherryPick, Underway.revert, Underway.rebase};
+
+  /// Looks at everything again. While it is looking already, this waits for one more look, because the
+  /// first may have missed what was just done.
+  Future<void> refresh() {
+    final now = _looking;
+    if (now == null) return _begin(_lookAtAll);
+    return _next ??= now.then((_) {
+      _next = null;
+      return refresh();
+    });
+  }
+
+  Future<void> refreshChanges() => _looking ?? _begin(_readChanges);
+
+  Future<void> _begin(Future<void> Function() look) => _looking = () async {
+    try {
+      if (!_gone) await look();
+    } on Problem catch (p) {
+      _report(p);
+    }
+  }().whenComplete(() => _looking = null);
+
+  Future<void> _lookAtAll() async {
+    try {
+      _pulse = await session.pulse();
+      // if both fail, one of them says enough
+      final changes = _readChanges()..ignore();
+      _take(await session.look(limit: 0));
+      await changes;
+      if (_gone) return;
+      if (_joins.contains(state.underway) || clashes.isNotEmpty) {
+        await _readClash();
+      } else if (clash != null) {
+        _forgetClash();
+      }
+    } finally {
+      _tell();
+    }
+  }
+
+  void _report(Problem p) {
+    if (!_gone) say(_about(p));
+  }
+
+  /// When the folder is gone, that explains every other problem.
+  Message _about(Problem p) => Directory(path).existsSync() ? Message(p.message, detail: p.detail, trouble: true) : Message('The folder ${baseName(path)} is gone', detail: path, trouble: true);
+
+  // ---- history ----
+
+  static const _page = 64;
+  final _pages = <int, List<CommitRow>>{};
+
+  int get count => state.commits;
+
+  CommitRow row(int i) {
+    final n = i ~/ _page;
+    var rows = _pages[n];
+    if (rows == null) {
+      rows = _pages[n] = _look.rows(start: n * _page, count: _page);
+      if (_pages.length > 24) _pages.remove(_pages.keys.first);
+    }
+    return rows[i % _page];
+  }
+
+  /// How many commits came in on top with the last look, and a number that says it was a new one.
+  ({int look, int rows}) growth = (look: 0, rows: 0);
+
+  void _take(Look next) {
+    if (_gone) return;
+    final top = count > 0 ? row(0).id : null, full = state.complete;
+    final old = _look;
+    _look = next;
+    state = next.state();
+    old.dispose();
+    _pages.clear();
+    final came = top == null ? 0 : next.rowOf(id: top) ?? 0;
+    // the first full look isn't news, it only adds what is further down
+    growth = (look: growth.look + 1, rows: full ? came : 0);
+    if (selected == null || next.rowOf(id: selected!) == null) selected = state.head;
+    unawaited(_select(selected, again: true));
+    if (filter.isNotEmpty) unawaited(search(filter));
+    _tell();
+  }
+
+  String? selected;
+  int? get selectedRow => selected == null ? null : _look.rowOf(id: selected!);
+
+  CommitInfo? info;
+  DiffInfo? diff;
+
+  void select(String id) => unawaited(_select(id));
+
+  Future<void> _select(String? id, {bool again = false}) async {
+    selected = id;
+    if (id == null) {
+      info = diff = null;
+      return _tell();
+    }
+    if (!again) _tell();
+    try {
+      final next = await session.commitInfo(look: _look, id: id);
+      if (_gone || selected != id) return;
+      final same = info?.id == next.id && diff != null;
+      info = next;
+      if (same) return _tell();
+      if (next.files.isEmpty) {
+        diff = null;
+        return _tell();
+      }
+      await openFile(next.files.first.path);
+    } on Problem catch (p) {
+      if (selected == id) _report(p);
+    }
+  }
+
+  /// Shows the diff of one file of the selected commit.
+  Future<void> openFile(String file, {bool all = false}) async {
+    final id = info!.id;
+    try {
+      final next = await session.commitDiff(id: id, path: file, all: all);
+      if (_gone || info?.id != id) return;
+      diff = next;
+      _tell();
+    } on Problem catch (p) {
+      _report(p);
+    }
+  }
+
+  /// Where a commit is in the list now.
+  int? rowOf(String id) => _look.rowOf(id: id);
+
+  String filter = '';
+
+  /// The rows that match the filter, or nothing when there is none.
+  List<int>? hits;
+
+  /// What was typed to find them.
+  String hitsFor = '';
+  Set<int> _hitSet = const {};
+  bool matches(int row) => hits == null || _hitSet.contains(row);
+
+  Future<void> search(String text) async {
+    filter = text;
+    if (text.trim().isEmpty) {
+      hits = null;
+      hitsFor = '';
+      return _tell();
+    }
+    try {
+      final found = await _look.search(text: text);
+      if (_gone || filter != text) return;
+      hits = found;
+      hitsFor = text;
+      _hitSet = found.toSet();
+      _tell();
+    } on Problem catch (p) {
+      _report(p);
+    }
+  }
+
+  /// Commits for the finder, newest first.
+  Future<List<CommitRow>> find(String text, int most) async {
+    final look = _look, found = await look.search(text: text);
+    // a newer look came in while searching
+    if (!identical(look, _look)) return find(text, most);
+    return [for (final r in found.take(most)) row(r)];
+  }
+
+  // ---- changes ----
+
+  List<ChangeInfo>? changes;
+
+  /// Files that wait for a decision, which can't be committed before that.
+  List<String> clashes = const [];
+  final ticks = <String, Ticks>{};
+  String? openChange;
+  DiffInfo? changeDiff;
+  final message = TextEditingController();
+
+  Ticks ticksOf(ChangeInfo c) => ticks[c.file.path] ??= Ticks();
+
+  int get ticked => changes?.where((c) => ticksOf(c).on).length ?? 0;
+
+  Future<void> _readChanges() async {
+    final clock = Stopwatch()..start();
+    final next = await session.changes();
+    _cost = clock.elapsedMilliseconds;
+    _lookedAt = DateTime.now();
+    if (_gone) return;
+    final before = {for (final c in changes ?? <ChangeInfo>[]) c.file.path: c};
+    final anyStaged = next.changes.any((c) => c.staged);
+    for (final c in next.changes) {
+      final known = ticks[c.file.path], old = before[c.file.path];
+      if (known == null || (c.staged && old != null && !old.staged)) {
+        // something staged elsewhere says what the next commit is about
+        ticks[c.file.path] = Ticks(on: c.staged || !anyStaged, out: c.leftOut, stamp: c.stamp);
+      }
+    }
+    final now = {for (final c in next.changes) c.file.path};
+    ticks.removeWhere((path, _) => !now.contains(path));
+    changes = next.changes;
+    clashes = next.clashes;
+    if (!now.contains(openChange)) {
+      openChange = next.changes.firstOrNull?.file.path;
+      changeDiff = null;
+    }
+    await _readChangeDiff();
+    _tell();
+  }
+
+  ChangeInfo? get opened => changes?.where((c) => c.file.path == openChange).firstOrNull;
+
+  Future<void> _readChangeDiff({bool all = false}) async {
+    final c = opened;
+    if (c == null) {
+      changeDiff = null;
+      return;
+    }
+    try {
+      final whole = all || (changeDiff?.path == c.file.path && changeDiff!.hidden == 0 && changeDiff!.lines.length > 4000);
+      final next = await session.changeDiff(file: c.file, all: whole);
+      if (_gone || openChange != c.file.path) return;
+      // counting lines needs all of them
+      if (next.hidden == 0) ticksOf(c).follow(next);
+      changeDiff = next;
+    } on Problem catch (p) {
+      _report(p);
+    }
+  }
+
+  Future<void> showChange(String file, {bool all = false}) async {
+    openChange = file;
+    _tell();
+    await _readChangeDiff(all: all);
+    _tell();
+  }
+
+  void tick(ChangeInfo c, bool on) {
+    ticksOf(c)
+      ..on = on
+      ..out.clear();
+    _tell();
+  }
+
+  void tickAll(bool on) {
+    for (final c in changes ?? <ChangeInfo>[]) {
+      ticksOf(c)
+        ..on = on
+        ..out.clear();
+    }
+    _tell();
+  }
+
+  /// Takes a line of the open file in or leaves it out.
+  Future<void> flipLine(int line) async {
+    final c = opened;
+    if (c == null || changeDiff == null) return;
+    if (changeDiff!.hidden > 0) await _readChangeDiff(all: true);
+    final t = ticksOf(c);
+    t.flip(line, t.lines.length);
+    _tell();
+  }
+
+  /// Why committing isn't possible right now, if so.
+  String? get blocked {
+    if (merging) return 'Finish the ${underwayWord(state.underway)} first';
+    if (ticked == 0) return 'Tick a file first';
+    if (message.text.trim().isEmpty) return 'Write a message first';
+    return null;
+  }
+
+  Future<void> commit() async {
+    if (blocked != null) return;
+    final text = message.text,
+        partly = {
+          for (final c in changes!)
+            if (ticksOf(c).partly) c.file.path,
+        };
+    final files = [
+      for (final c in changes!)
+        if (ticksOf(c).on) TickedFile(path: c.file.path, leftOut: Uint32List.fromList(ticksOf(c).out.toList()..sort()), stamp: ticksOf(c).stamp),
+    ];
+    await _run('Committing', () async {
+      final done = await session.commit(files: files, message: text);
+      message.clear();
+      // what was left out on purpose stays out
+      for (final path in partly) {
+        ticks[path] = Ticks(on: false);
+      }
+      selected = done.id;
+      place = Place.history;
+      await refresh();
+      say(
+        Message(
+          'Committed to ${state.branch ?? 'no branch'}',
+          action: 'Undo',
+          onAction: () => undo(
+            done.undo!,
+            after: () {
+              if (message.text.isEmpty) message.text = text;
+              ticks.clear();
+              place = Place.changes;
+            },
+          ),
+        ),
+      );
+    });
+  }
+
+  Future<void> discard(List<ChangeInfo> which) async {
+    await _run('Working', () async {
+      final step = await session.discard(files: [for (final c in which) c.file]);
+      await refresh();
+      final what = which.length == 1 ? 'the changes to ${baseName(which.first.file.path)}' : 'the changes to ${plural(which.length, 'file')}';
+      say(step == null ? const Message('There was nothing to throw away') : Message('Threw away $what', action: 'Undo', onAction: () => undo(step)));
+    });
+  }
+
+  // ---- branches ----
+
+  BranchInfo? get here => state.branches.where((b) => b.here).firstOrNull;
+
+  /// What to call the place you're at.
+  String get hereName => state.branch ?? (state.head == null ? 'nothing yet' : state.head!.substring(0, 7));
+
+  Future<void> switchTo(BranchInfo b, {bool stashFirst = false}) async {
+    if (_stuck()) return;
+    final local = shortName(b);
+    await _run('Switching', () async {
+      final step = await session.switchBranch(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
+      selected = b.id;
+      place = Place.history;
+      await refresh();
+      say(Message(stashFirst ? 'Now on $local, your changes are stashed' : 'Now on $local', action: 'Undo', onAction: () => undo(step)));
+    }, instead: (p) => p.kind != ProblemKind.localChanges ? null : Message(p.message, action: 'Stash and switch', onAction: () => switchTo(b, stashFirst: true), trouble: true));
+  }
+
+  Future<bool> newBranch(String name, {String? at}) async {
+    if (_stuck()) return false;
+    return _run('Working', () async {
+      final step = await session.newBranch(name: name, at: at);
+      selected = at ?? state.head;
+      await refresh();
+      say(
+        Message(
+          'Started $name',
+          action: 'Undo',
+          onAction: () => undo(step, after: () => session.deleteBranch(name: name.trim())),
+        ),
+      );
+    });
+  }
+
+  Future<void> deleteBranch(BranchInfo b) async {
+    await _run('Working', () async {
+      final step = await session.deleteBranch(name: b.name);
+      await refresh();
+      say(Message('Deleted ${b.name}', action: 'Undo', onAction: () => undo(step)));
+    });
+  }
+
+  Future<void> merge(BranchInfo b) async {
+    if (_stuck()) return;
+    await _run('Merging', () async {
+      final how = await session.merge(name: b.name, remoteOnly: b.remoteOnly);
+      await _joined(how, done: 'Merged ${shortName(b)} into $hereName', nothing: '${shortName(b)} is already in $hereName');
+    });
+  }
+
+  Future<void> cherryPick(CommitInfo c) async {
+    if (_stuck()) return;
+    await _run('Working', () async {
+      await _joined(
+        await session.cherryPick(id: c.id),
+        done: 'Cherry-picked onto $hereName',
+        nothing: '$hereName already has those changes',
+      );
+    });
+  }
+
+  Future<void> revert(CommitInfo c) async {
+    if (_stuck()) return;
+    await _run('Working', () async {
+      await _joined(
+        await session.revert(id: c.id, isMerge: c.parents.length > 1),
+        done: 'Reverted ${c.short}',
+        nothing: 'There is nothing left of ${c.short} to revert',
+      );
+    });
+  }
+
+  Future<void> _joined(JoinResult how, {required String done, required String nothing}) async {
+    switch (how.kind) {
+      case JoinKind.nothing:
+        await refresh();
+        say(Message(nothing));
+      case JoinKind.clash:
+        await refresh();
+        place = Place.merge;
+      case JoinKind.done:
+        selected = how.id;
+        place = Place.history;
+        await refresh();
+        say(Message(done, action: 'Undo', onAction: () => undo(how.undo!)));
+    }
+  }
+
+  Future<void> stash() async {
+    if (_stuck()) return;
+    // git leaves repositories inside this one where they are
+    final n = changes?.where((c) => c.file.state != FileState.submodule).length ?? 0, text = message.text.trim();
+    await _run('Working', () async {
+      final step = await session.stash(message: text.isEmpty ? plural(n, 'changed file') : text);
+      await refresh();
+      say(step == null ? const Message('There was nothing to stash') : Message('Stashed ${plural(n, 'file')}', action: 'Undo', onAction: () => undo(step)));
+    });
+  }
+
+  Future<void> unstash() async {
+    if (_stuck()) return;
+    await _run('Working', () async {
+      await session.unstash();
+      ticks.clear();
+      await refresh();
+      say(const Message('Your stash is back'));
+    }, instead: (p) => p.kind != ProblemKind.stale ? null : Message(p.message, action: 'Open it on a new branch', onAction: _stashBranch, trouble: true));
+  }
+
+  Future<void> _stashBranch() async {
+    await _run('Working', () async {
+      var name = 'stash';
+      for (var n = 2; state.branches.any((b) => b.name == name); n++) {
+        name = 'stash-$n';
+      }
+      await session.stashBranch(name: name);
+      await refresh();
+      say(Message('Your stash is back, on the new branch $name'));
+    });
+  }
+
+  // ---- the server ----
+
+  int get ahead => here?.ahead ?? 0;
+  int get behind => here?.behind ?? 0;
+
+  /// The branch has a server to go to but isn't there yet.
+  bool get unpublished => state.remote != null && here != null && here!.upstream == null && state.head != null;
+
+  Future<void> sync() async {
+    if (behind > 0) return pull();
+    if (ahead > 0 || unpublished) return push();
+    return fetch();
+  }
+
+  Future<void> fetch() => _run('Fetching', () async {
+    await session.fetch();
+    await refresh();
+    say(Message(behind > 0 ? '${plural(behind, 'new commit')} on ${here!.upstream}' : 'Nothing new on ${state.remote}'));
+  });
+
+  Future<void> push() => _run('Pushing', () async {
+    final to = await session.push();
+    await refresh();
+    say(Message('Pushed to $to'));
+  }, instead: (p) => p.kind != ProblemKind.behind ? null : Message(p.message, detail: p.detail, action: 'Pull', onAction: pull, trouble: true));
+
+  Future<void> pull() async {
+    if (_stuck()) return;
+    await _run('Pulling', () async {
+      final from = here?.upstream ?? state.remote ?? 'the server';
+      await _joined(await session.pull(), done: 'Pulled from $from', nothing: 'Nothing new on $from');
+    });
+  }
+
+  // ---- merging ----
+
+  ClashInfo? clash;
+
+  /// A merge or something like it waits to be finished.
+  bool get merging => clash != null;
+  List<Decision> decisions = [];
+  int spot = 0;
+
+  /// These decisions are carried out, so they don't answer the questions of the next step.
+  bool _finished = false;
+
+  Decision? get decision => spot < decisions.length ? decisions[spot] : null;
+  int get undecided => decisions.where((d) => d.side == null).length;
+
+  Future<void> _readClash() async {
+    final next = await session.clash();
+    if (_gone) return;
+    final before = {
+      if (!_finished)
+        for (final d in decisions) (d.file.path, d.file.stamp, d.spot): d,
+    };
+    _finished = false;
+    clash = next;
+    decisions = [
+      for (final f in next.files)
+        for (var i = 0; i < f.spots; i++)
+          Decision(f, i)
+            ..side = before[(f.path, f.stamp, i)]?.side
+            ..ours = before[(f.path, f.stamp, i)]?.ours
+            ..theirs = before[(f.path, f.stamp, i)]?.theirs,
+    ];
+    spot = min(spot, max(0, decisions.length - 1));
+    unawaited(_askWho());
+  }
+
+  void _forgetClash() {
+    _finished = false;
+    clash = null;
+    decisions = [];
+    spot = 0;
+    if (place == Place.merge) place = Place.history;
+  }
+
+  void goToSpot(int n) {
+    spot = n;
+    _tell();
+    unawaited(_askWho());
+  }
+
+  /// Finds out who wrote the two sides of the decision on screen.
+  Future<void> _askWho() async {
+    final d = decision;
+    if (d == null || d.ours != null || d.theirs != null) return;
+    try {
+      Future<WhoSaid?> ask(bool theirs) => session.whoSaid(look: _look, path: d.file.path, spot: d.spot, theirs: theirs);
+      final (ours, theirs) = await (ask(false), ask(true)).wait;
+      d.ours = ours;
+      d.theirs = theirs;
+      _tell();
+    } on ParallelWaitError {
+      // the card shows the code all the same
+    }
+  }
+
+  void decide(Side side) {
+    decision?.side = side;
+    _tell();
+  }
+
+  void nextDecision() {
+    final open = decisions.indexWhere((d) => d.side == null, spot + 1);
+    goToSpot(open >= 0 ? open : max(0, decisions.indexWhere((d) => d.side == null)));
+  }
+
+  Future<void> finish() async {
+    if (undecided > 0) return;
+    final c = clash!, word = underwayWord(state.underway);
+    await _run('Working', () async {
+      final how = await session.finish(
+        decided: [
+          for (final f in c.files)
+            if (f.spots > 0)
+              Decided(
+                path: f.path,
+                sides: [
+                  for (final d in decisions)
+                    if (d.file.path == f.path) d.side!,
+                ],
+                stamp: f.stamp,
+              ),
+        ],
+      );
+      final done = switch (state.underway) {
+        Underway.merge => 'Merged ${c.theirs} into ${c.ours}',
+        Underway.cherryPick => 'Cherry-picked ${c.theirs} onto ${c.ours}',
+        Underway.revert => 'Reverted ${c.theirs}',
+        Underway.rebase => 'Moved ${c.theirs} onto ${c.ours}',
+        _ => 'All settled',
+      };
+      _finished = true;
+      await _joined(how, done: done, nothing: 'The $word is done, and nothing changed');
+    });
+  }
+
+  Future<void> cancelMerge() async {
+    final word = underwayWord(state.underway);
+    await _run('Working', () async {
+      await session.cancel();
+      place = Place.history;
+      await refresh();
+      say(Message('Cancelled the $word, everything is as it was'));
+    });
+  }
+
+  // ---- running things ----
+
+  /// What the app is doing for you right now.
+  String? busy;
+  double get progress => session.progress();
+
+  bool _stuck() {
+    if (!merging) return false;
+    say(Message('Finish or cancel the ${underwayWord(state.underway)} first', action: 'Show it', onAction: () => goTo(Place.merge)));
+    return true;
+  }
+
+  Future<bool> _run(String word, Future<void> Function() work, {Message? Function(Problem)? instead}) async {
+    if (busy != null) return false;
+    busy = word;
+    _tell();
+    try {
+      await work();
+      return true;
+    } on Problem catch (p) {
+      if (_gone || p.kind == ProblemKind.stopped) return false;
+      if (p.kind == ProblemKind.noIdentity && onNoIdentity != null) {
+        onNoIdentity!(() => unawaited(_run(word, work, instead: instead)));
+      } else {
+        say(instead?.call(p) ?? _about(p));
+      }
+      unawaited(refresh());
+      return false;
+    } finally {
+      busy = null;
+      _tell();
+    }
+  }
+
+  Future<void> undo(int step, {FutureOr<void> Function()? after}) => _run('Working', () async {
+    await session.undo(step: step);
+    await after?.call();
+    selected = null;
+    await refresh();
+  });
+}
+
+/// A branch's name without the server it is on.
+String shortName(BranchInfo b) => b.remoteOnly && b.name.contains('/') ? b.name.substring(b.name.indexOf('/') + 1) : b.name;
+
+String underwayWord(Underway? u) => switch (u) {
+  Underway.merge => 'merge',
+  Underway.cherryPick => 'cherry-pick',
+  Underway.revert => 'revert',
+  Underway.rebase => 'rebase',
+  _ => 'work',
+};

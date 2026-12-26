@@ -1,0 +1,346 @@
+//! One opened repository: where it is, which branches it has, and what it is in the middle of.
+
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use gix::bstr::ByteSlice;
+use gix::ObjectId;
+
+use super::cli::{self, look};
+use super::fault::unreadable;
+use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
+use super::history::{History, Mark, MarkKind};
+use super::{Fault, FaultKind, Outcome};
+
+/// With more branches than this, only the most recently used ones get a line.
+const MOST_TIPS: usize = 40;
+
+pub struct Repo {
+    pub root: PathBuf,
+    pub git_dir: PathBuf,
+    pub common_dir: PathBuf,
+    /// A branch keeps its colour for as long as the repository is open.
+    colors: Mutex<HashMap<String, u8>>,
+    last: Mutex<Option<Arc<History>>>,
+}
+
+/// What is checked out. No `id` means the first commit is still to come, no `branch` means a bare commit is checked out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Head {
+    pub branch: Option<String>,
+    pub id: Option<ObjectId>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Branch {
+    /// `storm-alerts`, or `origin/storm-alerts` when it exists only there.
+    pub name: String,
+    pub remote_only: bool,
+    pub here: bool,
+    pub main: bool,
+    pub id: ObjectId,
+    pub row: Option<u32>,
+    pub time: i64,
+    pub color: u8,
+    pub upstream: Option<String>,
+    /// Commits the upstream lacks, and commits only it has.
+    pub ahead: u32,
+    pub behind: u32,
+    /// Commits the current branch lacks.
+    pub fresh: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doing {
+    Merge,
+    CherryPick,
+    Revert,
+    Rebase,
+    Other,
+}
+
+#[derive(Clone, Debug)]
+pub struct Stash {
+    pub count: u32,
+    pub message: String,
+    pub time: i64,
+}
+
+pub struct Snapshot {
+    pub head: Head,
+    pub branches: Vec<Branch>,
+    pub remote: Option<String>,
+    pub doing: Option<Doing>,
+    pub stash: Option<Stash>,
+    /// Branches too old to be drawn.
+    pub hidden: u32,
+    pub history: Arc<History>,
+}
+
+struct Tip {
+    name: String,
+    remote: bool,
+    id: ObjectId,
+    time: i64,
+}
+
+impl Repo {
+    /// Opens the repository that contains `path`.
+    pub fn open(path: &Path) -> Outcome<Repo> {
+        if !path.is_dir() {
+            return Err(Fault::new(FaultKind::NotARepository, "This folder doesn't exist any more."));
+        }
+        let ask = |what: &[&str]| cli::run(look(path).arg("rev-parse").args(what), None);
+        let ran = ask(&["--show-toplevel", "--absolute-git-dir", "--git-common-dir"])?;
+        if !ran.ok() {
+            if ran.err.contains("must be run in a work tree") {
+                return Err(Fault::new(FaultKind::NotARepository, "This repository has no working files, so there's nothing to show.").detail(ran.err));
+            }
+            return Err(Fault::from_git(&ran.printed()));
+        }
+        let text = ran.text();
+        let mut lines = text.lines().map(PathBuf::from);
+        let mut next = || lines.next().ok_or_else(|| Fault::other("Git gave an answer that makes no sense.").detail(text.clone()));
+        let (root, git_dir, common) = (next()?, next()?, next()?);
+        let common_dir = if common.is_absolute() { common } else { path.join(common) };
+        Ok(Repo { root, git_dir, common_dir, colors: Mutex::default(), last: Mutex::default() })
+    }
+
+    /// Tells git that this folder is fine to work in, although another user owns it.
+    pub fn trust(path: &Path) -> Outcome<()> {
+        // git compares against the folder with .git in it, by its real path: no links and no dots
+        let real = gix::path::realpath(path).unwrap_or_else(|_| path.into());
+        let root = real.ancestors().find(|p| p.join(".git").exists()).unwrap_or(&real);
+        cli::done(cli::git(&std::env::temp_dir()).args(["config", "--global", "--add", "safe.directory"]).arg(root), None)?;
+        Ok(())
+    }
+
+    pub fn name(&self) -> String {
+        self.root.file_name().map_or_else(|| self.root.display().to_string(), |n| n.to_string_lossy().into_owned())
+    }
+
+    /// Settings can change under us, so each look opens the repository afresh. It takes about a millisecond.
+    pub fn gix(&self) -> Outcome<gix::Repository> {
+        gix::open(&self.root).map_err(unreadable)
+    }
+
+    /// Changes whenever a branch, the checked out commit or the index does.
+    pub fn pulse(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        let mut stamp = |p: &Path| {
+            if let Ok(m) = p.metadata() {
+                (p, m.len(), m.modified().ok()).hash(&mut h);
+            }
+        };
+        ["HEAD", "index", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].iter().for_each(|n| stamp(&self.git_dir.join(n)));
+        ["packed-refs", "config"].iter().for_each(|n| stamp(&self.common_dir.join(n)));
+        let mut todo = vec![self.common_dir.join("refs")];
+        while let Some(dir) = todo.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                match entry.file_type() {
+                    Ok(t) if t.is_dir() => todo.push(entry.path()),
+                    _ => stamp(&entry.path()),
+                }
+            }
+        }
+        h.finish()
+    }
+
+    pub fn head(&self, repo: &gix::Repository) -> Outcome<Head> {
+        let head = repo.head().map_err(unreadable)?;
+        let branch = head.referent_name().map(|n| n.shorten().to_str_lossy().into_owned());
+        let id = head.try_into_peeled_id().map_err(unreadable)?.map(|id| id.detach());
+        Ok(Head { branch, id })
+    }
+
+    /// Reads branches and history. With a `limit`, only the newest commits, which is enough for the first screen.
+    pub fn snapshot(&self, limit: usize) -> Outcome<Snapshot> {
+        let repo = self.gix()?;
+        let head = self.head(&repo)?;
+        let time_of = |id: ObjectId| repo.find_commit(id).ok().and_then(|c| c.time().ok()).map(|t| t.seconds);
+
+        let (mut tips, mut tags, mut remote_main) = (Vec::new(), Vec::new(), None);
+        let refs = repo.references().map_err(unreadable)?;
+        for r in refs.all().map_err(unreadable)?.flatten() {
+            let mut r = r;
+            let full = r.name().as_bstr().to_str_lossy().into_owned();
+            let Some((kind, name)) = ["refs/heads/", "refs/remotes/", "refs/tags/"].iter().find_map(|p| Some((*p, full.strip_prefix(p)?.to_string()))) else { continue };
+            if kind == "refs/remotes/" && name.ends_with("/HEAD") {
+                if let gix::refs::TargetRef::Symbolic(to) = r.target() {
+                    remote_main = to.as_bstr().to_str_lossy().strip_prefix("refs/remotes/").map(String::from).or(remote_main);
+                }
+                continue;
+            }
+            let Ok(id) = r.peel_to_id().map(|id| id.detach()) else { continue };
+            if kind == "refs/tags/" {
+                tags.push((name, id));
+            } else if let Some(time) = time_of(id) {
+                tips.push(Tip { name, remote: kind == "refs/remotes/", id, time });
+            }
+        }
+
+        let remotes: Vec<String> = repo.remote_names().iter().map(|n| n.to_str_lossy().into_owned()).collect();
+        let upstream_of = |name: &str| -> Option<String> {
+            let full = gix::refs::FullName::try_from(format!("refs/heads/{name}")).ok()?;
+            let up = repo.branch_remote_tracking_ref_name(full.as_ref(), gix::remote::Direction::Fetch)?.ok()?;
+            Some(up.as_bstr().to_str_lossy().strip_prefix("refs/remotes/")?.to_string())
+        };
+        // `origin/fix` → `fix`
+        let bare = |name: &str| remotes.iter().find_map(|r| name.strip_prefix(r.as_str())?.strip_prefix('/')).unwrap_or(name).to_string();
+
+        let main = self.main_branch(&repo, &tips, remote_main.as_deref().map(bare).as_deref(), &head);
+        let ups: HashMap<String, String> =
+            tips.iter().filter(|t| !t.remote).filter_map(|t| Some((t.name.clone(), upstream_of(&t.name)?))).filter(|(_, u)| tips.iter().any(|t| t.remote && t.name == *u)).collect();
+        let is_main = |t: &Tip| main.as_deref() == Some(if t.remote { bare(&t.name) } else { t.name.clone() }.as_str());
+        let is_here = |t: &Tip| !t.remote && head.branch.as_deref() == Some(t.name.as_str());
+        tips.sort_by_key(|t| (!is_here(t), !(is_main(t) && !t.remote), t.remote, std::cmp::Reverse(t.time)));
+
+        // your branch, the main one and their remote sides always count as recent
+        let mut by_age: Vec<i64> = tips.iter().map(|t| t.time).collect();
+        by_age.sort_unstable_by_key(|t| std::cmp::Reverse(*t));
+        let oldest = by_age.get(MOST_TIPS).copied().unwrap_or(i64::MIN);
+        let keep = |t: &Tip| t.time > oldest || oldest == i64::MIN || is_here(t) || is_main(t) || head.branch.as_ref().and_then(|b| ups.get(b)) == Some(&t.name);
+        let (shown, hidden): (Vec<&Tip>, Vec<&Tip>) = tips.iter().partition(|t| keep(t));
+
+        let color_of = {
+            let mut colors = self.colors.lock().unwrap_or_else(|e| e.into_inner());
+            let mut next = colors.values().filter(|c| **c > OWN_COLOR).count() as u8;
+            for t in &shown {
+                let name = if t.remote { bare(&t.name) } else { t.name.clone() };
+                if colors.contains_key(&name) {
+                    continue;
+                }
+                let color = if main.as_deref() == Some(&name) {
+                    MAIN_COLOR
+                } else if is_here(t) && !colors.values().any(|c| *c == OWN_COLOR) {
+                    OWN_COLOR
+                } else {
+                    next += 1;
+                    OWN_COLOR + 1 + (next - 1) % (COLORS - OWN_COLOR - 1)
+                };
+                colors.insert(name, color);
+            }
+            let colors = colors.clone();
+            move |t: &Tip| colors.get(&if t.remote { bare(&t.name) } else { t.name.clone() }).copied().unwrap_or(OWN_COLOR + 1)
+        };
+
+        let before = self.last.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let shallow = repo.shallow_commits().ok().flatten();
+        let cached = if shallow.is_none() { repo.commit_graph_if_enabled().ok().flatten() } else { None };
+        let starts = head.id.into_iter().chain(shown.iter().map(|t| t.id));
+        let mut graph = Graph::walk(starts, limit, before.as_deref().map(|h| &h.graph), |id| -> Outcome<(i64, Vec<ObjectId>)> {
+            if let Some(c) = cached.as_ref().and_then(|g| g.commit_by_id(id)) {
+                let g = cached.as_ref().expect("just used");
+                if let Ok(up) = c.iter_parents().map(|p| p.map(|p| g.id_at(p).to_owned())).collect::<Result<Vec<_>, _>>() {
+                    return Ok((c.committer_timestamp() as i64, up));
+                }
+            }
+            let commit = repo.find_commit(*id).map_err(unreadable)?;
+            let time = commit.time().map(|t| t.seconds).unwrap_or_default();
+            let cut = shallow.as_ref().is_some_and(|s| s.contains(id));
+            Ok((time, if cut { Vec::new() } else { commit.parent_ids().map(|p| p.detach()).collect() }))
+        })?;
+
+        let rows: HashMap<&str, u32> = tips.iter().filter_map(|t| Some((t.name.as_str(), graph.row(&t.id)?))).collect();
+        let row_of = |name: &str| rows.get(name).copied();
+        let head_row = head.id.and_then(|id| graph.row(&id));
+        // a remote side that is further along on the same line carries the line
+        let top_of = |own: Option<u32>, up: Option<u32>| match (own, up) {
+            (Some(o), Some(u)) if u < o && graph.on_line(u, o) => Some(u),
+            (Some(o), _) => Some(o),
+            (None, u) => u,
+        };
+        let up_of_main = main.as_ref().and_then(|m| ups.get(m).cloned().or_else(|| tips.iter().find(|t| t.remote && bare(&t.name) == *m).map(|t| t.name.clone())));
+        let anchors = Anchors {
+            main: top_of(main.as_deref().and_then(row_of), up_of_main.as_deref().and_then(row_of)),
+            own_top: top_of(head_row, head.branch.as_ref().and_then(|b| ups.get(b)).and_then(|u| row_of(u))),
+            head: head_row,
+            own_color: shown.iter().find(|t| is_here(t)).map_or(OWN_COLOR, |t| color_of(t)),
+            tips: shown.iter().rev().filter_map(|t| Some((graph.row(&t.id)?, color_of(t)))).collect(),
+        };
+        graph.lay_out(&anchors);
+
+        let mine = head_row.map_or_else(|| Bits::new(graph.len()), |r| graph.reach([r]));
+        let mut marks: HashMap<u32, Vec<Mark>> = HashMap::new();
+        let mut mark = |id: &ObjectId, name: &str, kind, color| {
+            if let Some(row) = graph.row(id) {
+                marks.entry(row).or_default().push(Mark { name: name.to_string(), kind, color });
+            }
+        };
+        if head.branch.is_none() {
+            head.id.iter().for_each(|id| mark(id, "HEAD", MarkKind::Local, OWN_COLOR));
+        }
+        let mut branches = Vec::new();
+        for t in &shown {
+            let up = ups.get(&t.name).filter(|_| !t.remote);
+            let tracked = t.remote && ups.values().any(|u| *u == t.name);
+            let same = tips.iter().any(|o| !o.remote && ups.get(&o.name) == Some(&t.name) && o.id == t.id);
+            if !(t.remote && same) {
+                mark(&t.id, &t.name, if t.remote { MarkKind::Remote } else { MarkKind::Local }, color_of(t));
+            }
+            if tracked || (t.remote && tips.iter().any(|o| !o.remote && o.name == bare(&t.name))) {
+                continue;
+            }
+            let row = graph.row(&t.id);
+            let (mut ahead, mut behind) = (0, 0);
+            if let (Some(r), Some(u)) = (row, up.and_then(|u| row_of(u))) {
+                if r != u {
+                    ahead = graph.count_beyond(r, &graph.reach([u]));
+                    behind = graph.count_beyond(u, &graph.reach([r]));
+                }
+            }
+            branches.push(Branch {
+                name: t.name.clone(),
+                remote_only: t.remote,
+                here: is_here(t),
+                main: is_main(t),
+                id: t.id,
+                row,
+                time: t.time,
+                color: color_of(t),
+                upstream: up.cloned(),
+                ahead,
+                behind,
+                fresh: row.map_or(0, |r| graph.count_beyond(r, &mine)),
+            });
+        }
+        tags.iter().for_each(|(name, id)| mark(id, name, MarkKind::Tag, MAIN_COLOR));
+
+        let you = repo.config_snapshot().string("user.email").map(|e| e.to_str_lossy().to_lowercase());
+        let history = Arc::new(History::new(repo.clone().into_sync(), graph, marks, mine, head_row, you));
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(history.clone());
+        let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
+        let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
+        Ok(Snapshot { head, branches, remote, doing: doing(&repo), stash: self.stash(&repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, history })
+    }
+
+    /// The branch everything else grows from.
+    fn main_branch(&self, repo: &gix::Repository, tips: &[Tip], remote_main: Option<&str>, head: &Head) -> Option<String> {
+        let exists = |n: &str| tips.iter().any(|t| t.name == n || t.remote && t.name.ends_with(&format!("/{n}")));
+        let set = repo.config_snapshot().string("init.defaultBranch").map(|n| n.to_str_lossy().into_owned());
+        let found = remote_main.into_iter().chain(set.as_deref()).chain(["main", "master", "trunk", "develop"]).find(|n| exists(n)).map(String::from);
+        found.or_else(|| head.branch.clone())
+    }
+
+    fn stash(&self, repo: &gix::Repository) -> Option<Stash> {
+        let id = repo.try_find_reference("refs/stash").ok()??.into_fully_peeled_id().ok()?;
+        let commit = repo.find_commit(id).ok()?;
+        let message = commit.message_raw_sloppy().to_str_lossy().trim().to_string();
+        let time = commit.time().ok()?.seconds;
+        let count = std::fs::read(self.common_dir.join("logs/refs/stash")).map_or(1, |l| l.iter().filter(|b| **b == b'\n').count() as u32);
+        Some(Stash { count, message, time })
+    }
+}
+
+pub fn doing(repo: &gix::Repository) -> Option<Doing> {
+    use gix::state::InProgress::*;
+    Some(match repo.state()? {
+        Merge => Doing::Merge,
+        CherryPick | CherryPickSequence => Doing::CherryPick,
+        Revert | RevertSequence => Doing::Revert,
+        Rebase | RebaseInteractive | ApplyMailboxRebase => Doing::Rebase,
+        _ => Doing::Other,
+    })
+}

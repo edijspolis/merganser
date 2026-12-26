@@ -1,0 +1,412 @@
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' hide Ink;
+
+import '../engine/api/types.dart';
+import '../look/code.dart';
+import '../look/ink.dart';
+import '../look/tap.dart';
+import '../model/desk.dart';
+import '../model/shell.dart';
+import '../model/words.dart';
+
+/// How large the headings on paper are.
+double headingSize(BuildContext context) {
+  final window = MediaQuery.sizeOf(context);
+  return window.height <= 820 ? 28 : (window.width * .027).clamp(28, 40);
+}
+
+/// The chosen commit: who, when, which files, and what changed in them.
+class CommitSheet extends StatefulWidget {
+  const CommitSheet({super.key, required this.shell, required this.desk});
+  final Shell shell;
+  final Desk desk;
+
+  @override
+  State<CommitSheet> createState() => _CommitSheetState();
+}
+
+class _CommitSheetState extends State<CommitSheet> {
+  final _scroll = ScrollController(), _sideways = Sideways();
+  String? _shown;
+  bool _allFiles = false, _wholeBody = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _sideways.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final desk = widget.desk, info = desk.info;
+    if (info == null) {
+      if (desk.count > 0) return const SizedBox();
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(40, 96, 40, 0),
+        child: Text('Commits open up here', style: Type.display(40, color: Ink.dim)),
+      );
+    }
+    if (_shown != info.id) {
+      _shown = info.id;
+      _allFiles = _wholeBody = false;
+      _sideways.to(0);
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    }
+    final diff = desk.diff, files = info.files;
+    return SelectionArea(
+      child: SidewaysArea(
+        sideways: _sideways,
+        on: !_allFiles,
+        child: CustomScrollView(
+          controller: _scroll,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(40, 96, 40, 0),
+              sliver: SliverToBoxAdapter(child: _about(context, info)),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(40, 26, 40, 0),
+              sliver: SliverToBoxAdapter(child: _tabs(files, diff)),
+            ),
+            if (_allFiles)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 8),
+                sliver: SliverFixedExtentList.builder(itemExtent: 40, itemCount: files.length, itemBuilder: (_, i) => _fileLine(files[i], files[i].path == diff?.path)),
+              )
+            else ...[
+              const SliverPadding(
+                padding: EdgeInsets.only(top: 14, bottom: 6),
+                sliver: SliverToBoxAdapter(
+                  child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),
+                ),
+              ),
+              if (files.isEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(40, 12, 40, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Text(info.parents.length > 1 ? 'This merge changed nothing by itself.' : 'This commit changes no files.', style: Type.ui(color: Ink.dim)),
+                  ),
+                ),
+              if (diff != null) DiffLines(diff: diff, sideways: _sideways, onAll: () => desk.openFile(diff.path, all: true)),
+            ],
+            const SliverPadding(padding: EdgeInsets.only(bottom: 40)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _about(BuildContext context, CommitInfo info) {
+    final desk = widget.desk, body = info.body.trim(), long = body.length > 420 || '\n'.allMatches(body).length > 6;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(info.title.isEmpty ? 'No message' : info.title, style: Type.display(headingSize(context), color: Ink.ink)),
+        const SizedBox(height: 20),
+        Row(
+          children: [
+            SelectionOff(
+              child: Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(color: Ink.ink, shape: BoxShape.circle),
+                child: Text(
+                  initials(info.author, you: info.you),
+                  style: Type.ui(weight: FontWeight.w700, height: 1, color: Ink.foam),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Tip(
+                    info.email,
+                    child: Text(
+                      info.you ? 'You' : info.author,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+                    ),
+                  ),
+                  Tip(
+                    _exactly(info.time),
+                    child: Text(
+                      '${ago(info.time)}, ${info.short}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Type.ui(size: 15, color: Ink.dim),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (body.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Text(
+            body,
+            maxLines: long && !_wholeBody ? 6 : null,
+            overflow: long && !_wholeBody ? TextOverflow.ellipsis : null,
+            style: Type.ui(size: 15, color: Ink.ink, height: 1.5),
+          ),
+          if (long) _quiet(_wholeBody ? 'Show less' : 'Show all of it', () => setState(() => _wholeBody = !_wholeBody)),
+        ],
+        const SizedBox(height: 20),
+        SelectionOff(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!info.mine && info.parents.length < 2) PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info)),
+              if (info.mine && info.parents.isNotEmpty) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
+              PaperButton(
+                'Copy hash',
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: info.id));
+                  widget.shell.say(Message('Copied ${info.short}'));
+                },
+              ),
+              PaperButton(
+                'Branch from here',
+                onTap: desk.busy != null ? null : () => widget.shell.askBranch(at: info.id, from: info.title),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _exactly(int seconds) {
+    final t = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+    String two(int n) => '$n'.padLeft(2, '0');
+    return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+  }
+
+  Widget _quiet(String text, VoidCallback onTap) => SelectionOff(
+    child: Tap(
+      onTap: onTap,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(
+        text,
+        style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.plus),
+      ),
+    ),
+  );
+
+  /// The files as tabs. When there are many, the first few and a way to see all of them.
+  Widget _tabs(List<FileInfo> files, DiffInfo? diff) {
+    const most = 8;
+    var shown = files;
+    if (files.length > most + 1) {
+      shown = files.take(most).toList();
+      final open = files.where((f) => f.path == diff?.path).firstOrNull;
+      if (open != null && !shown.contains(open)) shown = [open, ...shown.take(most - 1)];
+    }
+    return SelectionOff(
+      child: Wrap(
+        spacing: 22,
+        runSpacing: 6,
+        children: [
+          for (final f in shown)
+            _Tab(
+              on: f.path == diff?.path && !_allFiles,
+              tip: _placeOf(f),
+              onTap: () {
+                setState(() => _allFiles = false);
+                _sideways.to(0);
+                widget.desk.openFile(f.path);
+              },
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  Flexible(child: Text(baseName(f.path), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  ...counts(f, size: 14, weight: FontWeight.w600),
+                ],
+              ),
+            ),
+          if (files.length > shown.length)
+            _Tab(on: _allFiles, onTap: () => setState(() => _allFiles = !_allFiles), child: Text(_allFiles ? 'Back to the lines' : 'All ${grouped(files.length)} files')),
+        ],
+      ),
+    );
+  }
+
+  static String _placeOf(FileInfo f) => f.oldPath != null && f.oldPath != f.path ? '${f.path}, before ${f.oldPath}' : f.path;
+
+  Widget _fileLine(FileInfo f, bool on) => SelectionOff(
+    child: Tap(
+      onTap: () {
+        setState(() => _allFiles = false);
+        _sideways.to(0);
+        widget.desk.openFile(f.path);
+      },
+      color: on ? Ink.soft : null,
+      hover: Ink.soft,
+      radius: 12,
+      inset: true,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: baseName(f.path)),
+                  TextSpan(
+                    text: '  ${folderName(f.path)}',
+                    style: Type.ui(size: 14, color: Ink.dim),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+            ),
+          ),
+          const SizedBox(width: 12),
+          ...counts(f, size: 14).expand((w) => [w, const SizedBox(width: 8)]),
+        ],
+      ),
+    ),
+  );
+}
+
+/// "+12 -3" in the colours of the ground they're on.
+List<Widget> counts(FileInfo f, {required double size, bool onWater = false, FontWeight weight = FontWeight.w400}) {
+  final binary = Type.ui(size: size, color: onWater ? Ink.mist : Ink.dim);
+  if (f.binary) return [Text('binary', style: binary)];
+  return [
+    Text(
+      '+${grouped(f.added)}',
+      style: Type.mono(size, weight: weight, color: onWater ? Ink.plusOnWater : Ink.plus),
+    ),
+    Text(
+      '-${grouped(f.removed)}',
+      style: Type.mono(size, weight: weight, color: onWater ? Ink.minusOnWater : Ink.minus),
+    ),
+  ];
+}
+
+class _Tab extends StatelessWidget {
+  const _Tab({required this.on, required this.onTap, this.tip, required this.child});
+  final bool on;
+  final VoidCallback onTap;
+  final String? tip;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: onTap,
+    selected: on,
+    tip: tip,
+    radius: 6,
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 44),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: on ? Ink.accent : const Color(0x00000000), width: 3)),
+      ),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: DefaultTextStyle(
+          style: Type.ui(weight: FontWeight.w600, color: on ? Ink.ink : Ink.dim),
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
+/// A button on paper: dark, or just an outline.
+class PaperButton extends StatelessWidget {
+  const PaperButton(this.text, {super.key, required this.onTap, this.solid = false, this.accent = false, this.height = 44});
+  final String text;
+  final VoidCallback? onTap;
+  final bool solid, accent;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: onTap,
+    color: accent ? Ink.accent : (solid ? Ink.ink : null),
+    hover: accent || solid ? null : Ink.soft,
+    line: solid || accent ? null : Ink.outline,
+    padding: const EdgeInsets.symmetric(horizontal: 18),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: height - (solid || accent ? 0 : 3)),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Type.ui(weight: accent ? FontWeight.w700 : FontWeight.w600, color: accent ? Ink.onAccent : (solid ? Ink.foam : Ink.ink)),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The lines of a diff, built as they come into view.
+class DiffLines extends StatelessWidget {
+  const DiffLines({super.key, required this.diff, required this.sideways, required this.onAll});
+  final DiffInfo diff;
+  final Sideways sideways;
+  final VoidCallback onAll;
+
+  @override
+  Widget build(BuildContext context) {
+    if (diff.note case final note?) {
+      return SliverPadding(
+        padding: const EdgeInsets.fromLTRB(40, 14, 40, 0),
+        sliver: SliverToBoxAdapter(
+          child: Text(note, style: Type.ui(color: Ink.dim)),
+        ),
+      );
+    }
+    final digits = '${diff.lines.fold(0, (n, l) => max(n, max(l.oldNo, l.newNo)))}'.length;
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverLayoutBuilder(
+          builder: (_, box) {
+            sideways.room(diff.widest * 14 * codeWidth + 14, box.crossAxisExtent - PlainDiffLine.numbers(digits));
+            return SliverFixedExtentList.builder(
+              itemExtent: PlainDiffLine.height,
+              itemCount: diff.lines.length,
+              itemBuilder: (_, i) => PlainDiffLine(diff.lines[i], sideways: sideways, digits: digits),
+            );
+          },
+        ),
+        if (diff.hidden > 0) SliverToBoxAdapter(child: RestButton(diff.hidden, onAll)),
+      ],
+    );
+  }
+}
+
+/// Offers the lines of a very long diff that aren't shown yet.
+class RestButton extends StatelessWidget {
+  const RestButton(this.lines, this.onTap, {super.key});
+  final int lines;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SelectionOff(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(40, 16, 40, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: PaperButton('Show the other ${plural(lines, 'line')}', onTap: onTap),
+      ),
+    ),
+  );
+}

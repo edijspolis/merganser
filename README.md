@@ -1,0 +1,74 @@
+# Merganser
+
+A fast git client for Linux, Windows and macOS where your history is a river, and a duck shows where you are.
+
+- **History**: every branch as a stream, with the commit you pick on paper next to it. Branch, switch, merge,
+  cherry-pick, revert, push and pull from here.
+- **Changes**: tick files, or click single lines to leave them out, then commit.
+- **Merge**: conflicts as a choice between two sides, with the finished file next to it.
+- **Repositories**: all of them with a small sketch of their recent history, and a field to clone more.
+
+Almost everything can be undone with the button that appears right after you did it.
+
+## Start it
+
+    tool/run.sh                 # opens what you had open last
+    tool/run.sh ~/code/thing    # opens that repository
+
+Needs Flutter 3.50 or newer, Rust 1.95 or newer, git 2.34 or newer and, on Linux, `clang cmake ninja-build
+pkg-config libgtk-3-dev`. The finished program is in `build/linux/x64/release/bundle/`; that whole folder can be
+copied elsewhere. The same project builds with `flutter build windows` and `flutter build macos` on those systems,
+which nobody has tried yet.
+
+## Keys
+
+| | |
+|---|---|
+| Ctrl+K | Find a commit, a branch or something to do |
+| Ctrl+F | Filter the commits, Enter goes to the next one |
+| Ctrl+1, 2, 3 | History, Changes, Merge |
+| Ctrl+0 | Repositories |
+| Ctrl+O | Open a folder |
+| Ctrl+Enter | Commit |
+| ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
+| F5 | Look again (it also notices by itself) |
+
+On macOS it is Cmd in place of Ctrl.
+
+## How it is made
+
+The screens are Flutter (`lib/`). The engine is Rust (`engine/`), and the two talk through
+[flutter_rust_bridge](https://cjycode.com/flutter_rust_bridge/).
+
+- **Reading** goes through [gitoxide](https://github.com/GitoxideLabs/gitoxide), in the same process. From starting the
+  program to a readable history takes 0.4 seconds with 92,000 commits, and 1 second until all of them are read.
+- **Changing** anything runs the `git` that is installed. Your hooks, signing, credentials and settings work as they
+  do in a terminal, and nothing here writes to a repository in its own way.
+
+| | |
+|---|---|
+| `engine/src/git/` | history, lanes, diffs, status, commits, merges |
+| `engine/src/api/` | what the app can ask for; generates `lib/engine/` |
+| `lib/model/` | what is open, what is ticked, what is going on |
+| `lib/screens/` | the four screens and the window around them |
+| `lib/look/` | colours, the river, the duck, everything that is drawn |
+
+After changing `engine/src/api/`, run `flutter_rust_bridge_codegen generate`. After changing the duck, run
+`flutter test tool/draw_icons.dart` for new icons.
+
+## Test it
+
+    tool/test.sh                            # everything, takes a minute or two
+    tool/test.sh test/history_test.dart     # of the app, only this
+
+All of it works on throwaway repositories in the temporary folder. The app's tests click through real screens with the
+real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/test.sh` keeps pictures of what they saw.
+
+## Good to know
+
+- On Linux with X11, Flutter copies every frame through memory. The moving river costs a bit more than half of one
+  processor core there while you use the window. It comes to rest after 15 seconds without input and when another
+  window is in front, and then costs nothing. "Still the water" in Find (Ctrl+K) switches it off.
+- Settings are in `~/.local/share/merganser/settings.json` (`%APPDATA%` on Windows, `~/Library/Application Support`
+  on macOS).
+- The fonts are Funnel Display, Funnel Sans and JetBrains Mono, under the Open Font License (`assets/fonts/`).

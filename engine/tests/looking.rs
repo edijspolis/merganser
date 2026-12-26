@@ -1,0 +1,414 @@
+//! Reading repositories.
+
+mod lab;
+
+use lab::{run, try_run, Lab};
+use merganser_engine::git::diff::{self, ChangeKind, LineKind};
+use merganser_engine::git::graph::{Graph, MISSING, OWN};
+use merganser_engine::git::history::MarkKind;
+use merganser_engine::git::repo::{Doing, Repo};
+use merganser_engine::git::{library, status, FaultKind};
+
+/// Every line drawn from a commit must arrive at each of its parents.
+fn lines_arrive(g: &Graph) {
+    let mut open: Vec<(u32, u32, Vec<u32>)> = Vec::new(); // child, parent, lanes it may be on
+    for row in 0..g.len() as u32 {
+        let here = g.lanes[row as usize] as u32;
+        open.retain(|(child, parent, lanes)| {
+            if *parent != row {
+                return true;
+            }
+            assert!(lanes.contains(&here), "the line from row {child} misses its parent at row {row}: on {lanes:?}, wanted {here}");
+            false
+        });
+        for p in g.parents(row) {
+            assert!(*p > row, "row {row} comes after its parent");
+            if *p != MISSING {
+                open.push((row, *p, vec![here]));
+            }
+        }
+        let links: Vec<(u32, u32)> = g.links(row).iter().map(|l| (l & 255, l >> 8 & 255)).collect();
+        for (_, _, lanes) in &mut open {
+            // lanes past the drawn ones aren't kept
+            if lanes.iter().any(|l| *l >= 32) {
+                *lanes = (0..256).collect();
+                continue;
+            }
+            let mut next: Vec<u32> = links.iter().filter(|(from, _)| lanes.contains(from)).map(|(_, to)| *to).collect();
+            next.sort_unstable();
+            next.dedup();
+            *lanes = next;
+        }
+    }
+    assert!(open.is_empty());
+}
+
+#[test]
+fn the_sample_looks_like_the_design() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let s = b.look();
+    assert!(s.history.graph.complete);
+    lines_arrive(&s.history.graph);
+    let rows = s.history.rows(0, 99);
+    let lanes: Vec<(&str, u16)> = rows.iter().map(|r| (r.summary.as_str(), r.lane)).collect();
+    assert_eq!(
+        lanes,
+        [
+            ("Warn crews 40 minutes before the tide turns", 1),
+            ("Show harbour depth in metres or feet", 0),
+            ("Fit 30 days of tables on the phone", 2),
+            ("Read gusts from the pier sensor", 1),
+            ("Merge moon-phase-fix", 0),
+            ("Fix the moon phase being a day late", 3),
+            ("Download tide tables on first launch", 2),
+            ("Add the storm alert screen", 1),
+            ("Draw the tide curve three times faster", 0),
+            ("Add a failing test for the new moon", 3),
+            ("Keep tide tables in SQLite", 2),
+            ("Release 2.4", 0),
+            ("Pin a favourite harbour to the top", 0),
+            ("Say low tide in Portuguese", 0),
+            ("Start with the tides of one harbour", 0),
+        ]
+    );
+    assert!(rows[0].here && rows[0].you && rows[0].mine && !rows[1].mine);
+    assert_eq!(rows[1].author, "Tomas Reyes");
+    let marks = |r: usize| rows[r].marks.iter().map(|m| (m.name.as_str(), m.kind)).collect::<Vec<_>>();
+    assert_eq!(marks(0), [("storm-alerts", MarkKind::Local)]);
+    assert_eq!(marks(1), [("main", MarkKind::Local)]);
+    assert_eq!(marks(3), [("origin/storm-alerts", MarkKind::Remote)]);
+    assert_eq!(marks(11), [("v2.4", MarkKind::Tag)]);
+
+    let names: Vec<&str> = s.branches.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(names, ["storm-alerts", "main", "offline-tables", "moon-phase-fix"]);
+    let colors: Vec<u8> = s.branches.iter().map(|b| b.color).collect();
+    assert_eq!(colors, [1, 0, 2, 3]);
+    assert_eq!((s.branches[0].ahead, s.branches[0].behind, s.branches[1].fresh, s.branches[3].fresh), (1, 0, 4, 2));
+    assert_eq!((s.remote.as_deref(), s.doing, s.hidden), (Some("origin"), None, 0));
+    // your own past runs down lane 1 and then follows main
+    assert!(s.history.graph.links(8).iter().any(|l| l & 0xff == 0 && l >> 24 == OWN));
+}
+
+#[test]
+fn colours_stay_when_you_switch() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    b.look();
+    b.git(&["stash", "-u", "-q"]);
+    b.git(&["switch", "-q", "offline-tables"]);
+    let s = b.look();
+    let of = |n: &str| s.branches.iter().find(|b| b.name == n).unwrap().color;
+    assert_eq!((of("storm-alerts"), of("main"), of("offline-tables"), of("moon-phase-fix")), (1, 0, 2, 3));
+    assert_eq!((s.branches[0].name.as_str(), s.history.rows(2, 1)[0].lane), ("offline-tables", 1));
+    assert_eq!(s.stash.as_ref().map(|s| s.count), Some(1));
+    lines_arrive(&s.history.graph);
+}
+
+#[test]
+fn searches_messages_people_and_hashes() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let h = b.look().history;
+    assert_eq!(h.search("moon").unwrap().len(), 3);
+    assert_eq!(h.search("MARA release").unwrap(), [11]);
+    assert_eq!(h.search("oldest phone").unwrap(), [8], "the long part of a message counts too");
+    assert_eq!(h.search(&h.graph.ids[4].to_string()[..8]).unwrap(), [4]);
+    assert_eq!(h.search("  ").unwrap(), []);
+    assert_eq!(h.search("you tables").unwrap().len(), 0);
+}
+
+#[test]
+fn shows_a_commit() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let h = b.look().history;
+    let git = b.repo.gix().unwrap();
+    let d = diff::detail(&git, Some(&h), h.graph.ids[1]).unwrap();
+    assert_eq!((d.title.as_str(), d.author.as_str(), d.mine), ("Show harbour depth in metres or feet", "Tomas Reyes", false));
+    let files: Vec<_> = d.files.iter().map(|f| (f.path.as_str(), f.added, f.removed)).collect();
+    assert_eq!(files, [("src/alerts/schedule.ts", 2, 1), ("src/screens/Settings.tsx", 1, 0), ("src/units.ts", 4, 1)]);
+    let f = diff::in_commit(&git, h.graph.ids[1], "src/units.ts", false).unwrap();
+    let text: Vec<_> = f.lines.iter().map(|l| (l.kind, l.old_no, l.new_no, l.text.as_str())).collect();
+    assert_eq!(text[2], (LineKind::Removed, 3, 0, "export const depth = (m) => m.toFixed(1) + \" m\";"));
+    assert_eq!(text[3], (LineKind::Added, 0, 3, "export function depth(metres, unit) {"));
+    assert!(!f.lines[3].spans.is_empty());
+
+    // a merge shows what it brought in
+    let merge = diff::detail(&git, Some(&h), h.graph.ids[4]).unwrap();
+    assert_eq!(merge.parents.len(), 2);
+    assert_eq!(merge.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["src/moon.ts", "test/moon.test.ts"]);
+    assert!(diff::detail(&git, None, h.graph.ids[8]).unwrap().body.contains("21 ms"));
+}
+
+#[test]
+fn agrees_with_git_about_commits() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let (h, git) = (b.look().history, b.repo.gix().unwrap());
+    for id in &h.graph.ids {
+        let shown = b.git(&["show", "--first-parent", "--format=", "--numstat", &id.to_string()]);
+        let mine: Vec<String> = diff::detail(&git, None, *id).unwrap().files.iter().map(|f| format!("{}\t{}\t{}", f.added, f.removed, f.path)).collect();
+        assert_eq!(mine.join("\n"), shown);
+    }
+}
+
+#[test]
+fn shows_what_changed() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    assert_eq!(b.changes(), ["New notes.txt +3 -0", "Edited src/alerts/sounds.ts +2 -2", "Edited src/chart/curve.ts +6 -3", "New src/chart/gusts.ts +10 -0"]);
+    let s = status::read(&b.repo).unwrap();
+    let f = status::file(&b.repo, &s.changes[2].sum, false).unwrap();
+    assert_eq!(f.lines.iter().filter(|l| l.kind == LineKind::Added).count(), 6);
+    assert_eq!(f.lines[1].text, "import { drawGusts } from \"./gusts\";");
+    let new = status::file(&b.repo, &s.changes[3].sum, false).unwrap();
+    assert!(new.lines.iter().all(|l| l.kind == LineKind::Added) && new.lines.len() == 10);
+}
+
+#[test]
+fn half_staged_files_know_which_lines_are_staged() {
+    let lab = Lab::new();
+    let b = lab.empty("a");
+    b.write("f.ts", (1..=30).map(|n| format!("line {n}\n")).collect::<String>());
+    b.save("one");
+    let text = b.text("f.ts");
+    b.write("f.ts", text.replace("line 3\n", "line three\n"));
+    b.git(&["add", "f.ts"]);
+    b.write("f.ts", text.replace("line 3\n", "line three\n").replace("line 20\n", "line 20\nmore\nmore\n"));
+    b.write("whole.ts", "x\n");
+    b.git(&["add", "whole.ts"]);
+    b.write("not.ts", "x\n");
+    let s = status::read(&b.repo).unwrap();
+    let seen: Vec<_> = s.changes.iter().map(|c| (c.sum.path.as_str(), c.staged, c.left_out.clone())).collect();
+    assert_eq!(seen, [("f.ts", true, vec![2, 3]), ("not.ts", false, vec![]), ("whole.ts", true, vec![])]);
+}
+
+#[test]
+fn knows_every_kind_of_change() {
+    let lab = Lab::new();
+    let b = lab.empty("a");
+    for (path, text) in [
+        ("gone.txt", "1\n2\n"),
+        ("dir with space/ķēde.txt", "a\n"),
+        ("old name.txt", "same\nsame\nsame\nsame\n"),
+        ("pic.png", "\0\0"),
+        ("untrack.txt", "x\n"),
+        ("-dash.txt", "x\n"),
+        ("put back.txt", "x\n"),
+    ] {
+        b.write(path, text);
+    }
+    b.save("one");
+    std::fs::remove_file(b.repo.root.join("gone.txt")).unwrap();
+    b.write("dir with space/ķēde.txt", "a\nb");
+    b.git(&["mv", "old name.txt", "new name.txt"]);
+    b.write("pic.png", "\0\0\0");
+    b.git(&["rm", "-q", "--cached", "untrack.txt"]);
+    b.write("-dash.txt", "y\n");
+    b.write("put back.txt", "y\n");
+    b.git(&["add", "put back.txt"]);
+    b.write("put back.txt", "x\n");
+    b.write("came and went.txt", "x\n");
+    b.git(&["add", "came and went.txt"]);
+    std::fs::remove_file(b.repo.root.join("came and went.txt")).unwrap();
+    std::fs::create_dir_all(b.repo.root.join("inner")).unwrap();
+    run(&b.repo.root.join("inner"), &["init", "-q"]);
+    assert_eq!(
+        b.changes(),
+        ["Edited -dash.txt +1 -1", "Edited dir with space/ķēde.txt +1 -0", "Deleted gone.txt +0 -2", "Renamed new name.txt +0 -0 *", "Edited pic.png +0 -0", "Deleted untrack.txt +0 -1 *"]
+    );
+    let s = status::read(&b.repo).unwrap();
+    for c in &s.changes {
+        let f = status::file(&b.repo, &c.sum, false).unwrap();
+        match c.sum.path.as_str() {
+            "pic.png" => assert_eq!(f.note.as_deref(), Some("Not a text file. It went from 2 bytes to 3 bytes.")),
+            "new name.txt" => assert_eq!((f.note.as_deref(), f.old_path.as_deref()), (Some("The file moved. Its content is the same."), Some("old name.txt"))),
+            path => assert!(!f.lines.is_empty(), "{path}"),
+        }
+    }
+}
+
+#[test]
+fn before_the_first_commit() {
+    let lab = Lab::new();
+    let b = lab.empty("a");
+    let s = b.look();
+    assert_eq!((s.head.branch.as_deref(), s.head.id, s.branches.len(), s.history.graph.len()), (Some("main"), None, 0, 0));
+    b.write("a.txt", "one\n");
+    b.write("b.txt", "two\n");
+    b.git(&["add", "b.txt"]);
+    assert_eq!(b.changes(), ["New a.txt +1 -0", "New b.txt +1 -0 *"]);
+    assert!(s.history.search("x").unwrap().is_empty());
+}
+
+#[test]
+fn detached_shallow_and_linked() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    // a second folder of the same repository
+    b.git(&["worktree", "add", "-q", lab.path("second").to_str().unwrap(), "main"]);
+    let second = lab.open("second");
+    assert_eq!(second.look().head.branch.as_deref(), Some("main"));
+    assert!(second.look().stash.is_none());
+    let before = second.repo.pulse();
+    second.git(&["switch", "-q", "--detach", "v2.4"]);
+    assert_ne!(second.repo.pulse(), before);
+    let s = second.look();
+    assert_eq!((s.head.branch.is_none(), s.branches.iter().any(|b| b.here)), (true, false));
+    assert!(s.history.rows(0, 99).iter().any(|r| r.here && r.marks.iter().any(|m| m.name == "HEAD")));
+    lines_arrive(&s.history.graph);
+
+    let server = format!("file://{}", lab.path("tidewatch-server.git").display());
+    run(&lab.path("."), &["clone", "-q", "--depth=2", &server, "shallow"]);
+    let s = lab.open("shallow").look();
+    assert!(s.history.graph.len() < 6 && s.history.graph.complete, "{}", s.history.graph.len());
+    assert_eq!(s.branches.len(), 1);
+    lines_arrive(&s.history.graph);
+}
+
+#[test]
+fn branches_that_only_the_server_has() {
+    let lab = Lab::new();
+    lab.sample();
+    run(&lab.path("."), &["clone", "-q", "tidewatch-server.git", "copy"]);
+    let s = lab.open("copy").look();
+    let names: Vec<_> = s.branches.iter().map(|b| (b.name.as_str(), b.remote_only)).collect();
+    assert_eq!(names, [("main", false), ("origin/offline-tables", true), ("origin/storm-alerts", true), ("origin/moon-phase-fix", true)]);
+    let rows = s.history.rows(0, 1);
+    assert_eq!(rows[0].marks.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["main"], "origin/main says nothing new here");
+}
+
+#[test]
+fn a_look_after_a_commit_agrees_with_a_fresh_one() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    b.look();
+    b.save("Everything");
+    let (again, fresh) = (b.look(), Repo::open(&b.repo.root).unwrap().snapshot(usize::MAX).unwrap());
+    assert_eq!(again.history.graph.ids, fresh.history.graph.ids);
+    assert_eq!(again.history.graph.lanes, fresh.history.graph.lanes);
+    assert_eq!(again.history.graph.times, fresh.history.graph.times);
+}
+
+#[test]
+fn a_cut_look_is_the_top_of_the_full_one() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let (part, full) = (b.repo.snapshot(6).unwrap(), b.look());
+    assert!(!part.history.graph.complete && full.history.graph.complete);
+    assert_eq!(part.history.graph.ids[..], full.history.graph.ids[..6]);
+    lines_arrive(&part.history.graph);
+}
+
+#[test]
+fn odd_histories() {
+    let lab = Lab::new();
+    let b = lab.empty("a");
+    b.write("a", "1");
+    b.save("one");
+    // two roots, and a merge of three branches at once
+    for name in ["x", "y", "z"] {
+        b.git(&["switch", "-q", "-c", name, "main"]);
+        b.write(name, name);
+        b.save(name);
+    }
+    b.git(&["switch", "-q", "--orphan", "other"]);
+    b.write("o", "o");
+    b.save("Other root");
+    b.git(&["switch", "-q", "main"]);
+    b.git(&["merge", "-q", "--no-edit", "x", "y", "z"]);
+    b.git(&["merge", "-q", "--no-edit", "--allow-unrelated-histories", "other"]);
+    let s = b.look();
+    assert_eq!(s.history.graph.len(), 7);
+    assert!(s.history.rows(0, 9).iter().any(|r| r.parents == 3));
+    lines_arrive(&s.history.graph);
+    for part in 1..7 {
+        lines_arrive(&b.repo.snapshot(part).unwrap().history.graph);
+    }
+}
+
+#[test]
+fn random_histories_connect() {
+    // builds commits straight in a stream, which is quick enough for a few thousand
+    let lab = Lab::new();
+    let mut seed = 11u64;
+    let mut next = |n: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % n
+    };
+    for round in 0..12 {
+        let b = lab.empty(&format!("r{round}"));
+        let mut stream = String::new();
+        let mut tips: Vec<u64> = vec![0; 1 + next(9) as usize];
+        for mark in 1..=300u64 {
+            let at = next(tips.len() as u64) as usize;
+            let time = 1_600_000_000 + mark as i64 * 60 - if next(20) == 0 { 90_000 } else { 0 };
+            stream += &format!("commit refs/heads/b{at}\nmark :{mark}\ncommitter A <a@example.com> {time} +0000\ndata 1\nx\n");
+            if tips[at] > 0 {
+                stream += &format!("from :{}\n", tips[at]);
+                let other = tips[next(tips.len() as u64) as usize];
+                if next(4) == 0 && other > 0 && other != tips[at] {
+                    stream += &format!("merge :{other}\n");
+                }
+            } else if let Some(from) = tips.iter().max().filter(|m| **m > 0 && round % 2 == 0) {
+                stream += &format!("from :{from}\n");
+            }
+            stream += "\n";
+            tips[at] = mark;
+        }
+        std::fs::write(lab.path("stream"), stream).unwrap();
+        let ok = std::process::Command::new("git").current_dir(&b.repo.root).args(["fast-import", "--quiet"]).stdin(std::fs::File::open(lab.path("stream")).unwrap()).status().unwrap();
+        assert!(ok.success());
+        b.git(&["symbolic-ref", "HEAD", "refs/heads/b0"]);
+        let s = b.look();
+        assert_eq!(s.history.graph.len().to_string(), b.git(&["rev-list", "--count", "--all"]));
+        lines_arrive(&s.history.graph);
+        for part in [1, 7, 60, 200] {
+            lines_arrive(&b.repo.snapshot(part).unwrap().history.graph);
+        }
+        for branch in &s.branches {
+            let count = b.git(&["rev-list", "--count", &format!("HEAD..{}", branch.name)]);
+            assert_eq!(branch.fresh.to_string(), count);
+        }
+    }
+}
+
+#[test]
+fn says_what_is_wrong_with_a_folder() {
+    let lab = Lab::new();
+    std::fs::create_dir(lab.path("plain")).unwrap();
+    let kind = |p: &str| Repo::open(&lab.path(p)).err().unwrap().kind;
+    assert_eq!((kind("plain"), kind("missing")), (FaultKind::NotARepository, FaultKind::NotARepository));
+    run(&lab.path("."), &["init", "-q", "--bare", "bare.git"]);
+    assert_eq!(kind("bare.git"), FaultKind::NotARepository);
+}
+
+#[test]
+fn finds_and_peeks() {
+    let lab = Lab::new();
+    lab.sample();
+    lab.empty("deep/er/one");
+    lab.empty("node_modules/hidden");
+    let found = library::find(&lab.path("."), 3);
+    let names: Vec<_> = found.iter().map(|p| p.file_name().unwrap().to_str().unwrap()).collect();
+    assert_eq!(names, ["one", "tidewatch"]);
+    let p = library::peek(&found[1]).unwrap();
+    assert_eq!((p.name.as_str(), p.branch.as_deref(), p.ahead, p.behind, p.changes, p.doing), ("tidewatch", Some("storm-alerts"), 1, 0, 4, None));
+    assert_eq!((p.rows.len(), p.rows[0].0), (15, 1));
+    assert_eq!(library::peek(&found[0]).unwrap().rows.len(), 0);
+}
+
+#[test]
+fn notices_what_is_under_way() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    b.git(&["stash", "-u", "-q"]);
+    assert!(!try_run(&b.repo.root, &["merge", "main"]).0);
+    assert_eq!(b.look().doing, Some(Doing::Merge));
+    assert_eq!(status::read(&b.repo).unwrap().clashes, ["src/alerts/schedule.ts"]);
+    b.git(&["merge", "--abort"]);
+    assert!(!try_run(&b.repo.root, &["rebase", "main"]).0);
+    assert_eq!(b.look().doing, Some(Doing::Rebase));
+    assert!(matches!(diff::detail(&b.repo.gix().unwrap(), None, b.look().head.id.unwrap()).unwrap().files[0].kind, ChangeKind::Edited | ChangeKind::New));
+}

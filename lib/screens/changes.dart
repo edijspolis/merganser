@@ -1,0 +1,327 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../engine/api/types.dart';
+import '../look/duck.dart';
+import '../look/field.dart';
+import '../look/ink.dart';
+import '../look/menu.dart';
+import '../look/paper_tab.dart';
+import '../look/tap.dart';
+import '../model/desk.dart';
+import '../model/shell.dart';
+import '../model/words.dart';
+import 'commit_sheet.dart';
+
+/// How large the headings on water are.
+double titleSize(BuildContext context) => MediaQuery.sizeOf(context).height <= 820 ? 29 : 36;
+
+/// The files you changed, and what to say about them.
+class ChangesScreen extends StatelessWidget {
+  const ChangesScreen({super.key, required this.shell, required this.desk});
+  final Shell shell;
+  final Desk desk;
+
+  @override
+  Widget build(BuildContext context) {
+    final changes = desk.changes;
+    if (changes == null) return const SizedBox();
+    if (changes.isEmpty && desk.clashes.isEmpty) return _Nothing(desk);
+    final ticked = desk.ticked;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Row(
+            children: [
+              Expanded(child: Text('${plural(changes.length, 'file')} changed', style: Type.display(titleSize(context)))),
+              if (changes.length > 1)
+                Tap(
+                  onTap: () => desk.tickAll(ticked < changes.length),
+                  radius: 12,
+                  height: 36,
+                  center: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    ticked < changes.length ? 'Tick all' : 'Untick all',
+                    style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.calm),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: CustomScrollView(
+            slivers: [
+              if (desk.clashes.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: _Clashes(shell: shell, desk: desk),
+                ),
+              SliverFixedExtentList.builder(
+                itemExtent: 68,
+                itemCount: changes.length,
+                itemBuilder: (_, i) => _FileRow(shell: shell, desk: desk, change: changes[i]),
+              ),
+              const SliverPadding(padding: EdgeInsets.only(bottom: 30)),
+            ],
+          ),
+        ),
+        _Panel(desk),
+      ],
+    );
+  }
+}
+
+/// Files with conflicts can't be committed yet; this leads to where they are settled.
+class _Clashes extends StatelessWidget {
+  const _Clashes({required this.shell, required this.desk});
+  final Shell shell;
+  final Desk desk;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+    child: Tap(
+      onTap: () => shell.goTo(Place.merge),
+      color: Ink.card,
+      radius: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(desk.clashes.length == 1 ? '${baseName(desk.clashes.first)} needs a decision' : '${desk.clashes.length} files need a decision', style: Type.ui(size: 17, weight: FontWeight.w600)),
+          Text('Two sides changed the same lines. Pick what stays.', style: Type.ui(size: 14, color: Ink.mist)),
+        ],
+      ),
+    ),
+  );
+}
+
+String _kind(FileInfo f) => switch (f.state) {
+  FileState.new_ => 'new',
+  FileState.edited => 'edited',
+  FileState.deleted => 'deleted',
+  FileState.renamed => f.oldPath == null ? 'renamed' : 'was ${folderName(f.oldPath!) == folderName(f.path) ? baseName(f.oldPath!) : f.oldPath}',
+  FileState.submodule => 'submodule',
+  FileState.conflict => 'conflict',
+};
+
+/// Whether changes to it can be taken back here. A repository inside this one looks after itself.
+bool canDiscard(FileInfo f) => f.state != FileState.submodule;
+
+/// What taking back all changes to a file means.
+String discardWord(FileInfo f) => switch (f.state) {
+  FileState.new_ => 'Delete this new file',
+  FileState.deleted => 'Bring the file back',
+  _ => 'Throw these changes away',
+};
+
+class _FileRow extends StatelessWidget {
+  const _FileRow({required this.shell, required this.desk, required this.change});
+  final Shell shell;
+  final Desk desk;
+  final ChangeInfo change;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = change.file, on = f.path == desk.openChange, ticks = desk.ticksOf(change), folder = folderName(f.path);
+    void menu(Offset at) => showPaperMenu(context, at: at, width: 280, [
+      if (canDiscard(f)) MenuEntry(discardWord(f), note: 'You can undo this', onTap: () => desk.discard([change])),
+      MenuEntry(
+        'Copy the path',
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: f.path));
+          shell.say(Message('Copied ${f.path}'));
+        },
+      ),
+    ]);
+    return Padding(
+      padding: const EdgeInsets.only(left: 20, bottom: 4),
+      child: CustomPaint(
+        painter: on ? const PaperTab() : null,
+        child: Ground(
+          paper: on,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Tap(
+                onTap: () => desk.tick(change, !ticks.on),
+                onRightTap: menu,
+                label: 'Include ${f.path} in the commit',
+                selected: ticks.on,
+                inset: true,
+                radius: 18,
+                child: SizedBox(
+                  width: 56,
+                  child: Center(
+                    child: TickBox(on: ticks.on, partly: ticks.partly, onPaper: on),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Tap(
+                  onTap: () => desk.showChange(f.path),
+                  onRightTap: menu,
+                  selected: on,
+                  inset: true,
+                  hover: on ? null : const Color(0x1a96d7c6),
+                  shape: const BorderRadius.horizontal(left: Radius.circular(14)),
+                  padding: const EdgeInsets.only(right: 20),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              baseName(f.path),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Type.ui(size: 17, weight: FontWeight.w600, color: on ? Ink.ink : Ink.foam),
+                            ),
+                            Text(
+                              '${folder.isEmpty ? '' : '$folder, '}${_kind(f)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Type.ui(size: 14, color: on ? Ink.dim : Ink.mist),
+                            ),
+                          ],
+                        ),
+                      ),
+                      ...counts(f, size: 14, onWater: !on, weight: FontWeight.w600).expand((w) => [const SizedBox(width: 12), w]),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The message and the button that commits.
+class _Panel extends StatelessWidget {
+  const _Panel(this.desk);
+  final Desk desk;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      // the list fades out as it goes under
+      const Positioned(
+        top: -26,
+        left: 0,
+        right: 0,
+        height: 27,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00051e1a), Color(0xff051e1a)]),
+            ),
+          ),
+        ),
+      ),
+      Container(
+        color: const Color(0xff051e1a),
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Message', style: Type.ui(weight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            FieldFrame(
+              child: Field(
+                controller: desk.message,
+                label: 'Message',
+                hint: 'What did you change?',
+                lines: 3,
+                style: Type.ui(size: 17),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              ),
+            ),
+            const SizedBox(height: 10),
+            ListenableBuilder(
+              listenable: desk.message,
+              builder: (_, _) {
+                final blocked = desk.blocked;
+                return MainButton(blocked ?? 'Commit ${plural(desk.ticked, 'file')} to ${desk.hereName}', onTap: blocked != null || desk.busy != null ? null : desk.commit);
+              },
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(child: _Quiet('Stash everything for later', desk.busy != null || desk.merging || (desk.changes?.isEmpty ?? true) ? null : desk.stash)),
+                if (desk.state.stash != null) Expanded(child: _Quiet('Bring back the stash', desk.busy != null || desk.merging ? null : desk.unstash)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _Quiet extends StatelessWidget {
+  const _Quiet(this.text, this.onTap);
+  final String text;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: onTap,
+    hover: const Color(0x1496d7c6),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Center(
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: Type.ui(
+            weight: FontWeight.w600,
+            color: Ink.calm.withValues(alpha: onTap == null ? .5 : 1),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Nothing extends StatelessWidget {
+  const _Nothing(this.desk);
+  final Desk desk;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(20, 14, 20, 40),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Nothing to commit', style: Type.display(titleSize(context))),
+        const SizedBox(height: 20),
+        const Duck(168),
+        const SizedBox(height: 18),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 290),
+          child: Text(desk.state.head == null ? 'There are no files here yet.' : 'Your files match the last commit on ${desk.hereName}.', style: Type.ui(size: 18)),
+        ),
+        if (desk.state.stash case final s?) ...[
+          const SizedBox(height: 18),
+          MainButton('Bring back the stash', height: 48, onTap: desk.busy != null ? null : desk.unstash),
+          const SizedBox(height: 10),
+          Text(
+            '${s.count > 1 ? 'The newest of ${s.count}, ' : ''}"${s.message}", ${ago(s.time)}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Type.ui(size: 15, color: Ink.mist),
+          ),
+        ],
+      ],
+    ),
+  );
+}

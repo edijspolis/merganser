@@ -1,0 +1,114 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+/// A repository the app knows about.
+class Known {
+  Known(this.path, this.opened);
+  final String path;
+
+  /// When it was last opened here, in seconds.
+  int opened;
+}
+
+/// What the app remembers between runs, in one small file of its own.
+class Settings {
+  Settings(this.folder);
+
+  /// Where programs of this kind keep their things on each system.
+  static String usualFolder() {
+    final env = Platform.environment;
+    if (Platform.isWindows) return '${env['APPDATA'] ?? env['USERPROFILE'] ?? '.'}\\Merganser';
+    final home = env['HOME'] ?? '.';
+    if (Platform.isMacOS) return '$home/Library/Application Support/Merganser';
+    final data = env['XDG_DATA_HOME'];
+    return '${data == null || data.isEmpty ? '$home/.local/share' : data}/merganser';
+  }
+
+  static String home() => Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'] ?? '.';
+
+  final String folder;
+  final repositories = <Known>[];
+
+  /// The repository that was open last, to start with next time.
+  String? last;
+  String? cloneInto;
+  bool sideBySide = false, stillWater = false;
+
+  /// Unfinished commit messages by repository.
+  final drafts = <String, String>{};
+
+  File get _file => File('$folder/settings.json');
+
+  void load() {
+    try {
+      final all = jsonDecode(_file.readAsStringSync()) as Map<String, dynamic>;
+      repositories.addAll([for (final r in all['repositories'] as List? ?? []) Known(r['path'] as String, r['opened'] as int? ?? 0)]);
+      last = all['last'] as String?;
+      cloneInto = all['cloneInto'] as String?;
+      sideBySide = all['sideBySide'] == true;
+      stillWater = all['stillWater'] == true;
+      drafts.addAll((all['drafts'] as Map? ?? {}).cast<String, String>());
+    } on FileSystemException {
+      // the first run
+    } catch (_) {
+      // unreadable: set it aside instead of writing over it
+      if (_file.existsSync()) _file.renameSync('${_file.path}.broken');
+    }
+  }
+
+  Timer? _soon;
+
+  /// Saves in a moment, so that a burst of changes is written once.
+  void save() {
+    _soon?.cancel();
+    _soon = Timer(const Duration(milliseconds: 400), saveNow);
+  }
+
+  void saveNow() {
+    _soon?.cancel();
+    final text = const JsonEncoder.withIndent('  ').convert({
+      'repositories': [
+        for (final r in repositories) {'path': r.path, 'opened': r.opened},
+      ],
+      'last': last,
+      'cloneInto': cloneInto,
+      'sideBySide': sideBySide,
+      'stillWater': stillWater,
+      'drafts': drafts,
+    });
+    try {
+      Directory(folder).createSync(recursive: true);
+      // written next to the old one first, so a crash can't leave half a file
+      File('${_file.path}.new')
+        ..writeAsStringSync(text, flush: true)
+        ..renameSync(_file.path);
+    } on FileSystemException {
+      // a full or read-only disk must not stop anyone from working
+    }
+  }
+
+  /// Puts a repository on the list, or moves it to the top of it.
+  void remember(String path) {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    repositories.removeWhere((r) => r.path == path);
+    repositories.insert(0, Known(path, now));
+    last = path;
+    save();
+  }
+
+  /// Adds without opening. Returns whether it was new.
+  bool add(String path) {
+    if (repositories.any((r) => r.path == path)) return false;
+    repositories.add(Known(path, 0));
+    save();
+    return true;
+  }
+
+  void forget(String path) {
+    repositories.removeWhere((r) => r.path == path);
+    drafts.remove(path);
+    if (last == path) last = null;
+    save();
+  }
+}

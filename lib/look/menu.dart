@@ -1,0 +1,171 @@
+import 'package:material_ui/material_ui.dart' hide Ink;
+
+import 'ink.dart';
+import 'motion.dart';
+import 'tap.dart';
+
+class MenuEntry {
+  const MenuEntry(this.title, {this.note = '', required this.onTap});
+  final String title, note;
+  final VoidCallback onTap;
+}
+
+/// Opens a small paper menu under the widget `context` belongs to, or at a point of the screen.
+Future<void> showPaperMenu(BuildContext context, List<MenuEntry> entries, {Offset? at, double width = 312, double? rightEdge}) {
+  final box = context.findRenderObject()! as RenderBox;
+  final anchor = at == null ? box.localToGlobal(Offset.zero) & box.size : at & Size.zero;
+  return Navigator.of(context).push(_MenuRoute(anchor, entries, width, rightEdge, MotionScope.time(context, 250)));
+}
+
+class _MenuRoute extends PopupRoute<void> {
+  _MenuRoute(this.anchor, this.entries, this.width, this.rightEdge, this.transitionDuration);
+  final Rect anchor;
+  final List<MenuEntry> entries;
+  final double width;
+  final double? rightEdge;
+
+  @override
+  final Duration transitionDuration;
+  @override
+  Duration get reverseTransitionDuration => Duration.zero;
+  @override
+  Color? get barrierColor => null;
+  @override
+  bool get barrierDismissible => true;
+  @override
+  String get barrierLabel => 'Close menu';
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> a, Animation<double> _) {
+    final ease = CurvedAnimation(parent: a, curve: Curves.ease);
+    return CustomSingleChildLayout(
+      delegate: _MenuPlace(anchor, rightEdge),
+      child: FadeTransition(
+        opacity: ease,
+        child: AnimatedBuilder(
+          animation: ease,
+          builder: (_, child) => Transform.translate(offset: Offset(0, 16 * (1 - ease.value)), child: child),
+          child: Ground(
+            paper: true,
+            child: Container(
+              width: width,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Ink.paper,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: const [BoxShadow(color: Color(0x73000000), blurRadius: 50, offset: Offset(0, 20))],
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, e) in entries.indexed)
+                      Tap(
+                        autofocus: i == 0,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          e.onTap();
+                        },
+                        hover: Ink.soft,
+                        radius: 13,
+                        inset: true,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              e.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+                            ),
+                            if (e.note.isNotEmpty) Text(e.note, style: Type.ui(size: 14, color: Ink.dim)),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuPlace extends SingleChildLayoutDelegate {
+  _MenuPlace(this.anchor, this.rightEdge);
+  final Rect anchor;
+  final double? rightEdge;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints c) => BoxConstraints(maxWidth: c.maxWidth - 32, maxHeight: c.maxHeight - 32);
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final right = (rightEdge ?? size.width - 16) - child.width;
+    final x = anchor.left > right ? right : anchor.left;
+    var y = anchor.bottom + (anchor.height > 0 ? 8 : 2);
+    if (y + child.height > size.height - 16) y = anchor.top - child.height - (anchor.height > 0 ? 8 : 2);
+    return Offset(x < 16 ? 16 : x, y < 16 ? 16 : y);
+  }
+
+  @override
+  bool shouldRelayout(_MenuPlace old) => old.anchor != anchor || old.rightEdge != rightEdge;
+}
+
+/// Shows a paper dialog near the top of the window, over darkened water.
+Future<T?> showPaper<T>(BuildContext context, {required String label, double width = 680, required WidgetBuilder builder}) {
+  final time = MotionScope.time(context, 250);
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Close',
+    barrierColor: const Color(0xa802120f),
+    transitionDuration: time,
+    transitionBuilder: (_, a, _, child) {
+      final ease = CurvedAnimation(parent: a, curve: Curves.ease);
+      return FadeTransition(
+        opacity: ease,
+        child: AnimatedBuilder(
+          animation: ease,
+          builder: (_, child) => Transform.translate(offset: Offset(0, 16 * (1 - ease.value)), child: child),
+          child: child,
+        ),
+      );
+    },
+    pageBuilder: (context, _, _) => Align(
+      alignment: Alignment.topCenter,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 84, 16, 16),
+        child: Ground(
+          paper: true,
+          child: Semantics(
+            scopesRoute: true,
+            namesRoute: true,
+            explicitChildNodes: true,
+            label: label,
+            child: Container(
+              constraints: BoxConstraints(maxWidth: width),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: Ink.paper,
+                borderRadius: BorderRadius.circular(26),
+                boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 80, offset: Offset(0, 30))],
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: DefaultTextStyle(
+                  style: Type.ui(color: Ink.ink),
+                  child: Builder(builder: builder),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

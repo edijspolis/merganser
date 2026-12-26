@@ -1,0 +1,255 @@
+//! Commits exactly what is ticked, down to single lines, without touching anything else.
+//!
+//! The commit is put together in an index of its own. The real index only learns about the files
+//! that went in, so whatever else was staged stays staged.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::process::Command;
+
+use gix::ObjectId;
+
+use super::cli::{self, git};
+use super::diff::{self, ChangeKind, Hunk, LineKind};
+use super::fault::unreadable;
+use super::repo::Repo;
+use super::status::{self, Change};
+use super::{Fault, FaultKind, Outcome};
+
+/// A file to commit.
+#[derive(Clone, Debug)]
+pub struct Pick {
+    pub path: String,
+    /// The changed lines to leave behind, counted from 0.
+    pub left_out: Vec<u32>,
+    /// The diff those numbers belong to.
+    pub stamp: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Made {
+    pub id: ObjectId,
+    pub before: Option<ObjectId>,
+}
+
+struct OwnIndex(PathBuf);
+
+impl OwnIndex {
+    /// Starts from the real index, because that one remembers which files needn't be read again.
+    fn new(repo: &Repo) -> Outcome<Self> {
+        let own = OwnIndex(repo.git_dir.join(format!("merganser-index-{}", std::process::id())));
+        let real = repo.git_dir.join("index");
+        if real.exists() {
+            std::fs::copy(real, &own.0)?;
+        }
+        Ok(own)
+    }
+
+    fn git(&self, repo: &Repo) -> Command {
+        let mut c = git(&repo.root);
+        c.env("GIT_INDEX_FILE", &self.0);
+        c
+    }
+}
+
+impl Drop for OwnIndex {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(self.0.with_extension("lock"));
+    }
+}
+
+pub fn commit(repo: &Repo, picks: &[Pick], message: &str) -> Outcome<Made> {
+    if picks.is_empty() {
+        return Err(Fault::other("Nothing is ticked, so there is nothing to commit."));
+    }
+    let lib = repo.gix()?;
+    if super::repo::doing(&lib).is_some() {
+        return Err(Fault::new(FaultKind::Unfinished, "Finish or cancel what is under way first."));
+    }
+    let head = repo.head(&lib)?;
+    let status = status::read(repo)?;
+    let index = OwnIndex::new(repo)?;
+    let start: &[&str] = if head.id.is_some() { &["read-tree", "--reset", "HEAD"] } else { &["read-tree", "--empty"] };
+    cli::done(index.git(repo).args(start), None)?;
+
+    // files to take as they are, entries to write by hand, and everything the real index must hear about
+    let (mut whole, mut entries, mut touched) = (Vec::new(), Vec::new(), Vec::new());
+    let push = |list: &mut Vec<u8>, text: &str| {
+        list.extend_from_slice(text.as_bytes());
+        list.push(0);
+    };
+    for pick in picks {
+        let change = status.changes.iter().find(|c| c.sum.path == pick.path).ok_or_else(|| moved_on(&pick.path))?;
+        let partly = if pick.left_out.is_empty() { None } else { Some(part_of(repo, &lib, change, pick)?) };
+        for path in change.sum.old_path.iter().chain([&pick.path]) {
+            push(&mut touched, path);
+        }
+        if let Some(old) = &change.sum.old_path {
+            push(&mut entries, &format!("0 {}\t{old}", ObjectId::null(gix::hash::Kind::Sha1)));
+        }
+        match (partly, change.sum.kind) {
+            (Some((mode, id)), _) => push(&mut entries, &format!("{mode} {id}\t{}", pick.path)),
+            (None, ChangeKind::Deleted) => push(&mut entries, &format!("0 {}\t{}", ObjectId::null(gix::hash::Kind::Sha1), pick.path)),
+            (None, _) => push(&mut whole, &pick.path),
+        }
+    }
+    if !entries.is_empty() {
+        cli::done(index.git(repo).args(["update-index", "-z", "--index-info"]), Some(&entries))?;
+    }
+    if !whole.is_empty() {
+        cli::done(index.git(repo).args(["update-index", "-z", "--add", "--remove", "--stdin"]), Some(&whole))?;
+    }
+
+    let ran = cli::run(index.git(repo).args(["commit", "--quiet", "--file=-"]), Some(message.trim().as_bytes()))?;
+    if !ran.ok() {
+        return Err(refused(repo, &ran.printed()));
+    }
+    cli::done(git(&repo.root).args(["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul"]), Some(&touched))?;
+    let id = repo.head(&repo.gix()?)?.id.ok_or_else(|| Fault::other("Git said it committed, but there is no commit."))?;
+    Ok(Made { id, before: head.id })
+}
+
+fn moved_on(path: &str) -> Fault {
+    Fault::new(FaultKind::Stale, format!("{path} changed in the meantime. Look at it again before you commit."))
+}
+
+/// A hook has its own words, which git passes on without a prefix.
+fn refused(repo: &Repo, printed: &str) -> Fault {
+    let fault = Fault::from_git(printed);
+    let ours = ["fatal:", "error:", "Aborting commit", "nothing to commit", "nothing added", "On branch"].iter().any(|p| printed.trim_start().starts_with(p));
+    let hooks = std::fs::read_dir(repo.common_dir.join("hooks")).into_iter().flatten().flatten().any(|h| !h.file_name().to_string_lossy().ends_with(".sample"));
+    if fault.kind == FaultKind::Other && !ours && (hooks || printed.contains("hook")) {
+        return Fault { message: "A check in this repository stopped the commit.".into(), ..fault };
+    }
+    fault
+}
+
+/// Writes the version of a file that has only the wanted changes, and returns its mode and id.
+fn part_of(repo: &Repo, lib: &gix::Repository, change: &Change, pick: &Pick) -> Outcome<(String, ObjectId)> {
+    let seen = status::seen(repo, &change.sum)?;
+    if diff::stamp(&seen.hunks) != pick.stamp {
+        return Err(moved_on(&pick.path));
+    }
+    let text = blend(seen.old.as_deref().unwrap_or_default(), &seen.hunks, &pick.left_out.iter().copied().collect());
+    if change.sum.kind == ChangeKind::New {
+        // lines of a new file are still in the form they have on disk, so git must convert them
+        let ran = cli::done(git(&repo.root).args(["hash-object", "-w", "--stdin"]).arg(format!("--path={}", pick.path)), Some(&text))?;
+        let id = ObjectId::from_hex(ran.text().as_bytes()).map_err(unreadable)?;
+        return Ok((mode_on_disk(&repo.root.join(&pick.path)).into(), id));
+    }
+    let id = lib.write_blob(&text).map_err(unreadable)?.detach();
+    let tree = lib.head_commit().and_then(|c| c.tree()).map_err(unreadable)?;
+    let entry = tree.lookup_entry_by_path(change.sum.old_path.as_ref().unwrap_or(&pick.path)).map_err(unreadable)?;
+    let mode = entry.map_or_else(|| "100644".into(), |e| format!("{:o}", e.mode().value()));
+    Ok((mode, id))
+}
+
+fn mode_on_disk(path: &std::path::Path) -> &'static str {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if path.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0) {
+            return "100755";
+        }
+    }
+    let _ = path;
+    "100644"
+}
+
+/// The old text with only the wanted changes in it.
+pub fn blend(old: &[u8], hunks: &[Hunk], left_out: &HashSet<u32>) -> Vec<u8> {
+    let mut lines: Vec<(&[u8], bool)> = Vec::new();
+    let mut olds = old.split_inclusive(|b| *b == b'\n').map(|l| l.strip_suffix(b"\n").map_or((l, true), |l| (l, false)));
+    let (mut at, mut n) = (0usize, 0u32);
+    for h in hunks {
+        let bare = h.lines.iter().all(|l| l.kind == LineKind::Added);
+        let start = if bare { h.old_start } else { h.old_start - 1 } as usize;
+        lines.extend(olds.by_ref().take(start.saturating_sub(at)));
+        at = at.max(start);
+        for l in &h.lines {
+            let wanted = l.kind == LineKind::Same || !left_out.contains(&n);
+            n += (l.kind != LineKind::Same) as u32;
+            match l.kind {
+                LineKind::Added => {
+                    if wanted {
+                        lines.push((&l.text, l.unfinished));
+                    }
+                }
+                _ => {
+                    at += 1;
+                    let line = olds.next();
+                    if l.kind == LineKind::Same || !wanted {
+                        lines.extend(line);
+                    }
+                }
+            }
+        }
+    }
+    lines.extend(olds);
+    let mut out = Vec::with_capacity(old.len());
+    let last = lines.len().saturating_sub(1);
+    for (i, (text, unfinished)) in lines.into_iter().enumerate() {
+        out.extend_from_slice(text);
+        if i != last || !unfinished {
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
+/// Takes the newest commit back and leaves its changes staged.
+pub fn undo(repo: &Repo, made: &Made) -> Outcome<()> {
+    repo.expect_head(made.id)?;
+    match made.before {
+        Some(before) => cli::done(git(&repo.root).args(["reset", "--soft"]).arg(before.to_string()), None)?,
+        None => cli::done(git(&repo.root).args(["update-ref", "-d", "HEAD"]).arg(made.id.to_string()), None)?,
+    };
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::diff::compare;
+
+    #[test]
+    fn all_is_the_new_text_and_none_the_old() {
+        // small texts over few letters make every shape of change turn up
+        let mut seed = 7u32;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % n
+        };
+        for _ in 0..4000 {
+            let mut text = || {
+                let mut t: String = (0..next(12)).map(|_| ["a\n", "b\n", "c\n", "\n"][next(4) as usize]).collect();
+                if next(3) == 0 {
+                    t.pop();
+                }
+                t
+            };
+            let (old, new) = (text(), text());
+            let hunks = compare(old.as_bytes(), new.as_bytes());
+            let changed = hunks.iter().flat_map(|h| &h.lines).filter(|l| l.kind != LineKind::Same).count() as u32;
+            let blended = |out: HashSet<u32>| String::from_utf8(blend(old.as_bytes(), &hunks, &out)).unwrap();
+            assert_eq!(blended(HashSet::new()), new, "from {old:?}");
+            assert_eq!(blended((0..changed).collect()), old, "to {new:?}");
+        }
+    }
+
+    #[test]
+    fn some_lines_only() {
+        let hunks = compare(b"a\nb\nc\nd\n", b"a\nB\nc\nd\ne\n");
+        // 0: -b, 1: +B, 2: +e
+        assert_eq!(blend(b"a\nb\nc\nd\n", &hunks, &HashSet::from([0, 1])), b"a\nb\nc\nd\ne\n");
+        assert_eq!(blend(b"a\nb\nc\nd\n", &hunks, &HashSet::from([0, 2])), b"a\nb\nB\nc\nd\n");
+    }
+
+    #[test]
+    fn a_line_added_after_an_unfinished_one() {
+        let hunks = compare(b"a\nb", b"a\nb\nc");
+        // 0: -b without its break, 1: +b, 2: +c
+        assert_eq!(blend(b"a\nb", &hunks, &HashSet::from([0, 1])), b"a\nb\nc");
+    }
+}

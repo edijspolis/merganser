@@ -1,0 +1,509 @@
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' hide Ink;
+
+import '../look/ink.dart';
+import '../look/motion.dart';
+import '../look/svg.dart';
+import '../look/tap.dart';
+import '../look/water.dart';
+import '../model/desk.dart';
+import '../model/shell.dart';
+import 'change_sheet.dart';
+import 'changes.dart';
+import 'commit_sheet.dart';
+import 'find.dart';
+import 'header.dart';
+import 'history.dart';
+import 'merge.dart';
+import 'repositories.dart';
+
+/// The whole window: water on the left, a sheet of paper on the right that is as wide as the screen needs.
+class Frame extends StatefulWidget {
+  const Frame({super.key, required this.shell});
+  final Shell shell;
+
+  @override
+  State<Frame> createState() => _FrameState();
+}
+
+class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
+  static const _curve = Cubic(.6, 0, .2, 1);
+  late final _slide = AnimationController(vsync: this, value: 1);
+  late final AppLifecycleListener _life;
+  final _list = GlobalKey<RiverListState>();
+  final _filter = TextEditingController(), _filterFocus = FocusNode();
+  final _mergeKeys = MergeKeys();
+
+  Shell get shell => widget.shell;
+  late Screen _screen = shell.screen;
+  Desk? _desk;
+
+  /// The share of the window the sheet had when it started to move, and the one it has now.
+  double _from = 0, _share = 0;
+
+  static double _wide(Screen s, double w) => switch (s) {
+    Screen.history => (w * .41).clamp(400.0, 700.0),
+    Screen.changes => min(w * .64, w - 340),
+    Screen.merge => min(w * .5, w - 420),
+    Screen.repositories => 0,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    shell
+      ..addListener(_changed)
+      ..ask = (q) => showQuestion(context, q);
+    _life = AppLifecycleListener(onResume: () => shell.focus(true), onInactive: () => shell.focus(false));
+    HardwareKeyboard.instance.addHandler(_key);
+    _changed();
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_key);
+    _life.dispose();
+    shell.removeListener(_changed);
+    _slide.dispose();
+    _filter.dispose();
+    _filterFocus.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (_desk != shell.desk) {
+      _desk = shell.desk;
+      _filter.text = _desk?.filter ?? '';
+    }
+    if (shell.screen != _screen) {
+      _screen = shell.screen;
+      _from = _share;
+      _slide.duration = MotionScope.time(context, 600);
+      _slide.forward(from: 0);
+      // typing shouldn't go to a field that is out of sight
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+    if (mounted) setState(() {});
+  }
+
+  bool _key(KeyEvent e) {
+    if (e is! KeyDownEvent || !mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+    final keys = HardwareKeyboard.instance, held = Theme.of(context).platform == TargetPlatform.macOS ? keys.isMetaPressed : keys.isControlPressed;
+    if (e.logicalKey == LogicalKeyboardKey.f5) {
+      shell.desk?.refresh();
+      return true;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.escape) {
+      if (_filterFocus.hasFocus || (_screen == Screen.history && _filter.text.isNotEmpty)) {
+        _filter.clear();
+        shell.desk?.search('');
+        _filterFocus.unfocus();
+        return true;
+      }
+      if (shell.message != null) {
+        shell.hush();
+        return true;
+      }
+      return false;
+    }
+    if (!held || keys.isAltPressed) return false;
+    final desk = shell.desk;
+    switch (e.logicalKey) {
+      case LogicalKeyboardKey.keyK || LogicalKeyboardKey.keyP:
+        showFind(context, shell, _list);
+      case LogicalKeyboardKey.keyF:
+        _screen == Screen.history && desk!.count > 0 ? _filterFocus.requestFocus() : showFind(context, shell, _list);
+      case LogicalKeyboardKey.keyO:
+        shell.chooseFolder();
+      case LogicalKeyboardKey.digit1 when desk != null:
+        shell.goTo(Place.history);
+      case LogicalKeyboardKey.digit2 when desk != null:
+        shell.goTo(Place.changes);
+      case LogicalKeyboardKey.digit3 when desk?.merging ?? false:
+        shell.goTo(Place.merge);
+      case LogicalKeyboardKey.digit0:
+        shell.showLibrary();
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _screen == Screen.changes:
+        desk!.commit();
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final size = box.biggest, sheet = _wide(_screen, size.width), desk = shell.desk, narrow = size.width <= narrowWindow;
+      Widget? filter;
+      if (desk != null && _screen == Screen.history && desk.count > 0) {
+        filter = FilterField(desk: desk, controller: _filter, focus: _filterFocus, onNext: () => _list.currentState?.nextHit(), height: narrow ? 44 : 48);
+      }
+      return Stack(
+        children: [
+          const Positioned.fill(child: Water()),
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: size.width - sheet + 1,
+            child: FocusTraversalGroup(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Header(shell: shell, filter: narrow ? null : filter),
+                  Expanded(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // stays alive behind the other screens, so the river can move on when you come back
+                        if (desk != null)
+                          _Hidden(
+                            hidden: _screen != Screen.history,
+                            child: HistoryScreen(shell: shell, desk: desk, list: _list, filter: narrow ? filter : null),
+                          ),
+                        switch (_screen) {
+                          Screen.changes => Rise(
+                            key: const ValueKey('changes'),
+                            child: ChangesScreen(shell: shell, desk: desk!),
+                          ),
+                          Screen.merge => Rise(
+                            key: const ValueKey('merge'),
+                            child: MergeScreen(desk: desk!, keys: _mergeKeys),
+                          ),
+                          Screen.repositories => Rise(
+                            key: const ValueKey('repositories'),
+                            child: RepositoriesScreen(shell: shell),
+                          ),
+                          Screen.history => const SizedBox(),
+                        },
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedBuilder(
+            animation: _slide,
+            builder: (_, child) {
+              _share = _from + (sheet / size.width - _from) * _curve.transform(_slide.value);
+              return Positioned(top: 0, bottom: 0, right: 0, width: _share * size.width, child: child!);
+            },
+            child: ClipRect(
+              child: ColoredBox(
+                color: Ink.paper,
+                child: OverflowBox(
+                  alignment: Alignment.topRight,
+                  minWidth: sheet,
+                  maxWidth: sheet,
+                  child: Ground(
+                    paper: true,
+                    child: FocusTraversalGroup(
+                      child: desk == null
+                          ? const SizedBox()
+                          : Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                switch (_screen) {
+                                  Screen.history => CommitSheet(shell: shell, desk: desk),
+                                  Screen.changes => ChangeSheet(shell: shell, desk: desk),
+                                  Screen.merge => MergeSheet(desk: desk, keys: _mergeKeys),
+                                  Screen.repositories => const SizedBox(),
+                                },
+                                const _Veil(),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 20,
+            right: 28,
+            child: _Actions(shell: shell, list: _list),
+          ),
+          if (shell.message case final m?)
+            Positioned(
+              right: 28,
+              bottom: 28,
+              child: _Say(key: ValueKey(shell.said), shell: shell, message: m),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// Keeps a screen alive but out of sight, out of reach and at rest.
+class _Hidden extends StatelessWidget {
+  const _Hidden({required this.hidden, required this.child});
+  final bool hidden;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Offstage(
+    offstage: hidden,
+    child: TickerMode(
+      enabled: !hidden,
+      child: ExcludeFocus(excluding: hidden, child: child),
+    ),
+  );
+}
+
+/// Lets what scrolls under the buttons fade away.
+class _Veil extends StatelessWidget {
+  const _Veil();
+
+  @override
+  Widget build(BuildContext context) => const Align(
+    alignment: Alignment.topCenter,
+    child: IgnorePointer(
+      child: SizedBox(
+        height: 92,
+        width: double.infinity,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Ink.paper, Ink.paper, Color(0x00f6f8f4)], stops: [0, .78, 1]),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Find, and whatever there is to do with the server.
+class _Actions extends StatelessWidget {
+  const _Actions({required this.shell, required this.list});
+  final Shell shell;
+  final GlobalKey<RiverListState> list;
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = shell.screen, desk = shell.desk, water = screen == Screen.repositories, ink = water ? Ink.foam : Ink.ink;
+    return Ground(
+      paper: !water,
+      child: Row(
+        spacing: 10,
+        children: [
+          Tap(
+            onTap: () => showFind(context, shell, list),
+            label: 'Find',
+            line: ink,
+            hover: ink.withValues(alpha: .1),
+            radius: 99,
+            height: 48,
+            padding: const EdgeInsets.only(left: 15, right: 18),
+            center: true,
+            child: DefaultTextStyle(
+              style: Type.ui(color: ink),
+              child: const FindLabel(),
+            ),
+          ),
+          if (desk != null && desk.state.remote != null && (screen == Screen.history || screen == Screen.changes)) _Sync(desk),
+        ],
+      ),
+    );
+  }
+}
+
+class _Sync extends StatelessWidget {
+  const _Sync(this.desk);
+  final Desk desk;
+
+  static const _talking = {'Pushing', 'Fetching', 'Pulling'};
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = _talking.contains(desk.busy), hot = busy || desk.ahead > 0 || desk.behind > 0 || desk.unpublished;
+    final text = busy
+        ? desk.busy!
+        : desk.behind > 0
+        ? 'Pull ${desk.behind}'
+        : desk.ahead > 0
+        ? 'Push ${desk.ahead}'
+        : desk.unpublished
+        ? 'Publish'
+        : 'Fetch';
+    final tip = busy
+        ? 'Click to stop'
+        : desk.behind > 0 && desk.ahead > 0
+        ? '${desk.ahead} of yours to push after that'
+        : null;
+    return Tip(
+      tip ?? (desk.here?.upstream ?? desk.state.remote!),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(99),
+        child: Stack(
+          children: [
+            Tap(
+              onTap: busy ? desk.session.stop : (desk.busy != null ? null : desk.sync),
+              color: hot ? Ink.accent : Ink.pill,
+              radius: 99,
+              height: 48,
+              inset: true,
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 60),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    text,
+                    style: Type.ui(weight: FontWeight.w700, color: hot ? Ink.onAccent : Ink.foam),
+                  ),
+                ),
+              ),
+            ),
+            if (busy) Positioned(left: 0, right: 0, bottom: 0, height: 6, child: _Progress(() => desk.progress)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A bar that follows the real progress, and keeps creeping while there is no news.
+class _Progress extends StatefulWidget {
+  const _Progress(this.value);
+  final double Function() value;
+
+  @override
+  State<_Progress> createState() => _ProgressState();
+}
+
+class _ProgressState extends State<_Progress> with SingleTickerProviderStateMixin {
+  late final _time = AnimationController(vsync: this, duration: const Duration(minutes: 2))..forward();
+  double _at = 0;
+
+  @override
+  void dispose() {
+    _time.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _time,
+    builder: (_, _) {
+      final s = _time.value * 120, creep = .7 * (1 - exp(-s / 2.5));
+      _at += (max(max(_at, creep), widget.value()) - _at) * .2;
+      return FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: _at.clamp(0, 1),
+        child: const ColoredBox(color: Ink.ink),
+      );
+    },
+  );
+}
+
+/// What the app has to say, with a way to take it back.
+class _Say extends StatefulWidget {
+  const _Say({super.key, required this.shell, required this.message});
+  final Shell shell;
+  final Message message;
+
+  @override
+  State<_Say> createState() => _SayState();
+}
+
+class _SayState extends State<_Say> {
+  bool _details = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.message, room = MediaQuery.sizeOf(context).width - 56;
+    void act() {
+      widget.shell.hush();
+      m.onAction!();
+    }
+
+    return Rise(
+      ms: 300,
+      child: MouseRegion(
+        onEnter: (_) => widget.shell.hold(true),
+        onExit: (_) => widget.shell.hold(false),
+        child: Semantics(
+          liveRegion: true,
+          container: true,
+          child: Container(
+            constraints: BoxConstraints(maxWidth: min(620, room), minHeight: 60),
+            padding: const EdgeInsets.fromLTRB(22, 8, 8, 8),
+            decoration: BoxDecoration(
+              color: Ink.ink,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Ink.fieldLine, width: 1.5),
+              boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 44, offset: Offset(0, 16))],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 8, right: 14),
+                        child: Text(
+                          m.text,
+                          style: Type.ui(weight: FontWeight.w600, color: Ink.foam),
+                        ),
+                      ),
+                    ),
+                    if (m.detail.isNotEmpty)
+                      Tap(
+                        onTap: () => setState(() => _details = !_details),
+                        height: 44,
+                        center: true,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Text(
+                          _details ? 'Less' : 'Details',
+                          style: Type.ui(weight: FontWeight.w600, color: Ink.calm),
+                        ),
+                      ),
+                    if (m.action != null)
+                      Tap(
+                        onTap: act,
+                        color: Ink.accent,
+                        height: 44,
+                        center: true,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Text(
+                          m.action!,
+                          style: Type.ui(weight: FontWeight.w700, color: Ink.onAccent),
+                        ),
+                      ),
+                    if (m.trouble)
+                      Tap(
+                        onTap: widget.shell.hush,
+                        label: 'Close',
+                        height: 44,
+                        child: const SizedBox(
+                          width: 44,
+                          child: Center(child: MarkIcon(Mark.close, size: 14, color: Ink.calm)),
+                        ),
+                      )
+                    else if (m.action == null)
+                      const SizedBox(width: 6),
+                  ],
+                ),
+                if (_details)
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    margin: const EdgeInsets.only(right: 14, bottom: 10, top: 4),
+                    child: SingleChildScrollView(
+                      child: SelectableText(m.detail, style: Type.mono(13, height: 1.5, color: Ink.calm)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

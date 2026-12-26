@@ -1,0 +1,142 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show ExternalLibrary;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:merganser/app.dart';
+import 'package:merganser/engine/api/library.dart';
+import 'package:merganser/engine/frb_generated.dart';
+import 'package:merganser/look/motion.dart';
+import 'package:merganser/model/desk.dart';
+import 'package:merganser/model/settings.dart';
+import 'package:merganser/model/shell.dart';
+import 'package:merganser/screens/history.dart';
+
+/// Loads the real engine and the real fonts. Build the engine first: `cargo build --release` in `engine/`.
+Future<void> wake() async {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final name = Platform.isWindows ? 'merganser_engine.dll' : (Platform.isMacOS ? 'libmerganser_engine.dylib' : 'libmerganser_engine.so');
+  await RustLib.init(externalLibrary: ExternalLibrary.open('engine/target/release/$name'));
+  for (final (family, file) in const [('Funnel Display', 'FunnelDisplay'), ('Funnel Sans', 'FunnelSans'), ('JetBrains Mono', 'JetBrainsMono')]) {
+    await (FontLoader(family)..addFont(File('assets/fonts/$file.ttf').readAsBytes().then((b) => ByteData.view(b.buffer)))).load();
+  }
+}
+
+/// The app in a window of its own, with a sample repository in a folder that is thrown away.
+class Lab {
+  Lab(this.t, this.folder, this.shell, this.motion);
+
+  final WidgetTester t;
+  final Directory folder;
+  final Shell shell;
+  final Motion motion;
+
+  static final _edge = GlobalKey();
+
+  Desk get desk => shell.desk!;
+  String get repo => '${folder.path}/work/tidewatch';
+
+  static Future<Lab> open(WidgetTester t, {Size size = const Size(1440, 900), bool sample = true, bool still = true, bool watch = false}) async {
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1;
+    final folder = Directory.systemTemp.createTempSync('merganser');
+    if (sample) await t.runAsync(() => makeSample(folder: '${folder.path}/work'));
+    final motion = Motion()..still = still, shell = Shell(Settings('${folder.path}/settings')..load(), watch: watch);
+    final lab = Lab(t, folder, shell, motion);
+    addTearDown(() => folder.deleteSync(recursive: true));
+    addTearDown(t.view.reset);
+    // folder dialogs are the desktop's; here, everyone who asks for one changes their mind
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/file_selector'), (_) async => null);
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: _edge,
+        child: MerganserApp(shell: shell, motion: motion),
+      ),
+    );
+    if (sample) {
+      unawaited(shell.open(lab.repo));
+      await lab.until(() => shell.desk != null, 'the repository to open');
+      unawaited(lab.desk.refresh());
+      await lab.until(() => lab.desk.state.complete && lab.desk.changes != null && lab.desk.diff != null, 'everything to be read');
+    }
+    await lab.rest();
+    return lab;
+  }
+
+  /// Lets the engine and the screen take turns until something is so.
+  Future<void> until(bool Function() done, String what) async {
+    for (final clock = Stopwatch()..start(); clock.elapsed < const Duration(seconds: 20);) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+      await t.pump(const Duration(milliseconds: 16));
+      if (done()) return;
+    }
+    fail('Waited too long for $what. The app says: ${shell.message?.text} ${shell.message?.detail}');
+  }
+
+  /// Waits for the app to finish what it is doing, and for everything to stop moving.
+  Future<void> rest() async {
+    for (var i = 0; i < 6; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
+      await t.pump(const Duration(milliseconds: 300));
+    }
+    await until(() => shell.desk?.busy == null && shell.opening == null, 'the work to end');
+  }
+
+  /// Taps on a text and lets the consequences play out.
+  Future<void> tap(Object what) async {
+    await t.tap(what is Finder ? what : find.text('$what'));
+    await rest();
+  }
+
+  /// The button of a branch.
+  Finder branch(String name) => find.descendant(of: find.byType(BranchPills), matching: find.text(name));
+
+  /// Runs git in the sample.
+  Future<String> git(List<String> args, {String? at, Map<String, String>? env}) async {
+    final r = await t.runAsync(() => Process.run('git', args, workingDirectory: at ?? repo, environment: env));
+    if (r!.exitCode != 0) fail('git ${args.join(' ')}: ${r.stderr}');
+    return '${r.stdout}'.trimRight();
+  }
+
+  /// Changes a file behind the app's back.
+  Future<void> write(String path, String text, {String? at}) async {
+    File('${at ?? repo}/$path')
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(text);
+  }
+
+  String read(String path) => File('$repo/$path').readAsStringSync();
+  bool exists(String path) => File('$repo/$path').existsSync();
+
+  /// What happens when the window comes back to the front.
+  Future<void> refresh() async {
+    unawaited(desk.refresh());
+    await rest();
+  }
+
+  /// Saves what is on screen when SHOTS names a folder.
+  Future<void> shot(String name) async {
+    final to = Platform.environment['SHOTS'];
+    if (to == null) return;
+    await t.pump();
+    final box = _edge.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await t.runAsync(() async {
+      final image = await box.toImage();
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      File('$to/$name.png').writeAsBytesSync(Uint8List.sublistView(bytes!));
+      image.dispose();
+    });
+  }
+
+  /// Takes the app down again, so that no timer outlives the test.
+  Future<void> close() async {
+    await t.pumpWidget(const SizedBox());
+    shell.dispose();
+    motion.dispose();
+    await t.pump(const Duration(seconds: 2));
+  }
+}

@@ -1,0 +1,361 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../look/field.dart';
+import '../look/ink.dart';
+import '../look/menu.dart';
+import '../look/motion.dart';
+import '../look/svg.dart';
+import '../look/tap.dart';
+import '../model/desk.dart';
+import '../model/shell.dart';
+import '../model/words.dart';
+import 'commit_sheet.dart';
+import 'history.dart';
+
+/// Finds commits, branches and things to do.
+Future<void> showFind(BuildContext context, Shell shell, GlobalKey<RiverListState> list, {bool branches = false}) => showPaper(
+  context,
+  label: 'Find',
+  builder: (_) => _Find(shell: shell, list: list, branches: branches),
+);
+
+class _Item {
+  const _Item(this.title, this.kind, this.run, {this.also = ''});
+  final String title, kind, also;
+  final VoidCallback run;
+
+  bool fits(List<String> words) {
+    final all = '$title $kind $also'.toLowerCase();
+    return words.every(all.contains);
+  }
+}
+
+class _Find extends StatefulWidget {
+  const _Find({required this.shell, required this.list, required this.branches});
+  final Shell shell;
+  final GlobalKey<RiverListState> list;
+  final bool branches;
+
+  @override
+  State<_Find> createState() => _FindState();
+}
+
+class _FindState extends State<_Find> {
+  static const _most = 7;
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+  List<_Item> _commits = const [];
+  int _at = 0;
+
+  Desk? get desk => widget.shell.desk;
+
+  @override
+  void initState() {
+    super.initState();
+    _type('');
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _type(String text) async {
+    setState(() => _at = 0);
+    final d = desk;
+    if (d == null || widget.branches) return;
+    final found = text.trim().isEmpty ? [for (var i = 0; i < _most && i < d.count; i++) d.row(i)] : await d.find(text.trim(), _most);
+    if (!mounted || _text.text != text) return;
+    setState(() => _commits = [for (final c in found) _Item(c.summary, c.you ? 'You' : c.author, () => _show(c.id))]);
+  }
+
+  void _show(String id) {
+    widget.shell.goTo(Place.history);
+    desk!.select(id);
+    widget.list.currentState?.reveal(id);
+  }
+
+  List<_Item> _items() {
+    final d = desk, shell = widget.shell, motion = MotionScope.of(context), words = _text.text.toLowerCase().split(' ').where((w) => w.isNotEmpty).toList();
+    final all = <_Item>[];
+    if (d != null) {
+      final others = d.state.branches.where((b) => !b.here), changed = d.changes?.length ?? 0;
+      if (widget.branches) {
+        all.addAll([for (final b in others) _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b))]);
+      } else {
+        all.addAll([
+          _Item(changed > 0 ? 'Commit ${plural(changed, 'changed file')}' : 'Look at changes', 'Action', () => shell.goTo(Place.changes)),
+          if (d.merging) _Item('Go on with the ${underwayWord(d.state.underway)}', 'Action', () => shell.goTo(Place.merge)),
+          if (d.behind > 0) _Item('Pull ${plural(d.behind, 'commit')}', 'Action', d.pull),
+          if (d.ahead > 0) _Item('Push ${plural(d.ahead, 'commit')}', 'Action', d.push) else if (d.unpublished) _Item('Publish ${d.hereName} on ${d.state.remote}', 'Action', d.push),
+          if (d.state.remote != null && (d.ahead == 0 || words.isNotEmpty)) _Item('Fetch from ${d.state.remote}', 'Action', d.fetch),
+          for (final b in others) _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b)),
+          for (final b in others) _Item('Merge ${shortName(b)} into ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => d.merge(b)),
+          if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
+          if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
+          if (d.state.stash != null) _Item('Bring back the stash', 'Action', d.unstash),
+        ]);
+      }
+    }
+    if (!widget.branches) {
+      all.addAll([
+        _Item('Open another repository', 'Action', shell.showLibrary),
+        _Item('Open a folder', 'Action', shell.chooseFolder),
+        if (words.isNotEmpty)
+          _Item(motion.still ? 'Let the water flow' : 'Still the water', 'Action', () {
+            shell.settings.stillWater = motion.still = !motion.still;
+            shell.settings.save();
+          }, also: 'animation motion stop'),
+        for (final r in shell.settings.repositories)
+          if (r.path != d?.path) _Item('Open ${baseName(r.path)}', 'Repository', () => shell.open(r.path)),
+      ]);
+    }
+    final fitting = words.isEmpty ? all : all.where((i) => i.fits(words)).toList();
+    if (widget.branches) return fitting;
+    // what you can do comes first, with room left for commits
+    final some = fitting.take(_commits.isEmpty ? _most : (words.isEmpty ? _most - 3 : _most - 2)).toList();
+    return [...some, ..._commits].take(_most).toList();
+  }
+
+  void _run(_Item item) {
+    Navigator.of(context).pop();
+    item.run();
+  }
+
+  KeyEventResult _key(List<_Item> items, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final step = switch (e.logicalKey) {
+      LogicalKeyboardKey.arrowDown => 1,
+      LogicalKeyboardKey.arrowUp => -1,
+      _ => 0,
+    };
+    if (step != 0) {
+      if (items.isNotEmpty) setState(() => _at = (_at + step) % items.length);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      if (_at < items.length) _run(items[_at]);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _items();
+    if (_at >= items.length) _at = 0;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, e) => _key(items, e),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 76,
+            child: Center(
+              child: Field(
+                controller: _text,
+                focus: _focus,
+                autofocus: true,
+                label: widget.branches ? 'Find a branch' : 'Find a commit, branch or action',
+                hint: widget.branches ? 'Which branch?' : 'Commit, branch or action',
+                style: Type.display(26, weight: FontWeight.w500, height: 1.3, color: Ink.ink),
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                onChanged: _type,
+              ),
+            ),
+          ),
+          Container(height: 1.5, color: Ink.hairline),
+          Flexible(
+            child: items.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+                    child: Text('Nothing matches that.', style: Type.ui(color: Ink.dim)),
+                  )
+                : ListView.builder(shrinkWrap: true, padding: const EdgeInsets.all(8), itemCount: items.length, itemBuilder: (_, i) => _line(items[i], i)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _line(_Item item, int i) => MouseRegion(
+    onEnter: (_) => setState(() => _at = i),
+    child: ExcludeFocus(
+      child: Tap(
+        onTap: () => _run(item),
+        color: i == _at ? Ink.soft : null,
+        hover: Ink.soft,
+        radius: 16,
+        selected: i == _at,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 38),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+                ),
+              ),
+              const SizedBox(width: 16),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220),
+                child: Text(
+                  item.kind,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Type.ui(size: 14, color: Ink.dim),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Shows a question in a dialog.
+Future<void> showQuestion(BuildContext context, Question question) => showPaper(context, label: question.title, width: 520, builder: (_) => _Ask(question));
+
+class _Ask extends StatefulWidget {
+  const _Ask(this.question);
+  final Question question;
+
+  @override
+  State<_Ask> createState() => _AskState();
+}
+
+class _AskState extends State<_Ask> {
+  late final _fields = [for (final (_, text) in widget.question.fields) TextEditingController(text: text)];
+  late final _focus = [for (final _ in _fields) FocusNode()];
+  String? _wrong;
+  bool _checked = true, _busy = false;
+
+  @override
+  void dispose() {
+    for (final f in _fields) {
+      f.dispose();
+    }
+    for (final f in _focus) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _done() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final wrong = await widget.question.onDone([for (final f in _fields) f.text], _checked);
+    if (!mounted) return;
+    if (wrong == null) return Navigator.of(context).pop();
+    setState(() {
+      _busy = false;
+      _wrong = wrong;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.question;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(28, 28, 28, 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(q.title, style: Type.display(28, color: Ink.ink)),
+          if (q.note.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(q.note, style: Type.ui(color: Ink.dim)),
+            ),
+          for (final (i, (label, _)) in q.fields.indexed) ...[
+            const SizedBox(height: 18),
+            Text(
+              label,
+              style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+            ),
+            const SizedBox(height: 6),
+            FieldFrame(
+              child: Field(
+                controller: _fields[i],
+                focus: _focus[i],
+                label: label,
+                autofocus: i == 0,
+                style: Type.ui(size: 17, color: Ink.ink),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                onSubmitted: (_) => i == q.fields.length - 1 ? _done() : _focus[i + 1].requestFocus(),
+              ),
+            ),
+          ],
+          if (_wrong != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _wrong!,
+                  style: Type.ui(weight: FontWeight.w600, color: Ink.minus),
+                ),
+              ),
+            ),
+          if (q.check != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Tap(
+                onTap: () => setState(() => _checked = !_checked),
+                selected: _checked,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    TickBox(on: _checked, onPaper: true),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(q.check!, style: Type.ui(color: Ink.ink)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 22),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              PaperButton(q.button, accent: true, height: 48, onTap: _busy ? null : _done),
+              PaperButton('Cancel', height: 48, onTap: () => Navigator.of(context).pop()),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The search icon and word of the button that opens the finder.
+class FindLabel extends StatelessWidget {
+  const FindLabel({super.key});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 9,
+    children: [
+      const MarkIcon(Mark.search, size: 17),
+      Text(
+        'Find',
+        style: DefaultTextStyle.of(context).style.merge(const TextStyle(fontWeight: FontWeight.w600, fontVariations: [FontVariation('wght', 600)])),
+      ),
+    ],
+  );
+}

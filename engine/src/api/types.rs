@@ -1,0 +1,479 @@
+use flutter_rust_bridge::frb;
+
+use crate::git::{commit, conflict, diff, fault, history, library, repo, status};
+
+/// Translates one plain enum into another with the same names.
+macro_rules! same_names {
+    ($from:path, $to:ident, $($name:ident),+) => {
+        impl From<$from> for $to {
+            fn from(x: $from) -> Self {
+                use $from as F;
+                match x { $(F::$name => $to::$name),+ }
+            }
+        }
+    };
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ProblemKind {
+    NoGit,
+    NotARepository,
+    Untrusted,
+    LocalChanges,
+    SignIn,
+    Offline,
+    Behind,
+    Busy,
+    NoIdentity,
+    Stale,
+    Unfinished,
+    Stopped,
+    Other,
+}
+same_names!(fault::FaultKind, ProblemKind, NoGit, NotARepository, Untrusted, LocalChanges, SignIn, Offline, Behind, Busy, NoIdentity, Stale, Unfinished, Stopped, Other);
+
+/// Something went wrong, in words for the person and in git's own.
+#[derive(Debug, Clone)]
+pub struct Problem {
+    pub kind: ProblemKind,
+    pub message: String,
+    pub detail: String,
+}
+
+impl From<fault::Fault> for Problem {
+    fn from(f: fault::Fault) -> Self {
+        Problem { kind: f.kind.into(), message: f.message, detail: f.detail }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Underway {
+    Merge,
+    CherryPick,
+    Revert,
+    Rebase,
+    Other,
+}
+same_names!(repo::Doing, Underway, Merge, CherryPick, Revert, Rebase, Other);
+
+#[derive(Debug, Clone, Copy)]
+pub enum FileState {
+    New,
+    Edited,
+    Deleted,
+    Renamed,
+    Submodule,
+    Conflict,
+}
+same_names!(diff::ChangeKind, FileState, New, Edited, Deleted, Renamed, Submodule, Conflict);
+
+#[derive(Debug, Clone, Copy)]
+pub enum LineState {
+    Same,
+    Added,
+    Removed,
+    /// Unchanged lines were left out here.
+    Gap,
+}
+same_names!(diff::LineKind, LineState, Same, Added, Removed, Gap);
+
+#[derive(Debug, Clone, Copy)]
+pub enum RefKind {
+    Local,
+    Remote,
+    Tag,
+}
+same_names!(history::MarkKind, RefKind, Local, Remote, Tag);
+
+#[derive(Debug, Clone, Copy)]
+pub enum DecisionKind {
+    Lines,
+    WeDeleted,
+    TheyDeleted,
+    Whole,
+    Settled,
+}
+same_names!(conflict::ClashKind, DecisionKind, Lines, WeDeleted, TheyDeleted, Whole, Settled);
+
+#[derive(Debug, Clone, Copy)]
+pub enum Side {
+    Ours,
+    Theirs,
+    Both,
+}
+
+impl From<Side> for conflict::Take {
+    fn from(s: Side) -> Self {
+        match s {
+            Side::Ours => conflict::Take::Ours,
+            Side::Theirs => conflict::Take::Theirs,
+            Side::Both => conflict::Take::Both,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BranchInfo {
+    pub name: String,
+    pub remote_only: bool,
+    pub here: bool,
+    pub main: bool,
+    pub id: String,
+    pub row: Option<u32>,
+    pub time: i64,
+    pub color: u32,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    /// Commits the current branch lacks.
+    pub fresh: u32,
+}
+
+impl From<&repo::Branch> for BranchInfo {
+    fn from(b: &repo::Branch) -> Self {
+        BranchInfo {
+            name: b.name.clone(),
+            remote_only: b.remote_only,
+            here: b.here,
+            main: b.main,
+            id: b.id.to_string(),
+            row: b.row,
+            time: b.time,
+            color: b.color.into(),
+            upstream: b.upstream.clone(),
+            ahead: b.ahead,
+            behind: b.behind,
+            fresh: b.fresh,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StashInfo {
+    pub count: u32,
+    pub message: String,
+    pub time: i64,
+}
+
+/// Where the repository stands.
+#[derive(Debug, Clone)]
+pub struct RepoState {
+    /// The branch you're on, unless a bare commit is checked out.
+    pub branch: Option<String>,
+    /// The commit you're on, unless there is none yet.
+    pub head: Option<String>,
+    pub head_row: Option<u32>,
+    pub branches: Vec<BranchInfo>,
+    pub remote: Option<String>,
+    pub underway: Option<Underway>,
+    pub stash: Option<StashInfo>,
+    /// Old branches that aren't drawn.
+    pub hidden: u32,
+    pub commits: u32,
+    /// Every commit is loaded.
+    pub complete: bool,
+    pub widest: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct RefName {
+    pub name: String,
+    pub kind: RefKind,
+    pub color: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct CommitRow {
+    pub id: String,
+    pub summary: String,
+    pub author: String,
+    pub email: String,
+    pub time: i64,
+    pub you: bool,
+    pub parents: u32,
+    pub lane: u32,
+    pub color: u32,
+    pub here: bool,
+    /// The current branch contains it.
+    pub mine: bool,
+    pub refs: Vec<RefName>,
+    /// Lines to the next row: lane here, lane there, colour and a flag for your own past, a byte each.
+    pub links: Vec<u32>,
+}
+
+impl From<history::Row> for CommitRow {
+    fn from(r: history::Row) -> Self {
+        CommitRow {
+            id: r.id.to_string(),
+            summary: r.summary,
+            author: r.author,
+            email: r.email,
+            time: r.time,
+            you: r.you,
+            parents: r.parents,
+            lane: r.lane.into(),
+            color: r.color.into(),
+            here: r.here,
+            mine: r.mine,
+            refs: r.marks.into_iter().map(|m| RefName { name: m.name, kind: m.kind.into(), color: m.color.into() }).collect(),
+            links: r.links,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FileInfo {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub state: FileState,
+    pub added: u32,
+    pub removed: u32,
+    pub binary: bool,
+}
+
+impl From<diff::FileSum> for FileInfo {
+    fn from(f: diff::FileSum) -> Self {
+        FileInfo { path: f.path, old_path: f.old_path, state: f.kind.into(), added: f.added, removed: f.removed, binary: f.binary }
+    }
+}
+
+impl From<FileInfo> for diff::FileSum {
+    fn from(f: FileInfo) -> Self {
+        let kind = match f.state {
+            FileState::New => diff::ChangeKind::New,
+            FileState::Edited => diff::ChangeKind::Edited,
+            FileState::Deleted => diff::ChangeKind::Deleted,
+            FileState::Renamed => diff::ChangeKind::Renamed,
+            FileState::Submodule => diff::ChangeKind::Submodule,
+            FileState::Conflict => diff::ChangeKind::Conflict,
+        };
+        diff::FileSum { path: f.path, old_path: f.old_path, kind, added: f.added, removed: f.removed, binary: f.binary }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CommitInfo {
+    pub id: String,
+    pub short: String,
+    pub title: String,
+    pub body: String,
+    pub author: String,
+    pub email: String,
+    pub time: i64,
+    pub you: bool,
+    pub parents: Vec<String>,
+    pub mine: bool,
+    pub files: Vec<FileInfo>,
+}
+
+impl From<diff::Detail> for CommitInfo {
+    fn from(d: diff::Detail) -> Self {
+        CommitInfo {
+            id: d.id.to_string(),
+            short: d.short,
+            title: d.title,
+            body: d.body,
+            author: d.author,
+            email: d.email,
+            time: d.time,
+            you: d.you,
+            parents: d.parents.iter().map(|p| p.to_string()).collect(),
+            mine: d.mine,
+            files: d.files.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DiffLine {
+    pub state: LineState,
+    /// Line numbers before and after, 0 where there is none.
+    pub old_no: u32,
+    pub new_no: u32,
+    pub text: String,
+    /// Stretches of one colour, as `length << 3 | kind`.
+    pub spans: Vec<u32>,
+}
+
+impl From<diff::Line> for DiffLine {
+    fn from(l: diff::Line) -> Self {
+        DiffLine { state: l.kind.into(), old_no: l.old_no, new_no: l.new_no, text: l.text, spans: l.spans }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DiffInfo {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub state: FileState,
+    pub lines: Vec<DiffLine>,
+    /// Lines that weren't sent because there are so many.
+    pub hidden: u32,
+    pub widest: u32,
+    /// Said in place of lines, for pictures and the like.
+    pub note: Option<String>,
+    /// Changes when the diff does.
+    pub stamp: i64,
+}
+
+impl From<diff::FileDiff> for DiffInfo {
+    fn from(d: diff::FileDiff) -> Self {
+        DiffInfo {
+            path: d.path,
+            old_path: d.old_path,
+            state: d.kind.into(),
+            lines: d.lines.into_iter().map(Into::into).collect(),
+            hidden: d.hidden,
+            widest: d.widest,
+            note: d.note,
+            stamp: d.stamp as i64,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ChangeInfo {
+    pub file: FileInfo,
+    pub staged: bool,
+    /// Changed lines that aren't staged while others in the file are, counted in the diff with this stamp.
+    pub left_out: Vec<u32>,
+    pub stamp: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChangesInfo {
+    pub changes: Vec<ChangeInfo>,
+    pub clashes: Vec<String>,
+}
+
+impl From<status::Status> for ChangesInfo {
+    fn from(s: status::Status) -> Self {
+        let one = |c: status::Change| ChangeInfo { file: c.sum.into(), staged: c.staged, left_out: c.left_out, stamp: c.stamp as i64 };
+        ChangesInfo { changes: s.changes.into_iter().map(one).collect(), clashes: s.clashes }
+    }
+}
+
+/// A file to commit, without the lines that are left out.
+#[derive(Debug, Clone)]
+pub struct TickedFile {
+    pub path: String,
+    pub left_out: Vec<u32>,
+    pub stamp: i64,
+}
+
+impl From<TickedFile> for commit::Pick {
+    fn from(t: TickedFile) -> Self {
+        commit::Pick { path: t.path, left_out: t.left_out, stamp: t.stamp as u64 }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum JoinKind {
+    Nothing,
+    Done,
+    Clash,
+}
+
+/// How a command that adds commits went.
+#[derive(Debug, Clone)]
+pub struct JoinResult {
+    pub kind: JoinKind,
+    /// The commit you're on now.
+    pub id: Option<String>,
+    /// Give this to `undo` to take it back.
+    pub undo: Option<u32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClashPart {
+    /// Someone has to decide here; `text` is empty then.
+    pub spot: bool,
+    pub text: Vec<DiffLine>,
+    pub ours: Vec<DiffLine>,
+    pub theirs: Vec<DiffLine>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClashFileInfo {
+    pub path: String,
+    pub kind: DecisionKind,
+    pub spots: u32,
+    pub parts: Vec<ClashPart>,
+    pub stamp: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ClashInfo {
+    pub underway: Option<Underway>,
+    pub ours: String,
+    pub theirs: String,
+    pub files: Vec<ClashFileInfo>,
+}
+
+impl From<conflict::Clash> for ClashInfo {
+    fn from(c: conflict::Clash) -> Self {
+        let lines = |l: Vec<diff::Line>| l.into_iter().map(Into::into).collect::<Vec<DiffLine>>();
+        let part = |[text, ours, theirs]: [Vec<diff::Line>; 3]| ClashPart { spot: text.is_empty(), text: lines(text), ours: lines(ours), theirs: lines(theirs) };
+        let file = |f: conflict::ClashFile| ClashFileInfo { kind: f.kind.into(), spots: f.spots() as u32, stamp: f.stamp() as i64, parts: f.shown().into_iter().map(part).collect(), path: f.path };
+        ClashInfo { underway: c.doing.map(Into::into), ours: c.ours, theirs: c.theirs, files: c.files.into_iter().map(file).collect() }
+    }
+}
+
+/// The decisions for one file.
+#[derive(Debug, Clone)]
+pub struct Decided {
+    pub path: String,
+    pub sides: Vec<Side>,
+    pub stamp: i64,
+}
+
+impl From<Decided> for conflict::Choice {
+    fn from(d: Decided) -> Self {
+        conflict::Choice { path: d.path, takes: d.sides.into_iter().map(Into::into).collect(), stamp: d.stamp as u64 }
+    }
+}
+
+/// The commit behind one side of a decision.
+#[derive(Debug, Clone)]
+pub struct WhoSaid {
+    pub summary: String,
+    pub who: String,
+    pub you: bool,
+    pub time: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct PeekRow {
+    pub lane: u32,
+    pub color: u32,
+    pub links: Vec<u32>,
+}
+
+/// What the list of repositories says about one of them.
+#[derive(Debug, Clone)]
+pub struct RepoPeek {
+    pub name: String,
+    pub branch: Option<String>,
+    pub time: Option<i64>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub changes: u32,
+    pub underway: Option<Underway>,
+    pub rows: Vec<PeekRow>,
+}
+
+#[frb(ignore)]
+impl From<library::Peek> for RepoPeek {
+    fn from(p: library::Peek) -> Self {
+        RepoPeek {
+            name: p.name,
+            branch: p.branch,
+            time: p.time,
+            ahead: p.ahead,
+            behind: p.behind,
+            changes: p.changes,
+            underway: p.doing.map(Into::into),
+            rows: p.rows.into_iter().map(|(lane, color, links)| PeekRow { lane: lane.into(), color: color.into(), links }).collect(),
+        }
+    }
+}

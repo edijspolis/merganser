@@ -1,0 +1,817 @@
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../engine/api/types.dart';
+import '../look/duck.dart';
+import '../look/ink.dart';
+import '../look/menu.dart';
+import '../look/motion.dart';
+import '../look/paper_tab.dart';
+import '../look/river.dart';
+import '../look/svg.dart';
+import '../look/tap.dart';
+import '../model/desk.dart';
+import '../model/shell.dart';
+import '../model/words.dart';
+import 'find.dart';
+
+/// The history of a repository as a river, with your duck on it.
+class HistoryScreen extends StatelessWidget {
+  const HistoryScreen({super.key, required this.shell, required this.desk, required this.list, required this.filter});
+  final Shell shell;
+  final Desk desk;
+  final GlobalKey<RiverListState> list;
+
+  /// The filter, when there is no room for it in the header.
+  final Widget? filter;
+
+  @override
+  Widget build(BuildContext context) {
+    if (desk.count == 0) return _Spring(shell: shell, desk: desk);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BranchPills(shell: shell, desk: desk, list: list, filter: filter),
+        Expanded(
+          child: RiverList(key: list, desk: desk),
+        ),
+      ],
+    );
+  }
+}
+
+/// A repository before its first commit.
+class _Spring extends StatelessWidget {
+  const _Spring({required this.shell, required this.desk});
+  final Shell shell;
+  final Desk desk;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(20, 14, 20, 40),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 18,
+      children: [
+        Text('No commits yet', style: Type.display(36)),
+        const Duck(168),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Text('The river starts with your first commit on ${desk.hereName}.', style: Type.ui(size: 18)),
+        ),
+        MainButton('Look at your changes', height: 50, onTap: () => shell.goTo(Place.changes)),
+      ],
+    ),
+  );
+}
+
+/// The branches as buttons, on two lines at most.
+class BranchPills extends StatelessWidget {
+  const BranchPills({super.key, required this.shell, required this.desk, required this.list, required this.filter});
+  final Shell shell;
+  final Desk desk;
+  final GlobalKey<RiverListState> list;
+  final Widget? filter;
+
+  static final _name = Type.ui(weight: FontWeight.w600), _note = Type.ui(size: 14);
+  static final _widths = <String, double>{};
+  static const _gap = 8.0, _longest = 230.0;
+
+  static double _wide(String text, TextStyle style, TextScaler scaler) => _widths['${style.fontSize}${scaler.scale(1)}$text'] ??= (TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+  )..layout()).width.ceilToDouble();
+
+  static String _says(BranchInfo b, Desk desk) {
+    if (b.here) {
+      if (b.behind > 0) return '${b.behind} to pull';
+      if (b.ahead > 0) return '${b.ahead} to push';
+      return b.upstream != null ? 'in sync' : (desk.state.remote == null ? '' : 'not published');
+    }
+    return b.fresh > 0 ? '${grouped(b.fresh)} new' : 'merged';
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final scaler = MediaQuery.textScalerOf(context), room = box.maxWidth - 40;
+      if (_widths.length > 2000) _widths.clear();
+      double width(BranchInfo b) {
+        final note = _says(b, desk);
+        return 12 + (b.here ? 33 : 10) + 9 + min(_longest, _wide(b.name, _name, scaler)) + (note.isEmpty ? 0 : 9 + _wide(note, _note, scaler)) + 15;
+      }
+
+      // without a branch, the commit you're on takes the place of its pill
+      final loose = desk.state.branch == null && desk.state.head != null;
+      final first = loose ? 12 + 33 + 9 + _wide(desk.hereName, _name, scaler) + 9 + _wide('no branch', _note, scaler) + 15 : 0.0;
+      final branches = desk.state.branches, lines = <List<Widget>>[[]];
+      var used = 0.0, shown = 0;
+      void put(Widget pill, double wide) {
+        if (lines.last.isNotEmpty && used + _gap + wide > room) {
+          lines.add([]);
+          used = 0;
+        }
+        used += (lines.last.isEmpty ? 0 : _gap) + wide;
+        lines.last.add(pill);
+      }
+
+      if (loose) put(_Pill(name: desk.hereName, note: 'no branch', here: true, color: Ink.accent, onTap: _showHead), first);
+      const tail = 44.0 + _gap + 96;
+      for (final b in branches) {
+        final wide = width(b), more = shown < branches.length - 1;
+        final fits = lines.last.isEmpty || used + _gap + wide <= room;
+        // the second line keeps a place for the rest
+        if (lines.length == 2 && (!fits || (more && used + _gap + wide + _gap + tail > room))) break;
+        put(
+          Builder(
+            builder: (context) => _Pill(
+              name: b.name,
+              note: _says(b, desk),
+              here: b.here,
+              color: Ink.lane(b.color),
+              onTap: b.here ? _showHead : () => _menu(context, b),
+              onRightTap: (at) => _menu(context, b, at: at),
+            ),
+          ),
+          wide,
+        );
+        shown++;
+      }
+      final rest = branches.length - shown;
+      if (rest > 0) {
+        put(
+          Tap(
+            onTap: () => showFind(context, shell, list, branches: true),
+            color: Ink.pill,
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            center: true,
+            child: Text('$rest more', style: _name),
+          ),
+          30 + _wide('$rest more', _name, scaler),
+        );
+      }
+      // there are other ways to start a branch, so it only shows up where it fits
+      if (desk.state.head != null && used + _gap + 44 <= room) {
+        put(
+          Tap(
+            onTap: shell.askBranch,
+            label: 'New branch',
+            tip: 'New branch',
+            height: 44,
+            child: const SizedBox(
+              width: 44,
+              child: Center(child: MarkIcon(Mark.plus, color: Ink.calm)),
+            ),
+          ),
+          44,
+        );
+      }
+      if (filter != null && used + 16 + 170 > room) lines.add([]);
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: _gap,
+          children: [
+            for (final (i, line) in lines.indexed)
+              Row(
+                spacing: _gap,
+                children: [
+                  ...line.map((w) => line.length == 1 ? Flexible(child: w) : w),
+                  if (filter != null && i == lines.length - 1)
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 250), child: filter),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
+  void _showHead() {
+    if (desk.state.head case final id?) {
+      desk.select(id);
+      list.currentState?.reveal(id);
+    }
+  }
+
+  void _menu(BuildContext context, BranchInfo b, {Offset? at}) {
+    final here = desk.hereName, name = shortName(b);
+    final edge = (list.currentContext?.findRenderObject() as RenderBox?)?.size.width;
+    showPaperMenu(context, at: at, rightEdge: edge == null ? null : edge - 20, [
+      if (!b.here) ...[
+        MenuEntry('Switch to $name', note: b.remoteOnly ? 'Makes your own copy of ${b.name}' : 'Your files change to match it', onTap: () => desk.switchTo(b)),
+        MenuEntry('Merge into $here', note: b.fresh > 0 ? 'Brings in ${plural(b.fresh, 'commit')}' : 'Nothing new to bring in', onTap: () => desk.merge(b)),
+      ],
+      if (b.row != null)
+        MenuEntry(
+          'Show it in the river',
+          note: 'Its newest commit is from ${ago(b.time)}',
+          onTap: () {
+            desk.select(b.id);
+            list.currentState?.reveal(b.id);
+          },
+        ),
+      if (!b.here && !b.remoteOnly && !b.main)
+        MenuEntry(
+          'Delete $name',
+          note: b.fresh > 0 ? '${plural(b.fresh, 'commit')} ${b.fresh == 1 ? 'isn\'t' : 'aren\'t'} in $here. You can undo this.' : 'Everything in it is in $here already',
+          onTap: () => desk.deleteBranch(b),
+        ),
+    ]);
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.name, required this.note, required this.here, required this.color, required this.onTap, this.onRightTap});
+  final String name, note;
+  final bool here;
+  final Color color;
+  final VoidCallback onTap;
+  final void Function(Offset)? onRightTap;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: onTap,
+    onRightTap: onRightTap,
+    color: here ? Ink.accent : Ink.pill,
+    height: 44,
+    padding: const EdgeInsets.only(left: 12, right: 15),
+    label: here ? '$name, the branch you are on, $note' : '$name, $note',
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 9,
+      children: [
+        if (here)
+          const Duck(33)
+        else
+          Container(
+            width: 10,
+            height: 22,
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(5)),
+          ),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: BranchPills._longest),
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: BranchPills._name.copyWith(color: here ? Ink.onAccent : Ink.foam),
+            ),
+          ),
+        ),
+        if (note.isNotEmpty) Text(note, maxLines: 1, style: BranchPills._note.copyWith(color: (here ? Ink.onAccent : Ink.foam).withValues(alpha: .88))),
+      ],
+    ),
+  );
+}
+
+/// The commits, newest on top, next to the river they float in.
+class RiverList extends StatefulWidget {
+  const RiverList({super.key, required this.desk});
+  final Desk desk;
+
+  @override
+  State<RiverList> createState() => RiverListState();
+}
+
+class RiverListState extends State<RiverList> with TickerProviderStateMixin {
+  static const _top = 20.0, _bottom = 70.0;
+  static const _swimX = Cubic(.35, 0, .25, 1), _swimY = Cubic(.75, 0, .3, 1), _grow = Cubic(.3, 0, .2, 1);
+
+  final _scroll = ScrollController(), _focus = FocusNode(debugLabel: 'commits');
+  late final _laneMove = AnimationController(vsync: this, duration: const Duration(milliseconds: 260), value: 1);
+  late final _swim = AnimationController(vsync: this, value: 1);
+  late final _moves = Listenable.merge([_scroll, _laneMove, _swim]);
+
+  late Lanes _lanesFrom, _lanesTo;
+  int _seen = 0;
+  String? _head;
+  String _hitsFor = '';
+
+  /// The topmost row on screen, which holds still while others come in above it.
+  String? _anchor;
+  int _anchorRow = 0;
+
+  /// Where the duck comes from and goes to, as rows and lanes.
+  (double, int) _duckFrom = (0, 0), _duckTo = (0, 0);
+  bool _floats = false;
+
+  bool _focused = false;
+
+  Desk get desk => widget.desk;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+    _scroll.addListener(_scrolled);
+    desk.addListener(_changed);
+  }
+
+  void _start() {
+    _seen = desk.growth.look;
+    _head = desk.state.head;
+    if (desk.state.headRow case final r?) _duckFrom = _duckTo = (r.toDouble(), desk.row(r).lane);
+    _lanesFrom = _lanesTo = Lanes.stepped(_widest(0, 16));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (desk.state.headRow case final r? when r > 8 && _scroll.hasClients) _scroll.jumpTo(_offsetFor(r));
+      _scrolled();
+    });
+  }
+
+  @override
+  void didUpdateWidget(RiverList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.desk == desk) return;
+    oldWidget.desk.removeListener(_changed);
+    desk.addListener(_changed);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _start();
+  }
+
+  @override
+  void dispose() {
+    desk.removeListener(_changed);
+    _scroll.dispose();
+    _focus.dispose();
+    _laneMove.dispose();
+    _swim.dispose();
+    super.dispose();
+  }
+
+  Lanes get _lanes => Lanes.lerp(_lanesFrom, _lanesTo, Curves.easeInOut.transform(_laneMove.value));
+  double _offset() => (_scroll.hasClients ? _scroll.offset : 0) - _top;
+
+  /// How many lanes the rows need.
+  int _widest(int from, int to) {
+    var n = 1;
+    for (var r = max(0, from); r < min(to, desk.count); r++) {
+      final row = desk.row(r);
+      n = max(n, row.lane + 1);
+      for (final link in row.links) {
+        n = max(n, max(linkFrom(link), linkTo(link)) + 1);
+      }
+    }
+    return n;
+  }
+
+  (int, int) get _visible {
+    final view = _scroll.hasClients && _scroll.position.hasViewportDimension ? _scroll.position.viewportDimension : 800.0;
+    final first = (_offset() / rowHeight).floor();
+    return (first, first + (view / rowHeight).ceil() + 1);
+  }
+
+  void _scrolled() {
+    if (desk.count == 0) return;
+    final (first, last) = _visible;
+    _anchorRow = first.clamp(0, desk.count - 1);
+    _anchor = desk.row(_anchorRow).id;
+    final need = Lanes.stepped(_widest(first - 2, last + 2));
+    if (need == _lanesTo) return;
+    // the river gets wider at once, and narrower when the scrolling is over
+    if (need.gutter >= _lanesTo.gutter && need.gap <= _lanesTo.gap) return _setLanes(need);
+    Future.delayed(const Duration(milliseconds: 350), () {
+      if (!mounted || desk.count == 0 || (_scroll.hasClients && _scroll.position.isScrollingNotifier.value)) return;
+      final (first, last) = _visible;
+      final now = Lanes.stepped(_widest(first - 2, last + 2));
+      if (now != _lanesTo) _setLanes(now);
+    });
+  }
+
+  void _setLanes(Lanes next) {
+    _lanesFrom = _lanes;
+    _lanesTo = next;
+    MotionScope.of(context).still ? _laneMove.value = 1 : _laneMove.forward(from: 0);
+  }
+
+  /// Something about the repository changed.
+  void _changed() {
+    if (desk.count == 0) return;
+    final still = MotionScope.of(context).still;
+    if (desk.hitsFor != _hitsFor) {
+      _hitsFor = desk.hitsFor;
+      _toFirstHit();
+    }
+    var grows = false;
+    if (_seen != desk.growth.look) {
+      _seen = desk.growth.look;
+      final now = _anchor == null ? null : desk.rowOf(_anchor!), more = now == null ? 0 : now - _anchorRow;
+      if (more != 0 && _scroll.hasClients) {
+        final atTop = _scroll.offset < rowHeight / 2;
+        if (!atTop) {
+          _scroll.jumpTo(max(0, _scroll.offset + more * rowHeight));
+        } else if (more > 0 && !still) {
+          // new commits push the river down
+          grows = true;
+          _scroll.jumpTo(min(more, 6) * rowHeight);
+          _scroll.animateTo(0, duration: const Duration(milliseconds: 800), curve: _grow);
+        }
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _scrolled() : null);
+    }
+    final head = desk.state.head, row = desk.state.headRow;
+    if (row != null) {
+      final to = (row.toDouble(), desk.row(row).lane);
+      if (head != _head) {
+        final from = _head == null ? null : desk.rowOf(_head!);
+        final start = from == null ? _duckTo.$1 : from.toDouble();
+        _duckFrom = (start.clamp(to.$1 - 14, to.$1 + 14), from == null ? _duckTo.$2 : desk.row(from).lane);
+        _duckTo = to;
+        // a new commit on top: the duck holds still while the river moves on
+        _floats = grows && row == 0;
+        _swim.duration = Duration(milliseconds: _floats ? 800 : 900);
+        still ? _swim.value = 1 : _swim.forward(from: 0);
+      } else if (to != _duckTo) {
+        // its commit moved, and takes the duck along
+        _duckFrom = _duckTo = to;
+      }
+    }
+    if (head != _head && head != null && !grows) reveal(head);
+    _head = head;
+  }
+
+  double _offsetFor(int row) {
+    final view = _scroll.position.viewportDimension, all = _top + desk.count * rowHeight + _bottom;
+    return (_top + row * rowHeight - view * .35).clamp(0.0, max(0.0, all - view));
+  }
+
+  /// Scrolls until a commit is on screen.
+  void reveal(String id) {
+    final row = desk.rowOf(id);
+    if (row == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _reveal(row);
+    });
+  }
+
+  void _reveal(int row, {bool barely = false}) {
+    final top = _top + row * rowHeight - _scroll.offset, view = _scroll.position.viewportDimension;
+    if (top >= 8 && top + rowHeight <= view - 24) return;
+    var to = _offsetFor(row);
+    if (barely) to = (top < 8 ? _scroll.offset + top - 24 : _scroll.offset + top + rowHeight - view + 40).clamp(0.0, _scroll.position.maxScrollExtent);
+    final far = to - _scroll.offset;
+    if (MotionScope.of(context).still) return _scroll.jumpTo(to);
+    // a long way is shown as its last stretch only
+    if (far.abs() > view * 2) _scroll.jumpTo(to - far.sign * view);
+    _scroll.animateTo(
+      to,
+      duration: Duration(milliseconds: barely ? 140 : 500),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  /// Shows the first commit that matches what was just typed, unless another match is on screen.
+  void _toFirstHit() {
+    final hits = desk.hits;
+    if (hits == null || hits.isEmpty) return;
+    final (first, last) = _visible;
+    if (!hits.any((r) => r >= first && r < last - 2)) reveal(desk.row(hits.first).id);
+  }
+
+  /// Selects the next commit that matches the filter, and starts over after the last one.
+  void nextHit() {
+    final hits = desk.hits;
+    if (hits == null || hits.isEmpty) return;
+    final now = desk.selectedRow ?? -1;
+    _pick(hits.firstWhere((r) => r > now, orElse: () => hits.first));
+  }
+
+  void _pick(int row, {bool barely = false}) {
+    desk.select(desk.row(row).id);
+    _reveal(row, barely: barely);
+  }
+
+  KeyEventResult _key(FocusNode _, KeyEvent e) {
+    if (e is KeyUpEvent || desk.count == 0) return KeyEventResult.ignored;
+    final at = desk.selectedRow ?? 0, last = desk.count - 1;
+    final page = max(1, (_scroll.position.viewportDimension / rowHeight).floor() - 1);
+    final to = switch (e.logicalKey) {
+      LogicalKeyboardKey.arrowDown => at + 1,
+      LogicalKeyboardKey.arrowUp => at - 1,
+      LogicalKeyboardKey.pageDown => at + page,
+      LogicalKeyboardKey.pageUp => at - page,
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => last,
+      _ => null,
+    };
+    if (to == null) return KeyEventResult.ignored;
+    _byKeys = true;
+    if (to.clamp(0, last) != at) _pick(to.clamp(0, last), barely: true);
+    return KeyEventResult.handled;
+  }
+
+  Offset? _duckPlace() {
+    if (desk.state.headRow == null) return null;
+    final t = _swim.value, lanes = _lanes;
+    final x = (_floats ? _grow : _swimX).transform(t), y = (_floats ? _grow : _swimY).transform(t);
+    final (r0, l0) = _duckFrom;
+    final (r1, l1) = _duckTo;
+    return Offset(lanes.x(l0) + (lanes.x(l1) - lanes.x(l0)) * x, (r0 + (r1 - r0) * y) * rowHeight + rowHeight / 2 - _offset());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = MotionScope.of(context), state = desk.state, own = desk.here?.color ?? 1;
+    final selected = desk.selectedRow;
+    return Focus(
+      focusNode: _focus,
+      onKeyEvent: _key,
+      onFocusChange: (v) => setState(() => _focused = v),
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: 'Commits',
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(
+              child: CustomPaint(
+                painter: RiverPainter(offset: _offset, lanes: () => _lanes, count: desk.count, rowOf: desk.row, own: own, ends: state.complete, moves: _moves),
+              ),
+            ),
+            RepaintBoundary(
+              child: CustomPaint(
+                painter: DropsPainter(
+                  motion: motion,
+                  offset: _offset,
+                  lanes: () => _lanes,
+                  count: desk.count,
+                  rowOf: desk.row,
+                  own: own,
+                  ends: state.complete,
+                  moves: Listenable.merge([_moves, motion]),
+                ),
+              ),
+            ),
+            RawScrollbar(
+              controller: _scroll,
+              thumbColor: const Color(0x99a9ccc2),
+              radius: const Radius.circular(4),
+              thickness: 7,
+              minThumbLength: 48,
+              crossAxisMargin: 4,
+              mainAxisMargin: 6,
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                child: ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.only(top: _top),
+                  itemExtent: rowHeight,
+                  itemCount: desk.count + 1,
+                  itemBuilder: (context, i) => i == desk.count
+                      ? _end()
+                      : _Row(
+                          desk.row(i),
+                          lanes: _laneMove,
+                          lanesNow: () => _lanes,
+                          selected: i == selected,
+                          ringed: i == selected && _focused && FocusManager.instance.highlightMode == FocusHighlightMode.traditional && _byKeys,
+                          faded: !desk.matches(i),
+                          onTap: () {
+                            _byKeys = false;
+                            _focus.requestFocus();
+                            desk.select(desk.row(i).id);
+                          },
+                        ),
+                ),
+              ),
+            ),
+            IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: SwimmerPainter(motion: motion, place: _duckPlace, moves: _moves),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The last commit was picked with the keyboard, which gets a ring around it.
+  bool _byKeys = true;
+
+  Widget _end() {
+    final hidden = desk.state.hidden;
+    final text = !desk.state.complete ? 'Reading the rest' : (hidden > 0 ? 'The first commit. ${plural(hidden, 'old branch')} ${hidden == 1 ? 'isn\'t' : 'aren\'t'} drawn.' : 'The first commit');
+    return ListenableBuilder(
+      listenable: _laneMove,
+      builder: (_, _) => Padding(
+        padding: EdgeInsets.fromLTRB(_lanes.gutter + 16, 18, 16, 0),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Type.ui(size: 14, color: Ink.haze),
+        ),
+      ),
+    );
+  }
+}
+
+class _Row extends StatefulWidget {
+  const _Row(this.commit, {required this.lanes, required this.lanesNow, required this.selected, required this.ringed, required this.faded, required this.onTap});
+  final CommitRow commit;
+  final Listenable lanes;
+  final Lanes Function() lanesNow;
+  final bool selected, ringed, faded;
+  final VoidCallback onTap;
+
+  @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.commit, on = widget.selected, dim = on ? Ink.dim : Ink.mist;
+    final who = c.you ? 'You' : c.author, when = ago(c.time), hash = c.id.substring(0, 7);
+    final text = Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          c.summary.isEmpty ? 'No message' : c.summary,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Type.ui(size: 17, weight: FontWeight.w600, height: 24 / 17, color: on ? Ink.ink : Ink.foam),
+        ),
+        SizedBox(
+          height: 23,
+          child: LayoutBuilder(
+            builder: (_, box) => Row(
+              children: [
+                if (c.refs.isNotEmpty)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: max(0, box.maxWidth - 110)),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      physics: const NeverScrollableScrollPhysics(),
+                      child: Row(
+                        children: [
+                          for (final r in c.refs)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 7),
+                              child: _Chip(r, on: on),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: Text(
+                    '$who, $when',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Type.ui(size: 14, color: dim),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+    final tab = Container(
+      height: 58,
+      margin: const EdgeInsets.only(top: 2, bottom: 2),
+      padding: const EdgeInsets.only(left: 16, right: 22),
+      foregroundDecoration: widget.ringed
+          ? BoxDecoration(
+              border: Border.all(color: Ink.ringOnPaper, width: 3),
+              borderRadius: const BorderRadius.horizontal(left: Radius.circular(18)),
+            )
+          : null,
+      decoration: _hovered && !on
+          ? const BoxDecoration(
+              color: Color(0x1a96d7c6),
+              borderRadius: BorderRadius.horizontal(left: Radius.circular(18)),
+            )
+          : null,
+      child: Row(
+        children: [
+          Expanded(child: text),
+          if (MediaQuery.sizeOf(context).width > 1180) ...[const SizedBox(width: 16), Text(hash, style: Type.mono(13, color: dim))],
+        ],
+      ),
+    );
+    return Semantics(
+      button: true,
+      selected: on,
+      label: '${c.summary}, $who, $when${c.refs.isEmpty ? '' : ', ${c.refs.map((r) => r.name).join(', ')}'}',
+      excludeSemantics: true,
+      onTap: widget.onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedOpacity(
+            opacity: widget.faded ? .28 : 1,
+            duration: MotionScope.time(context, 250),
+            child: ListenableBuilder(
+              listenable: widget.lanes,
+              builder: (_, child) {
+                final lanes = widget.lanesNow(), disc = min(32.0, max(16.0, lanes.gap * .95));
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (!c.here)
+                      Positioned(
+                        left: lanes.x(c.lane) - disc / 2,
+                        top: rowHeight / 2 - disc / 2,
+                        child: _Disc(initials(c.author, you: c.you), Ink.lane(c.color), disc),
+                      ),
+                    Positioned.fill(left: lanes.gutter, child: child!),
+                  ],
+                );
+              },
+              child: on
+                  ? Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        const Positioned.fill(top: 2, bottom: 2, child: CustomPaint(painter: PaperTab())),
+                        tab,
+                      ],
+                    )
+                  : tab,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Disc extends StatelessWidget {
+  const _Disc(this.text, this.color, this.size);
+  final String text;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: Ink.deep,
+      shape: BoxShape.circle,
+      border: Border.all(color: color, width: 3),
+    ),
+    child: size < 28
+        ? null
+        : Text(
+            text,
+            maxLines: 1,
+            softWrap: false,
+            textScaler: TextScaler.noScaling,
+            style: Type.ui(size: 13, weight: FontWeight.w700, height: 1, color: color),
+          ),
+  );
+}
+
+/// A branch or tag at a commit.
+class _Chip extends StatelessWidget {
+  const _Chip(this.ref, {required this.on});
+  final RefName ref;
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) {
+    final filled = ref.kind == RefKind.local, lane = Ink.lane(ref.color);
+    final text = filled ? (on ? const Color(0xffffffff) : Ink.onAccent) : (on ? Ink.ink : Ink.foam);
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 260),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: filled ? (on ? Ink.ink : lane) : null,
+        borderRadius: BorderRadius.circular(7),
+        border: filled ? null : Border.all(color: on ? Ink.ink : (ref.kind == RefKind.tag ? Ink.haze : lane), width: 1.5),
+      ),
+      child: Text(
+        ref.name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Type.ui(size: 13, weight: FontWeight.w600, height: (filled ? 21 : 18) / 13, color: text),
+      ),
+    );
+  }
+}

@@ -1,0 +1,46 @@
+/// How the app says things.
+library;
+
+String plural(int n, String word) {
+  if (n == 1) return '1 $word';
+  final many = word.endsWith('ch') ? '${word}es' : (word.endsWith('ry') ? '${word.substring(0, word.length - 1)}ies' : '${word}s');
+  return '${grouped(n)} $many';
+}
+
+/// 92058 → 92,058
+String grouped(int n) => '$n'.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
+
+String baseName(String path) => path.substring(path.lastIndexOf(RegExp(r'[/\\]')) + 1);
+
+String folderName(String path) {
+  final at = path.lastIndexOf(RegExp(r'[/\\]'));
+  return at < 0 ? '' : path.substring(0, at);
+}
+
+const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/// "12 min ago", "yesterday", "3 March 2024". Takes seconds, as git keeps them.
+String ago(int seconds, {DateTime? now}) {
+  now ??= DateTime.now();
+  final then = DateTime.fromMillisecondsSinceEpoch(seconds * 1000), gone = now.difference(then);
+  if (gone.inSeconds < 50) return 'just now';
+  if (gone.inMinutes < 60) return '${gone.inMinutes < 1 ? 1 : gone.inMinutes} min ago';
+  final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(then.year, then.month, then.day)).inDays;
+  if (days == 0 || gone.inHours < 6) return gone.inHours == 1 ? '1 hour ago' : '${gone.inHours} hours ago';
+  if (days == 1) return 'yesterday';
+  if (days < 7) return '$days days ago';
+  if (days < 14) return 'last week';
+  if (days < 60) return '${days ~/ 7} weeks ago';
+  final date = '${then.day} ${_months[then.month - 1]}';
+  return then.year == now.year ? date : '$date ${then.year}';
+}
+
+/// The one or two letters on a person's disc.
+String initials(String name, {bool you = false}) {
+  if (you) return 'Me';
+  final words = name.split(RegExp(r'[\s._-]+')).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return '?';
+  String letter(String w) => String.fromCharCode(w.runes.first);
+  if (words.length == 1) return letter(words[0]).toUpperCase() + (words[0].runes.length > 1 ? String.fromCharCode(words[0].runes.elementAt(1)).toLowerCase() : '');
+  return (letter(words.first) + letter(words.last)).toUpperCase();
+}

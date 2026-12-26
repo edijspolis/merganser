@@ -1,0 +1,12 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - linux/**
+    - windows/**
+    - macos/**
+    - rust_builder/cargokit/**
+
+formatter:
+  page_width: 200

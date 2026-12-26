@@ -1,0 +1,39 @@
+name: merganser
+description: "A fast git client where your history is a river."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  file_selector: ^1.1.0
+  flutter:
+    sdk: flutter
+  flutter_rust_bridge: 2.13.0
+  material_ui: ^1.1.0
+  merganser_engine:
+    path: rust_builder
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: false
+  assets:
+    - assets/icon/merganser.png
+    - assets/fonts/FunnelDisplay-OFL.txt
+    - assets/fonts/FunnelSans-OFL.txt
+    - assets/fonts/JetBrainsMono-OFL.txt
+  fonts:
+    - family: Funnel Display
+      fonts:
+        - asset: assets/fonts/FunnelDisplay.ttf
+    - family: Funnel Sans
+      fonts:
+        - asset: assets/fonts/FunnelSans.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono.ttf

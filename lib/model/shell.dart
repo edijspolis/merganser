@@ -1,0 +1,363 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/widgets.dart';
+
+import '../engine/api/library.dart';
+import '../engine/api/types.dart';
+import 'desk.dart';
+import 'settings.dart';
+import 'words.dart';
+
+enum Screen { history, changes, merge, repositories }
+
+/// Something the app has to know before it can go on, asked in a small dialog.
+class Question {
+  const Question({required this.title, this.note = '', required this.fields, this.check, required this.button, required this.onDone});
+  final String title, note, button;
+
+  /// What each field is called and what is in it already.
+  final List<(String, String)> fields;
+
+  /// The text of a box to tick, if there is one.
+  final String? check;
+
+  /// Does it, and returns what is wrong if that didn't work.
+  final Future<String?> Function(List<String> answers, bool checked) onDone;
+}
+
+/// The app around the open repository: the ones it knows, what it says, and what is on screen.
+class Shell extends ChangeNotifier {
+  Shell(this.settings, {this.watch = true}) {
+    unawaited(peekAll());
+  }
+
+  final Settings settings;
+
+  /// Whether to keep looking for changes made by other programs.
+  final bool watch;
+
+  Desk? desk;
+  bool _library = true, _gone = false;
+
+  Screen get screen => _library || desk == null
+      ? Screen.repositories
+      : switch (desk!.place) {
+          Place.history => Screen.history,
+          Place.changes => Screen.changes,
+          Place.merge => Screen.merge,
+        };
+
+  void _tell() {
+    if (!_gone) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    _fade?.cancel();
+    _clock?.cancel();
+    settings.saveNow();
+    desk?.dispose();
+    url.dispose();
+    super.dispose();
+  }
+
+  void showLibrary() {
+    _library = true;
+    _tell();
+    unawaited(peekAll());
+  }
+
+  void goTo(Place place) {
+    _library = false;
+    desk?.goTo(place);
+    _tell();
+  }
+
+  /// The window came to the front or went to the back.
+  void focus(bool on) {
+    desk?.focused = on;
+    if (!on) return;
+    unawaited(desk?.refresh());
+    if (screen == Screen.repositories) unawaited(peekAll());
+  }
+
+  // ---- messages ----
+
+  Message? message;
+
+  /// Counts the messages, so that the same words twice are two messages.
+  int said = 0;
+  Timer? _fade;
+
+  void say(Message m) {
+    if (_gone) return;
+    message = m;
+    said++;
+    hold(false);
+    _tell();
+  }
+
+  void hush() {
+    _fade?.cancel();
+    message = null;
+    _tell();
+  }
+
+  /// A message stays for as long as the mouse is on it.
+  void hold(bool on) {
+    _fade?.cancel();
+    final m = message;
+    if (on || m == null) return;
+    _fade = Timer(Duration(seconds: m.trouble ? 20 : (m.action == null ? 7 : 9)), hush);
+  }
+
+  // ---- questions ----
+
+  /// Shows a dialog; set by the window.
+  void Function(Question)? ask;
+
+  /// Asks for a name and an email address, then goes on with what needed them.
+  void askWho(VoidCallback again) => ask?.call(
+    Question(
+      title: 'Who is committing?',
+      note: 'Git writes a name and an email address into every commit. It doesn\'t have yours yet.',
+      fields: const [('Name', ''), ('Email', '')],
+      check: 'Use this for all my repositories',
+      button: 'Save',
+      onDone: (answers, everywhere) async {
+        final [name, email] = answers;
+        if (name.trim().isEmpty) return 'Write your name first.';
+        if (!email.contains('@')) return 'That doesn\'t look like an email address.';
+        try {
+          await desk!.session.setIdentity(name: name.trim(), email: email.trim(), everywhere: everywhere);
+        } on Problem catch (p) {
+          return p.message;
+        }
+        again();
+        return null;
+      },
+    ),
+  );
+
+  /// Asks for the name of a new branch, which starts here or at another commit.
+  void askBranch({String? at, String? from}) => ask?.call(
+    Question(
+      title: 'Name the new branch',
+      note: 'It starts at ${from == null ? 'the last commit on ${desk!.hereName}' : '"$from"'}, and you switch to it.',
+      fields: const [('Name', '')],
+      button: 'Start the branch',
+      onDone: (answers, _) async {
+        final name = answers.single.trim().replaceAll(RegExp(r'\s+'), '-');
+        if (name.isEmpty) return 'Write a name first.';
+        if (desk!.state.branches.any((b) => !b.remoteOnly && b.name == name)) return 'There already is a branch called $name.';
+        await desk!.newBranch(name, at: at);
+        return null;
+      },
+    ),
+  );
+
+  // ---- the repositories on this computer ----
+
+  final peeks = <String, RepoPeek>{};
+
+  /// Repositories that can't be read, and why.
+  final lost = <String, String>{};
+  bool _peeking = false;
+
+  Future<void> peekAll() async {
+    if (_peeking) return;
+    _peeking = true;
+    final queue = [for (final r in settings.repositories) r.path];
+    Future<void> worker() async {
+      while (queue.isNotEmpty && !_gone) {
+        final path = queue.removeAt(0);
+        try {
+          peeks[path] = await peekRepository(path: path);
+          lost.remove(path);
+        } on Problem catch (p) {
+          peeks.remove(path);
+          lost[path] = Directory(path).existsSync() ? p.message : 'This folder is gone';
+        }
+        _tell();
+      }
+    }
+
+    await [for (var i = 0; i < 4; i++) worker()].wait;
+    _peeking = false;
+  }
+
+  /// The repository that is being opened.
+  String? opening;
+
+  Future<void> open(String folder) async {
+    if (opening != null) return;
+    final path = _real(folder);
+    if (desk?.path == path) return goTo(desk!.place);
+    opening = path;
+    _tell();
+    try {
+      final next = await Desk.open(path, say: say, watch: watch);
+      if (_gone) return next.dispose();
+      desk
+        ?..removeListener(_tell)
+        ..dispose();
+      desk = next
+        ..addListener(_tell)
+        ..onNoIdentity = askWho;
+      next.message
+        ..text = settings.drafts[next.path] ?? ''
+        ..addListener(() {
+          final text = next.message.text;
+          if (text == (settings.drafts[next.path] ?? '')) return;
+          text.trim().isEmpty ? settings.drafts.remove(next.path) : settings.drafts[next.path] = text;
+          settings.save();
+        });
+      settings.remember(next.path);
+      _library = false;
+      hush();
+    } on Problem catch (p) {
+      say(switch (p.kind) {
+        ProblemKind.untrusted => Message(
+          '${baseName(path)} belongs to someone else on this computer. Opening it can run programs they put there.',
+          action: 'Trust this folder',
+          onAction: () => _then(() => trustFolder(path: path), path),
+          trouble: true,
+        ),
+        ProblemKind.notARepository when Directory(path).existsSync() => Message(
+          'There is no repository in ${baseName(path)}',
+          action: 'Start one there',
+          onAction: () => _then(() => startRepository(path: path), path),
+          trouble: true,
+        ),
+        _ => Message(p.message, detail: p.detail, trouble: true),
+      });
+    } finally {
+      opening = null;
+      _tell();
+    }
+  }
+
+  Future<void> _then(Future<void> Function() work, String path) async {
+    try {
+      await work();
+    } on Problem catch (p) {
+      return say(Message(p.message, detail: p.detail, trouble: true));
+    }
+    await open(path);
+  }
+
+  bool _choosing = false;
+
+  /// Lets you choose a folder: a repository to open, or a folder with some inside.
+  Future<void> chooseFolder() async {
+    if (_choosing) return;
+    _choosing = true;
+    try {
+      final folder = await getDirectoryPath(initialDirectory: _usualPlace, confirmButtonText: 'Open');
+      if (folder != null) await take(folder);
+    } finally {
+      _choosing = false;
+    }
+  }
+
+  Future<void> take(String folder) async {
+    final found = await findRepositories(folder: folder, deep: 5);
+    // the folder itself, or something for `open` to explain
+    if (found.isEmpty || found.first == folder) return open(folder);
+    final added = found.where(settings.add).length;
+    say(Message(added == 0 ? 'Everything in ${baseName(folder)} is already on the list' : 'Added ${plural(added, 'repository')}'));
+    _tell();
+    await peekAll();
+  }
+
+  void forget(String path) {
+    settings.forget(path);
+    peeks.remove(path);
+    lost.remove(path);
+    _tell();
+  }
+
+  bool making = false;
+
+  Future<void> openSample() async {
+    if (making) return;
+    making = true;
+    _tell();
+    try {
+      final path = await makeSample(folder: '${settings.folder}${Platform.pathSeparator}sample');
+      await open(path);
+    } on Problem catch (p) {
+      say(Message(p.message, detail: p.detail, trouble: true));
+    } finally {
+      making = false;
+      _tell();
+    }
+  }
+
+  // ---- cloning ----
+
+  final url = TextEditingController();
+  Cloning? cloning;
+  double cloned = 0;
+  Timer? _clock;
+
+  /// Where most repositories are, for folder pickers to start at.
+  String get _usualPlace {
+    final near = settings.repositories.map((r) => folderName(r.path)).where((f) => Directory(f).existsSync() && !f.startsWith(settings.folder)).firstOrNull;
+    return near ?? Settings.home();
+  }
+
+  String get cloneInto => settings.cloneInto != null && Directory(settings.cloneInto!).existsSync() ? settings.cloneInto! : _usualPlace;
+
+  Future<void> chooseCloneInto() async {
+    final folder = await getDirectoryPath(initialDirectory: cloneInto, confirmButtonText: 'Clone into this folder');
+    if (folder == null) return;
+    settings
+      ..cloneInto = folder
+      ..save();
+    _tell();
+  }
+
+  Future<void> clone() async {
+    final from = url.text.trim();
+    if (cloning != null) return cloning!.stop();
+    if (from.isEmpty) return say(const Message('Paste the address of a repository first'));
+    final name = cloneName(url: from);
+    if (name == null) return say(const Message('That doesn\'t look like the address of a repository', trouble: true));
+    final work = cloning = Cloning();
+    cloned = 0;
+    _clock = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      final now = work.progress();
+      if (now == cloned) return;
+      cloned = now;
+      _tell();
+    });
+    _tell();
+    try {
+      final path = await work.run(url: from, parent: cloneInto);
+      if (_gone) return;
+      url.clear();
+      settings.add(path);
+      unawaited(peekAll());
+      say(Message('Cloned $name', action: 'Open it', onAction: () => open(path)));
+    } on Problem catch (p) {
+      if (p.kind != ProblemKind.stopped) say(Message(p.message, detail: p.detail, trouble: true));
+    } finally {
+      _clock?.cancel();
+      cloning = null;
+      _tell();
+    }
+  }
+}
+
+/// Where a path really leads: no links, no dots, no slash at the end.
+String _real(String path) {
+  try {
+    return Directory(path).resolveSymbolicLinksSync();
+  } on FileSystemException {
+    return path;
+  }
+}

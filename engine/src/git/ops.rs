@@ -1,0 +1,434 @@
+//! The everyday commands: switching, merging, copying commits, stashing and talking to the server.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use gix::bstr::ByteSlice;
+use gix::ObjectId;
+
+use super::cli::{self, git, look, Stop};
+use super::commit::{self, Made};
+use super::fault::unreadable;
+use super::repo::{doing, Repo};
+use super::{Fault, FaultKind, Outcome};
+
+/// How to take the last action back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Undo {
+    /// Take a commit back and keep its changes.
+    Commit(Made),
+    /// Move the branch, and the files with it, to where it was.
+    Move(Made),
+    /// Go back to a branch, or to a commit when no branch was checked out. The flag says that a stash waits there.
+    Switch { to: String, detached: bool, stashed: bool },
+    /// Bring the newest stash back.
+    Unstash(ObjectId),
+    /// Put changes back that were thrown away.
+    Restore(ObjectId),
+    /// Put a deleted branch back.
+    Branch { name: String, id: ObjectId },
+}
+
+/// How joining other commits into the branch went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Joined {
+    /// There was nothing to bring in.
+    Nothing,
+    Done(Made),
+    /// Someone has to decide.
+    Clash,
+}
+
+impl Repo {
+    /// Fails when the branch moved since the app last looked.
+    pub fn expect_head(&self, id: ObjectId) -> Outcome<()> {
+        if self.head(&self.gix()?)?.id == Some(id) {
+            Ok(())
+        } else {
+            Err(Fault::new(FaultKind::Stale, "The branch has moved on, so this can't be undone here any more."))
+        }
+    }
+
+    fn nothing_under_way(&self) -> Outcome<()> {
+        match doing(&self.gix()?) {
+            None => Ok(()),
+            Some(_) => Err(Fault::new(FaultKind::Unfinished, "Finish or cancel what is under way first.")),
+        }
+    }
+
+    fn head_id(&self) -> Outcome<Option<ObjectId>> {
+        Ok(self.head(&self.gix()?)?.id)
+    }
+
+    fn here(&self) -> Outcome<String> {
+        self.head(&self.gix()?)?.branch.ok_or_else(|| Fault::other("You're not on a branch right now. Switch to one first."))
+    }
+}
+
+/// Switches to a branch. A branch that so far exists only on the server gets a local one that follows it.
+pub fn switch(repo: &Repo, name: &str, remote_only: bool, stash_first: bool) -> Outcome<Undo> {
+    repo.nothing_under_way()?;
+    let head = repo.head(&repo.gix()?)?;
+    let stashed = stash_first && stash(repo, &format!("Before switching to {name}"))?.is_some();
+    let mut c = git(&repo.root);
+    c.args(["switch", "--quiet"]);
+    if remote_only {
+        let local = name.split_once('/').map_or(name, |(_, l)| l);
+        c.args(["--track", "-c", local]).arg(format!("refs/remotes/{name}"));
+    } else {
+        c.arg(name);
+    }
+    if let Err(fault) = cli::done(&mut c, None) {
+        if stashed {
+            unstash(repo)?;
+        }
+        return Err(fault);
+    }
+    let detached = head.branch.is_none();
+    Ok(Undo::Switch { to: head.branch.or(head.id.map(|id| id.to_string())).unwrap_or_default(), detached, stashed })
+}
+
+/// Starts a branch and switches to it, from `at` or from where you are.
+pub fn new_branch(repo: &Repo, name: &str, at: Option<&str>) -> Outcome<Undo> {
+    repo.nothing_under_way()?;
+    let name = name.trim();
+    if !cli::run(look(&repo.root).args(["check-ref-format", "--branch", name]), None)?.ok() {
+        return Err(Fault::other("Git can't use that name. Try letters, numbers and dashes."));
+    }
+    let head = repo.head(&repo.gix()?)?;
+    cli::done(git(&repo.root).args(["switch", "--quiet", "--no-track", "-c", name]).args(at), None).map_err(|f| {
+        if f.detail.contains("already exists") {
+            Fault::other(format!("There is already a branch called {name}."))
+        } else {
+            f
+        }
+    })?;
+    let detached = head.branch.is_none();
+    Ok(Undo::Switch { to: head.branch.or(head.id.map(|id| id.to_string())).unwrap_or_default(), detached, stashed: false })
+}
+
+/// Deletes a local branch. Undo puts it back, so nothing is lost by it.
+pub fn delete_branch(repo: &Repo, name: &str) -> Outcome<Undo> {
+    let id = cli::done(look(&repo.root).args(["rev-parse", "--verify"]).arg(format!("refs/heads/{name}")), None)?.text();
+    cli::done(git(&repo.root).args(["branch", "--quiet", "-D", "--", name]), None)?;
+    Ok(Undo::Branch { name: name.into(), id: ObjectId::from_hex(id.as_bytes()).map_err(unreadable)? })
+}
+
+/// Merges a branch into the current one.
+pub fn merge(repo: &Repo, name: &str, remote: bool) -> Outcome<Joined> {
+    // a plain name keeps git's own wording of the message, "Merge branch 'main' into storm-alerts"
+    let full = format!("refs/{}/{name}", if remote { "remotes" } else { "heads" });
+    let plain = cli::run(look(&repo.root).args(["rev-parse", "--symbolic-full-name", name]), None)?.text();
+    join(repo, &["merge", "--no-edit", "--no-stat", "--quiet"], if plain == full { name } else { &full })
+}
+
+/// Copies a commit onto the current branch.
+pub fn cherry_pick(repo: &Repo, id: &str) -> Outcome<Joined> {
+    let out = join(repo, &["cherry-pick"], id)?;
+    if out == Joined::Clash && nothing_left(repo)? {
+        cli::done(git(&repo.root).args(["cherry-pick", "--skip"]), None)?;
+        return Ok(Joined::Nothing);
+    }
+    Ok(out)
+}
+
+/// Adds a commit that undoes another.
+pub fn revert(repo: &Repo, id: &str, is_merge: bool) -> Outcome<Joined> {
+    let args: &[&str] = if is_merge { &["revert", "--no-edit", "-m", "1"] } else { &["revert", "--no-edit"] };
+    let out = join(repo, args, id)?;
+    if out == Joined::Clash && nothing_left(repo)? {
+        cli::done(git(&repo.root).args(["revert", "--skip"]), None)?;
+        return Ok(Joined::Nothing);
+    }
+    Ok(out)
+}
+
+/// Git stops, too, when a copied commit turns out to change nothing.
+fn nothing_left(repo: &Repo) -> Outcome<bool> {
+    let changed = |args: &[&str]| cli::run(look(&repo.root).args(args), None).map(|r| !r.ok());
+    Ok(!unmerged(repo)? && !changed(&["diff", "--quiet", "--cached", "HEAD"])?)
+}
+
+pub fn unmerged(repo: &Repo) -> Outcome<bool> {
+    Ok(!cli::done(look(&repo.root).args(["ls-files", "--unmerged", "-z"]), None)?.out.is_empty())
+}
+
+fn join(repo: &Repo, args: &[&str], what: &str) -> Outcome<Joined> {
+    repo.nothing_under_way()?;
+    let before = repo.head_id()?;
+    let ran = cli::run(git(&repo.root).args(args).arg(what), None)?;
+    joined(repo, before, ran)
+}
+
+/// Works out what a command that adds commits did.
+pub fn joined(repo: &Repo, before: Option<ObjectId>, ran: cli::Ran) -> Outcome<Joined> {
+    let lib = repo.gix()?;
+    if ran.ok() {
+        let now = repo.head(&lib)?.id;
+        return Ok(match now {
+            Some(id) if now != before => Joined::Done(Made { id, before }),
+            _ => Joined::Nothing,
+        });
+    }
+    if doing(&lib).is_some() {
+        Ok(Joined::Clash)
+    } else {
+        Err(Fault::from_git(&ran.printed()))
+    }
+}
+
+/// Puts every change aside, new files included. Nothing comes back when there was nothing to put aside.
+pub fn stash(repo: &Repo, message: &str) -> Outcome<Option<ObjectId>> {
+    after_the_first(repo)?;
+    let before = stash_id(repo)?;
+    cli::done(git(&repo.root).args(["stash", "push", "--quiet", "--include-untracked", "-m", message]), None)?;
+    Ok(stash_id(repo)?.filter(|id| Some(*id) != before))
+}
+
+/// Git keeps a stash on top of a commit, and says nothing when there is none.
+fn after_the_first(repo: &Repo) -> Outcome<()> {
+    match repo.head(&repo.gix()?)?.id {
+        Some(_) => Ok(()),
+        None => Err(Fault::other("This works from the first commit on. Make that one first.")),
+    }
+}
+
+/// Throws away the changes to some files. They go into a stash that is taken off the list at once,
+/// so undo can still find them until git cleans up, weeks later.
+pub fn discard(repo: &Repo, paths: &[String]) -> Outcome<Option<Undo>> {
+    repo.nothing_under_way()?;
+    after_the_first(repo)?;
+    let before = stash_id(repo)?;
+    // a file that is staged as moved or deleted has to be back in the index, or stash can't find it
+    let _ = cli::run(git(&repo.root).args(["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul"]), Some(paths.join("\0").as_bytes()))?;
+    cli::done(git(&repo.root).args(["stash", "push", "--quiet", "--include-untracked", "-m", "Thrown away", "--pathspec-from-file=-", "--pathspec-file-nul"]), Some(paths.join("\0").as_bytes()))?;
+    let Some(id) = stash_id(repo)?.filter(|id| Some(*id) != before) else { return Ok(None) };
+    cli::done(git(&repo.root).args(["stash", "drop", "--quiet", "stash@{0}"]), None)?;
+    Ok(Some(Undo::Restore(id)))
+}
+
+fn stash_id(repo: &Repo) -> Outcome<Option<ObjectId>> {
+    let ran = cli::run(look(&repo.root).args(["rev-parse", "--verify", "--quiet", "refs/stash"]), None)?;
+    Ok(ObjectId::from_hex(ran.text().as_bytes()).ok())
+}
+
+/// Brings the newest stash back. Checks first that it fits, because a stash that clashes leaves a mess behind.
+pub fn unstash(repo: &Repo) -> Outcome<()> {
+    let out = |args: &[&str]| cli::done(look(&repo.root).args(args), None).map(|r| r.text());
+    let files = out(&["diff", "--name-only", "--no-renames", "stash@{0}^1", "stash@{0}"])?;
+    for path in files.lines() {
+        let at = |rev: &str| cli::run(look(&repo.root).args(["rev-parse", "--verify", "--quiet"]).arg(format!("{rev}:{path}")), None).map(|r| r.text());
+        let (base, now, kept) = (at("stash@{0}^1")?, at("HEAD")?, at("stash@{0}")?);
+        if base == now || now == kept {
+            continue;
+        }
+        let fits = !base.is_empty() && !now.is_empty() && !kept.is_empty() && {
+            let dir = scratch(repo)?;
+            let mut names = Vec::new();
+            for (name, id) in [("now", &now), ("base", &base), ("kept", &kept)] {
+                let file = dir.0.join(name);
+                std::fs::write(&file, cli::done(look(&repo.root).args(["cat-file", "blob", id]), None)?.out)?;
+                names.push(file);
+            }
+            cli::run(look(&repo.root).args(["merge-file", "-p", "-q"]).args(&names), None)?.ok()
+        };
+        if !fits {
+            return Err(Fault::new(FaultKind::Stale, format!("The stash no longer fits here, because {path} has changed since.")));
+        }
+    }
+    cli::done(git(&repo.root).args(["stash", "pop", "--quiet"]), None)?;
+    Ok(())
+}
+
+/// Opens the newest stash on a branch of its own, at the commit where it was made. That always fits.
+pub fn stash_branch(repo: &Repo, name: &str) -> Outcome<()> {
+    cli::done(git(&repo.root).args(["stash", "branch", name]), None)?;
+    Ok(())
+}
+
+/// A folder for a moment.
+pub struct Scratch(pub PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn scratch(repo: &Repo) -> Outcome<Scratch> {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = repo.git_dir.join(format!("merganser-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    Ok(Scratch(dir))
+}
+
+pub fn undo(repo: &Repo, step: &Undo) -> Outcome<()> {
+    repo.nothing_under_way()?;
+    match step {
+        Undo::Commit(made) => commit::undo(repo, made),
+        Undo::Move(made) => {
+            repo.expect_head(made.id)?;
+            let to = made.before.ok_or_else(|| Fault::other("There is nothing before this commit."))?;
+            cli::done(git(&repo.root).args(["reset", "--quiet", "--keep"]).arg(to.to_string()), None)?;
+            Ok(())
+        }
+        Undo::Switch { to, detached, stashed } => {
+            cli::done(git(&repo.root).args(["switch", "--quiet"]).args(detached.then_some("--detach")).arg(to), None)?;
+            if *stashed {
+                unstash(repo)?;
+            }
+            Ok(())
+        }
+        Undo::Unstash(id) => {
+            if stash_id(repo)? != Some(*id) {
+                return Err(Fault::new(FaultKind::Stale, "Another stash came on top, so this can't be undone here any more."));
+            }
+            unstash(repo)
+        }
+        Undo::Restore(id) => {
+            cli::done(git(&repo.root).args(["stash", "apply", "--quiet"]).arg(id.to_string()), None)?;
+            Ok(())
+        }
+        Undo::Branch { name, id } => {
+            cli::done(git(&repo.root).args(["branch", "--quiet", "--", name]).arg(id.to_string()), None)?;
+            Ok(())
+        }
+    }
+}
+
+/// Asks every server what is new.
+pub fn fetch(repo: &Repo, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<()> {
+    cli::watched(git(&repo.root).args(["fetch", "--all", "--progress"]), stop, |s| step(progress(s).unwrap_or(0.0)))?;
+    Ok(())
+}
+
+/// Fetches, then brings the server's side of this branch in the way git is set up to.
+pub fn pull(repo: &Repo, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<Joined> {
+    repo.nothing_under_way()?;
+    let (before, branch, lib) = (repo.head_id()?, repo.here()?, repo.gix()?);
+    let config = lib.config_snapshot();
+    let set = ["pull.rebase".to_string(), "pull.ff".into(), format!("branch.{branch}.rebase")].iter().any(|k| config.string(k.as_str()).is_some());
+    let mut c = git(&repo.root);
+    c.args(["pull", "--no-edit", "--progress"]).args((!set).then_some("--no-rebase"));
+    match cli::watched(&mut c, stop, |s| step(progress(s).unwrap_or(0.0))) {
+        Ok(ran) => joined(repo, before, ran),
+        Err(_) if doing(&repo.gix()?).is_some() => Ok(Joined::Clash),
+        Err(fault) => Err(fault),
+    }
+}
+
+/// Sends the current branch. The first time, the branch starts to follow the one it makes on the server.
+pub fn push(repo: &Repo, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<String> {
+    let (branch, lib) = (repo.here()?, repo.gix()?);
+    let config = lib.config_snapshot();
+    let text = |key: String| config.string(key.as_str()).map(|v| v.to_str_lossy().into_owned());
+    let remotes: Vec<String> = lib.remote_names().iter().map(|n| n.to_str_lossy().into_owned()).collect();
+    let known = |r: &String| remotes.contains(r);
+    let remote = text(format!("branch.{branch}.pushRemote"))
+        .or_else(|| text("remote.pushDefault".into()))
+        .or_else(|| text(format!("branch.{branch}.remote")))
+        .filter(known)
+        .or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned())
+        .ok_or_else(|| Fault::other("This repository isn't connected to a server, so there's nowhere to push to."))?;
+    let follows = text(format!("branch.{branch}.merge")).filter(|_| text(format!("branch.{branch}.remote")).as_ref() == Some(&remote));
+    let to = follows.clone().unwrap_or_else(|| format!("refs/heads/{branch}"));
+    let mut c = git(&repo.root);
+    c.args(["push", "--progress"]).args(follows.is_none().then_some("--set-upstream")).arg(&remote).arg(format!("refs/heads/{branch}:{to}"));
+    cli::watched(&mut c, stop, |s| step(progress(s).unwrap_or(0.0)))?;
+    Ok(format!("{remote}/{}", to.trim_start_matches("refs/heads/")))
+}
+
+/// The folder a clone of `url` gets: the last part of the address.
+pub fn clone_name(url: &str) -> Option<String> {
+    let name = url.trim().trim_end_matches('/').trim_end_matches(".git").rsplit(['/', ':', '\\']).next()?.trim();
+    let bad = name.is_empty() || name.starts_with('.') || name.contains(['<', '>', '"', '|', '?', '*']) || !url.trim().contains(['/', ':', '\\']);
+    (!bad).then(|| name.to_string())
+}
+
+/// Clones `url` into a new folder inside `parent`.
+pub fn clone(url: &str, parent: &Path, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<PathBuf> {
+    let url = url.trim();
+    let name = clone_name(url).ok_or_else(|| Fault::other("That doesn't look like the address of a repository."))?;
+    let to = parent.join(&name);
+    if to.exists() {
+        return Err(Fault::other(format!("There is already something called {name} in {}.", parent.display())));
+    }
+    std::fs::create_dir_all(parent)?;
+    let ran = cli::watched(git(parent).args(["clone", "--progress", "--", url]).arg(&to), stop, |s| {
+        if let Some(p) = progress(s) {
+            step(p);
+        }
+    });
+    if let Err(fault) = ran {
+        // it wasn't there before, so whatever is left of it is ours to clear away
+        let _ = std::fs::remove_dir_all(&to);
+        return Err(if fault.detail.contains("not found") || fault.detail.contains("does not exist") || fault.detail.contains("not appear to be a git repository") {
+            Fault { message: "There's no repository at that address, or you aren't allowed to see it.".into(), ..fault }
+        } else {
+            fault
+        });
+    }
+    Ok(to)
+}
+
+/// Turns git's separate steps into one number that only grows.
+fn progress(step: &str) -> Option<f64> {
+    let p = cli::percent(step)?;
+    let (from, to) = [
+        ("Counting objects", 0.0, 0.04),
+        ("Compressing objects", 0.04, 0.10),
+        ("Receiving objects", 0.10, 0.80),
+        ("Writing objects", 0.10, 0.95),
+        ("Resolving deltas", 0.80, 0.95),
+        ("Updating files", 0.95, 1.0),
+    ]
+    .iter()
+    .find(|(name, ..)| step.contains(name))
+    .map(|(_, from, to)| (*from, *to))?;
+    Some(from + (to - from) * p)
+}
+
+/// Starts a repository in a folder.
+pub fn init(path: &Path) -> Outcome<()> {
+    cli::done(git(path).arg("init"), None)?;
+    Ok(())
+}
+
+/// Tells git who is committing, for this repository or for all of them.
+pub fn set_identity(repo: &Repo, name: &str, email: &str, everywhere: bool) -> Outcome<()> {
+    for (key, value) in [("user.name", name), ("user.email", email)] {
+        let mut c: Command = git(&repo.root);
+        c.args(["config", if everywhere { "--global" } else { "--local" }, key]).arg(value.trim());
+        cli::done(&mut c, None)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_a_clone_after_its_address() {
+        let name = |u| clone_name(u).unwrap_or_default();
+        assert_eq!(name("https://git.example.com/harbour/lighthouse-map.git"), "lighthouse-map");
+        assert_eq!(name("git@example.com:duck.git"), "duck");
+        assert_eq!(name("ssh://git@example.com/a/b/"), "b");
+        assert_eq!((name("hello"), name(""), name("https://example.com/..")), ("".into(), "".into(), "".into()));
+    }
+
+    #[test]
+    fn progress_only_grows() {
+        let steps = [
+            "Cloning into 'x'...",
+            "remote: Counting objects:  50% (1/2)",
+            "Receiving objects:  10% (1/10)",
+            "Receiving objects: 100% (10/10), done.",
+            "Resolving deltas:  50% (1/2)",
+            "Updating files: 100% (3/3)",
+        ];
+        let got: Vec<f64> = steps.iter().filter_map(|s| progress(s)).collect();
+        assert!(got.len() == 5 && got.windows(2).all(|w| w[0] < w[1]), "{got:?}");
+    }
+}

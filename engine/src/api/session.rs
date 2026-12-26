@@ -1,0 +1,272 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use flutter_rust_bridge::frb;
+use gix::ObjectId;
+
+use super::types::*;
+use crate::git::{cli::Stop, commit, conflict, diff, history::History, ops, repo::Repo, repo::Snapshot, status, Fault};
+
+/// A repository that is open in the app.
+#[frb(opaque)]
+pub struct Session {
+    repo: Repo,
+    /// Only one command at a time may change the repository.
+    turn: Mutex<()>,
+    undos: Mutex<(u32, HashMap<u32, ops::Undo>)>,
+    stop: Mutex<Arc<Stop>>,
+    done: AtomicU32,
+}
+
+/// One look at the branches and the history. It doesn't change; ask for a new one instead.
+#[frb(opaque)]
+pub struct Look {
+    snapshot: Snapshot,
+    history: Arc<History>,
+}
+
+pub fn open_session(path: String) -> Result<Session, Problem> {
+    let repo = Repo::open(Path::new(&path))?;
+    Ok(Session { repo, turn: Mutex::default(), undos: Mutex::default(), stop: Mutex::default(), done: AtomicU32::new(0) })
+}
+
+fn id_of(hex: &str) -> Result<ObjectId, Problem> {
+    ObjectId::from_hex(hex.as_bytes()).map_err(|e| Fault::other("That isn't a commit.").detail(e.to_string()).into())
+}
+
+impl Look {
+    #[frb(sync)]
+    pub fn state(&self) -> RepoState {
+        let s = &self.snapshot;
+        RepoState {
+            branch: s.head.branch.clone(),
+            head: s.head.id.map(|id| id.to_string()),
+            head_row: self.history.head_row,
+            branches: s.branches.iter().map(Into::into).collect(),
+            remote: s.remote.clone(),
+            underway: s.doing.map(Into::into),
+            stash: s.stash.clone().map(|s| StashInfo { count: s.count, message: s.message, time: s.time }),
+            hidden: s.hidden,
+            commits: self.history.graph.len() as u32,
+            complete: self.history.graph.complete,
+            widest: self.history.graph.widest as u32,
+        }
+    }
+
+    /// Quick enough to call while drawing.
+    #[frb(sync)]
+    pub fn rows(&self, start: u32, count: u32) -> Vec<CommitRow> {
+        self.history.rows(start, count).into_iter().map(Into::into).collect()
+    }
+
+    /// The row a commit is on.
+    #[frb(sync)]
+    pub fn row_of(&self, id: String) -> Option<u32> {
+        self.history.graph.row(&ObjectId::from_hex(id.as_bytes()).ok()?)
+    }
+
+    /// Rows whose message, author or hash contains every word of `text`.
+    pub fn search(&self, text: String) -> Result<Vec<u32>, Problem> {
+        Ok(self.history.search(&text)?)
+    }
+}
+
+impl Session {
+    #[frb(sync)]
+    pub fn path(&self) -> String {
+        self.repo.root.to_string_lossy().into_owned()
+    }
+
+    #[frb(sync)]
+    pub fn name(&self) -> String {
+        self.repo.name()
+    }
+
+    /// Changes when a branch, the checked out commit or the index does.
+    pub fn pulse(&self) -> i64 {
+        self.repo.pulse() as i64
+    }
+
+    /// Looks at branches and history. `limit` 0 means all of it.
+    pub fn look(&self, limit: u32) -> Result<Look, Problem> {
+        let snapshot = self.repo.snapshot(if limit == 0 { usize::MAX } else { limit as usize })?;
+        Ok(Look { history: snapshot.history.clone(), snapshot })
+    }
+
+    pub fn commit_info(&self, look: &Look, id: String) -> Result<CommitInfo, Problem> {
+        Ok(diff::detail(&self.repo.gix()?, Some(&look.history), id_of(&id)?)?.into())
+    }
+
+    /// The diff of one file in a commit. Long ones are cut unless you ask for all of it.
+    pub fn commit_diff(&self, id: String, path: String, all: bool) -> Result<DiffInfo, Problem> {
+        Ok(diff::in_commit(&self.repo.gix()?, id_of(&id)?, &path, all)?.into())
+    }
+
+    pub fn changes(&self) -> Result<ChangesInfo, Problem> {
+        Ok(status::read(&self.repo)?.into())
+    }
+
+    pub fn change_diff(&self, file: FileInfo, all: bool) -> Result<DiffInfo, Problem> {
+        Ok(status::file(&self.repo, &file.into(), all)?.into())
+    }
+
+    pub fn commit(&self, files: Vec<TickedFile>, message: String) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        let picks: Vec<commit::Pick> = files.into_iter().map(Into::into).collect();
+        let made = commit::commit(&self.repo, &picks, &message)?;
+        Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(ops::Undo::Commit(made))) })
+    }
+
+    pub fn switch_branch(&self, name: String, remote_only: bool, stash_first: bool) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        Ok(self.remember(ops::switch(&self.repo, &name, remote_only, stash_first)?))
+    }
+
+    /// Starts a branch at `at`, or where you are, and switches to it.
+    pub fn new_branch(&self, name: String, at: Option<String>) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        Ok(self.remember(ops::new_branch(&self.repo, &name, at.as_deref())?))
+    }
+
+    pub fn delete_branch(&self, name: String) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        Ok(self.remember(ops::delete_branch(&self.repo, &name)?))
+    }
+
+    pub fn merge(&self, name: String, remote_only: bool) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        Ok(self.joined(ops::merge(&self.repo, &name, remote_only)?))
+    }
+
+    pub fn cherry_pick(&self, id: String) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        Ok(self.joined(ops::cherry_pick(&self.repo, &id)?))
+    }
+
+    pub fn revert(&self, id: String, is_merge: bool) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        Ok(self.joined(ops::revert(&self.repo, &id, is_merge)?))
+    }
+
+    /// Puts all changes aside. Nothing comes back when there were none.
+    pub fn stash(&self, message: String) -> Result<Option<u32>, Problem> {
+        let _turn = self.turn();
+        Ok(ops::stash(&self.repo, &message)?.map(|id| self.remember(ops::Undo::Unstash(id))))
+    }
+
+    pub fn unstash(&self) -> Result<(), Problem> {
+        let _turn = self.turn();
+        Ok(ops::unstash(&self.repo)?)
+    }
+
+    /// Opens the newest stash on a new branch, at the commit where it was made.
+    pub fn stash_branch(&self, name: String) -> Result<(), Problem> {
+        let _turn = self.turn();
+        Ok(ops::stash_branch(&self.repo, &name)?)
+    }
+
+    /// Throws the changes to these files away.
+    pub fn discard(&self, files: Vec<FileInfo>) -> Result<Option<u32>, Problem> {
+        let _turn = self.turn();
+        let paths: Vec<String> = files.into_iter().flat_map(|f| f.old_path.into_iter().chain([f.path])).collect();
+        Ok(ops::discard(&self.repo, &paths)?.map(|u| self.remember(u)))
+    }
+
+    pub fn undo(&self, step: u32) -> Result<(), Problem> {
+        let _turn = self.turn();
+        let known = self.undos.lock().unwrap_or_else(|e| e.into_inner()).1.get(&step).cloned();
+        Ok(ops::undo(&self.repo, &known.ok_or_else(|| Fault::other("That can't be undone any more."))?)?)
+    }
+
+    pub fn fetch(&self) -> Result<(), Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(ops::fetch(&self.repo, &stop, |p| self.step(p))?)
+    }
+
+    pub fn pull(&self) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(self.joined(ops::pull(&self.repo, &stop, |p| self.step(p))?))
+    }
+
+    /// Sends the current branch and says where it went.
+    pub fn push(&self) -> Result<String, Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(ops::push(&self.repo, &stop, |p| self.step(p))?)
+    }
+
+    /// How far the running fetch, pull or push is, from 0 to 1.
+    #[frb(sync)]
+    pub fn progress(&self) -> f64 {
+        f64::from(self.done.load(Ordering::Relaxed)) / 1000.0
+    }
+
+    /// Stops the running fetch, pull or push.
+    #[frb(sync)]
+    pub fn stop(&self) {
+        self.stop.lock().unwrap_or_else(|e| e.into_inner()).stop();
+    }
+
+    pub fn clash(&self) -> Result<ClashInfo, Problem> {
+        Ok(conflict::read(&self.repo)?.into())
+    }
+
+    /// The commit behind one side of a decision.
+    pub fn who_said(&self, look: &Look, path: String, spot: u32, theirs: bool) -> Result<Option<WhoSaid>, Problem> {
+        let said = conflict::said(&self.repo, &path, spot as usize, theirs)?;
+        Ok(said.map(|s| WhoSaid { you: look.history.is_you(&s.email), summary: s.summary, who: s.who, time: s.time }))
+    }
+
+    /// Writes the decisions down and carries on with whatever was under way.
+    pub fn finish(&self, decided: Vec<Decided>) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        let choices: Vec<conflict::Choice> = decided.into_iter().map(Into::into).collect();
+        Ok(self.joined(conflict::finish(&self.repo, &choices)?))
+    }
+
+    /// Puts everything back the way it was before the merge.
+    pub fn cancel(&self) -> Result<(), Problem> {
+        let _turn = self.turn();
+        Ok(conflict::cancel(&self.repo)?)
+    }
+
+    /// Tells git who is committing, in this repository or in all of them.
+    pub fn set_identity(&self, name: String, email: String, everywhere: bool) -> Result<(), Problem> {
+        Ok(ops::set_identity(&self.repo, &name, &email, everywhere)?)
+    }
+
+    fn turn(&self) -> MutexGuard<'_, ()> {
+        self.turn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn remember(&self, step: ops::Undo) -> u32 {
+        let mut undos = self.undos.lock().unwrap_or_else(|e| e.into_inner());
+        undos.0 += 1;
+        let n = undos.0;
+        undos.1.insert(n, step);
+        n
+    }
+
+    fn joined(&self, how: ops::Joined) -> JoinResult {
+        match how {
+            ops::Joined::Nothing => JoinResult { kind: JoinKind::Nothing, id: None, undo: None },
+            ops::Joined::Clash => JoinResult { kind: JoinKind::Clash, id: None, undo: None },
+            ops::Joined::Done(made) => JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(ops::Undo::Move(made))) },
+        }
+    }
+
+    fn fresh_stop(&self) -> Arc<Stop> {
+        self.done.store(0, Ordering::Relaxed);
+        let stop = Arc::new(Stop::default());
+        *self.stop.lock().unwrap_or_else(|e| e.into_inner()) = stop.clone();
+        stop
+    }
+
+    fn step(&self, p: f64) {
+        self.done.store((p * 1000.0) as u32, Ordering::Relaxed);
+    }
+}

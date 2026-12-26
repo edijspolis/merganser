@@ -1,0 +1,97 @@
+import 'package:flutter/widgets.dart';
+
+/// Reads the path commands the drawings use: absolute M, L, H, V, C, S and Z.
+Path svgPath(String d) {
+  final path = Path();
+  var at = Offset.zero, control = Offset.zero;
+  for (final m in RegExp(r'([MLHVCSZ])([^MLHVCSZ]*)').allMatches(d)) {
+    final n = [for (final x in RegExp(r'-?\d*\.?\d+').allMatches(m[2]!)) double.parse(x[0]!)];
+    Offset point(int i) => Offset(n[i], n[i + 1]);
+    void curve(Offset a, Offset b, Offset to) {
+      path.cubicTo(a.dx, a.dy, b.dx, b.dy, to.dx, to.dy);
+      control = b;
+      at = to;
+    }
+
+    void line(Offset to) {
+      path.lineTo(to.dx, to.dy);
+      control = at = to;
+    }
+
+    switch (m[1]) {
+      case 'M':
+        control = at = point(0);
+        path.moveTo(at.dx, at.dy);
+        for (var i = 2; i < n.length; i += 2) {
+          line(point(i));
+        }
+      case 'L':
+        for (var i = 0; i < n.length; i += 2) {
+          line(point(i));
+        }
+      case 'H':
+        line(Offset(n[0], at.dy));
+      case 'V':
+        line(Offset(at.dx, n[0]));
+      case 'C':
+        for (var i = 0; i < n.length; i += 6) {
+          curve(point(i), point(i + 2), point(i + 4));
+        }
+      case 'S':
+        for (var i = 0; i < n.length; i += 4) {
+          curve(at * 2 - control, point(i), point(i + 2));
+        }
+      case 'Z':
+        path.close();
+    }
+  }
+  return path;
+}
+
+/// The few line drawings used as icons, each on a 16 by 16 field.
+enum Mark {
+  search('M6.8 2C9.45 2 11.6 4.15 11.6 6.8S9.45 11.6 6.8 11.6S2 9.45 2 6.8S4.15 2 6.8 2ZM10.5 10.5L14 14'),
+  chevron('M3.5 6L8 10.5L12.5 6'),
+  back('M7.5 2.5L2.3 8L7.5 13.5M2.5 8H14.5'),
+  tick('M3 8.5L6.4 11.6L12.7 4.6'),
+  close('M3 3L13 13M13 3L3 13'),
+  plus('M8 3V13M3 8H13'),
+  up('M3.5 10L8 5.5L12.5 10'),
+  folder('M2 4.5C2 3.7 2.7 3 3.5 3H6.2L7.8 4.8H12.5C13.3 4.8 14 5.5 14 6.3V11.5C14 12.3 13.3 13 12.5 13H3.5C2.7 13 2 12.3 2 11.5Z');
+
+  const Mark(this.d);
+  final String d;
+}
+
+class MarkIcon extends StatelessWidget {
+  const MarkIcon(this.mark, {super.key, this.size = 16, this.width = 2.2, this.color});
+  final Mark mark;
+  final double size, width;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _MarkPainter(mark, width, color ?? DefaultTextStyle.of(context).style.color!));
+}
+
+class _MarkPainter extends CustomPainter {
+  _MarkPainter(this.mark, this.width, this.color);
+  final Mark mark;
+  final double width;
+  final Color color;
+  static final _paths = <Mark, Path>{};
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 16);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = color;
+    canvas.drawPath(_paths[mark] ??= svgPath(mark.d), paint);
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter old) => old.mark != mark || old.color != color || old.width != width;
+}
