@@ -122,6 +122,9 @@ class Shell extends ChangeNotifier {
 
   // ---- questions ----
 
+  /// Shows a commit in the history; set by the window.
+  void Function(String id)? showCommit;
+
   /// Shows a dialog; set by the window.
   void Function(Question)? ask;
 

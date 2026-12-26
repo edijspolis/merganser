@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../engine/api/types.dart';
 import '../look/field.dart';
 import '../look/ink.dart';
 import '../look/menu.dart';
@@ -14,6 +15,7 @@ import '../model/shell.dart';
 import '../model/words.dart';
 import 'branches.dart';
 import 'commit_sheet.dart';
+import 'file_sheet.dart';
 import 'history.dart';
 import 'stashes.dart';
 
@@ -48,7 +50,7 @@ class _FindState extends State<_Find> {
   static const _most = 7;
   final _text = TextEditingController();
   final _focus = FocusNode();
-  List<_Item> _commits = const [];
+  List<_Item> _commits = const [], _files = const [];
   int _at = 0;
 
   Desk? get desk => widget.shell.desk;
@@ -73,6 +75,14 @@ class _FindState extends State<_Find> {
     final found = text.trim().isEmpty ? [for (var i = 0; i < _most && i < d.count; i++) d.row(i)] : await d.find(text.trim(), _most);
     if (!mounted || _text.text != text) return;
     setState(() => _commits = [for (final c in found) _Item(c.summary, c.you ? 'You' : c.author, () => _show(c.id))]);
+    if (text.trim().isEmpty) return setState(() => _files = const []);
+    try {
+      final files = await d.session.findFiles(text: text.trim(), most: 3);
+      if (!mounted || _text.text != text) return;
+      setState(() => _files = [for (final f in files) _Item(baseName(f), folderName(f).isEmpty ? 'File' : folderName(f), () => showFile(context, widget.shell, f))]);
+    } on Problem catch (_) {
+      // the rest can still be found
+    }
   }
 
   void _show(String id) {
@@ -122,8 +132,9 @@ class _FindState extends State<_Find> {
     ]);
     final fitting = words.isEmpty ? all : all.where((i) => i.fits(words)).toList();
     // what you can do comes first, with room left for commits
-    final some = fitting.take(_commits.isEmpty ? _most : (words.isEmpty ? _most - 3 : _most - 2)).toList();
-    return [...some, ..._commits].take(_most).toList();
+    final files = words.isEmpty ? const <_Item>[] : _files;
+    final some = fitting.take((_commits.isEmpty ? _most : (words.isEmpty ? _most - 3 : _most - 2)) - files.length).toList();
+    return [...some, ..._commits.take(_most - some.length - files.length), ...files];
   }
 
   void _run(_Item item) {
@@ -169,7 +180,7 @@ class _FindState extends State<_Find> {
                 focus: _focus,
                 autofocus: true,
                 label: 'Find a commit, branch or action',
-                hint: 'Commit, branch or action',
+                hint: 'Commit, branch, file or action',
                 style: Type.display(26, weight: FontWeight.w500, height: 1.3, color: Ink.ink),
                 padding: const EdgeInsets.symmetric(horizontal: 28),
                 onChanged: _type,

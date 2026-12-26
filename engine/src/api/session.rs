@@ -7,7 +7,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, history::History, ops, repo::Repo, repo::Snapshot, stashes, status, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, ops, repo::Repo, repo::Snapshot, stashes, status, Fault};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -17,6 +17,8 @@ pub struct Session {
     turn: Mutex<()>,
     undos: Mutex<(u32, HashMap<u32, ops::Undo>)>,
     stop: Mutex<Arc<Stop>>,
+    /// Stops reading about a file.
+    reading: Mutex<Arc<Stop>>,
     done: AtomicU32,
 }
 
@@ -29,7 +31,7 @@ pub struct Look {
 
 pub fn open_session(path: String) -> Result<Session, Problem> {
     let repo = Repo::open(Path::new(&path))?;
-    Ok(Session { repo, turn: Mutex::default(), undos: Mutex::default(), stop: Mutex::default(), done: AtomicU32::new(0) })
+    Ok(Session { repo, turn: Mutex::default(), undos: Mutex::default(), stop: Mutex::default(), reading: Mutex::default(), done: AtomicU32::new(0) })
 }
 
 fn id_of(hex: &str) -> Result<ObjectId, Problem> {
@@ -110,6 +112,56 @@ impl Session {
     /// The diff of one file in a commit. Long ones are cut unless you ask for all of it.
     pub fn commit_diff(&self, id: String, path: String, all: bool) -> Result<DiffInfo, Problem> {
         Ok(diff::in_commit(&self.repo.gix()?, id_of(&id)?, &path, all)?.into())
+    }
+
+    /// The commits that changed a file, up to `from` or to where you are.
+    /// In a large repository this can take a while, so asking for something else about a file ends it.
+    pub fn file_history(&self, look: &Look, path: String, from: Option<String>, most: u32) -> Result<FileHistory, Problem> {
+        let stop = self.start_reading();
+        let from = from.map(|id| id_of(&id)).transpose()?;
+        let (steps, more) = files::history(&self.repo, &path, from, most as usize, &stop)?;
+        Ok(FileHistory {
+            steps: steps
+                .into_iter()
+                .map(|s| {
+                    let you = look.history.is_you(&s.email);
+                    FileStep::of(s, you)
+                })
+                .collect(),
+            more,
+        })
+    }
+
+    /// Who last changed each line of a file, in the version of a commit or as it is now.
+    pub fn blame(&self, look: &Look, path: String, at: Option<String>, all: bool) -> Result<BlameInfo, Problem> {
+        let stop = self.start_reading();
+        let at = at.map(|id| id_of(&id)).transpose()?;
+        let b = files::blame(&self.repo, &path, at, all, &stop)?;
+        Ok(BlameInfo {
+            origins: b
+                .origins
+                .into_iter()
+                .map(|o| {
+                    let you = look.history.is_you(&o.email);
+                    LineOrigin::of(o, you)
+                })
+                .collect(),
+            lines: b.lines.into_iter().map(Into::into).collect(),
+            from: b.from,
+            hidden: b.hidden,
+            widest: b.widest,
+            note: b.note,
+        })
+    }
+
+    /// Ends what [`Session::file_history`] or [`Session::blame`] is doing.
+    pub fn stop_reading(&self) {
+        self.reading.lock().unwrap_or_else(|e| e.into_inner()).stop();
+    }
+
+    /// Files whose path has all of these words in it.
+    pub fn find_files(&self, text: String, most: u32) -> Result<Vec<String>, Problem> {
+        Ok(files::find(&self.repo, &text, most as usize)?)
     }
 
     pub fn changes(&self) -> Result<ChangesInfo, Problem> {
@@ -352,6 +404,12 @@ impl Session {
             ops::Joined::Clash => JoinResult { kind: JoinKind::Clash, id: None, undo: None },
             ops::Joined::Done(made) => JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(ops::Undo::Move(made))) },
         }
+    }
+
+    fn start_reading(&self) -> Arc<Stop> {
+        let stop = Arc::new(Stop::default());
+        std::mem::replace(&mut *self.reading.lock().unwrap_or_else(|e| e.into_inner()), stop.clone()).stop();
+        stop
     }
 
     fn fresh_stop(&self) -> Arc<Stop> {

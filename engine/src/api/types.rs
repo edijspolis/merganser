@@ -1,6 +1,6 @@
 use flutter_rust_bridge::frb;
 
-use crate::git::{commit, conflict, diff, fault, history, keys, library, repo, stashes::Stash, status};
+use crate::git::{commit, conflict, diff, fault, files, history, keys, library, repo, stashes::Stash, status};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -353,6 +353,57 @@ impl From<diff::Detail> for CommitInfo {
     }
 }
 
+/// A commit that changed a file.
+#[derive(Debug, Clone)]
+pub struct FileStep {
+    pub id: String,
+    pub summary: String,
+    pub author: String,
+    pub you: bool,
+    pub time: i64,
+    pub state: FileState,
+    /// What the file was called after it, and before when that was something else.
+    pub path: String,
+    pub old_path: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FileHistory {
+    pub steps: Vec<FileStep>,
+    /// There are older ones, too.
+    pub more: bool,
+}
+
+/// Where some lines of a file come from.
+#[derive(Debug, Clone)]
+pub struct LineOrigin {
+    /// Nothing for lines that aren't committed yet.
+    pub id: Option<String>,
+    pub summary: String,
+    pub author: String,
+    pub you: bool,
+    pub time: i64,
+    /// What the file was called there.
+    pub path: String,
+    /// The version before it, and the file's name in that.
+    pub before: Option<String>,
+    pub before_path: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct BlameInfo {
+    pub origins: Vec<LineOrigin>,
+    pub lines: Vec<DiffLine>,
+    /// For every line the number of its origin.
+    pub from: Vec<u32>,
+    /// Lines that aren't sent because the file is long.
+    pub hidden: u32,
+    /// The longest line, in characters.
+    pub widest: u32,
+    /// Shown in place of lines, for pictures and the like.
+    pub note: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct DiffLine {
     pub state: LineState,
@@ -560,6 +611,28 @@ impl From<library::Peek> for RepoPeek {
             changes: p.changes,
             underway: p.doing.map(Into::into),
             rows: p.rows.into_iter().map(|(lane, color, links)| PeekRow { lane: lane.into(), color: color.into(), links }).collect(),
+        }
+    }
+}
+
+impl FileStep {
+    pub(crate) fn of(s: files::Step, you: bool) -> Self {
+        FileStep { id: s.id.to_string(), summary: s.summary, author: s.author, you, time: s.time, state: s.kind.into(), path: s.path, old_path: s.old_path }
+    }
+}
+
+impl LineOrigin {
+    pub(crate) fn of(o: files::Origin, you: bool) -> Self {
+        let (before, before_path) = o.before.map(|(id, path)| (id.to_string(), path)).unzip();
+        LineOrigin {
+            you: you || o.id.is_none(),
+            id: o.id.map(|id| id.to_string()),
+            summary: o.summary,
+            author: o.author,
+            time: o.time,
+            path: o.path,
+            before,
+            before_path: before_path.unwrap_or_default(),
         }
     }
 }

@@ -92,6 +92,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  BlameInfo dco_decode_blame_info(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -161,10 +164,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  FileHistory dco_decode_file_history(dynamic raw);
+
+  @protected
   FileInfo dco_decode_file_info(dynamic raw);
 
   @protected
   FileState dco_decode_file_state(dynamic raw);
+
+  @protected
+  FileStep dco_decode_file_step(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
@@ -177,6 +186,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   JoinResult dco_decode_join_result(dynamic raw);
+
+  @protected
+  LineOrigin dco_decode_line_origin(dynamic raw);
 
   @protected
   LineState dco_decode_line_state(dynamic raw);
@@ -210,6 +222,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileInfo> dco_decode_list_file_info(dynamic raw);
+
+  @protected
+  List<FileStep> dco_decode_list_file_step(dynamic raw);
+
+  @protected
+  List<LineOrigin> dco_decode_list_line_origin(dynamic raw);
 
   @protected
   List<LostCommit> dco_decode_list_lost_commit(dynamic raw);
@@ -371,6 +389,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  BlameInfo sse_decode_blame_info(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
@@ -440,10 +461,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  FileHistory sse_decode_file_history(SseDeserializer deserializer);
+
+  @protected
   FileInfo sse_decode_file_info(SseDeserializer deserializer);
 
   @protected
   FileState sse_decode_file_state(SseDeserializer deserializer);
+
+  @protected
+  FileStep sse_decode_file_step(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -456,6 +483,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   JoinResult sse_decode_join_result(SseDeserializer deserializer);
+
+  @protected
+  LineOrigin sse_decode_line_origin(SseDeserializer deserializer);
 
   @protected
   LineState sse_decode_line_state(SseDeserializer deserializer);
@@ -493,6 +523,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileInfo> sse_decode_list_file_info(SseDeserializer deserializer);
+
+  @protected
+  List<FileStep> sse_decode_list_file_step(SseDeserializer deserializer);
+
+  @protected
+  List<LineOrigin> sse_decode_list_line_origin(SseDeserializer deserializer);
 
   @protected
   List<LostCommit> sse_decode_list_lost_commit(SseDeserializer deserializer);
@@ -665,6 +701,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_blame_info(BlameInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
@@ -743,10 +782,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_file_history(FileHistory self, SseSerializer serializer);
+
+  @protected
   void sse_encode_file_info(FileInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_file_state(FileState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_file_step(FileStep self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
@@ -759,6 +804,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_join_result(JoinResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_line_origin(LineOrigin self, SseSerializer serializer);
 
   @protected
   void sse_encode_line_state(LineState self, SseSerializer serializer);
@@ -810,6 +858,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_file_info(List<FileInfo> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_file_step(List<FileStep> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_line_origin(
+    List<LineOrigin> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_lost_commit(

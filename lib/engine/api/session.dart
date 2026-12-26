@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `fresh_stop`, `id_of`, `joined`, `remember`, `step`, `turn`
+// These functions are ignored because they are not marked as `pub`: `fresh_stop`, `id_of`, `joined`, `remember`, `start_reading`, `step`, `turn`
 
 Future<Session> openSession({required String path}) =>
     RustLib.instance.api.crateApiSessionOpenSession(path: path);
@@ -38,6 +38,14 @@ abstract class Session implements RustOpaqueInterface {
     required String last,
     required List<TickedFile> files,
     required String message,
+  });
+
+  /// Who last changed each line of a file, in the version of a commit or as it is now.
+  Future<BlameInfo> blame({
+    required Look look,
+    required String path,
+    String? at,
+    required bool all,
   });
 
   /// Puts everything back the way it was before the merge.
@@ -76,6 +84,18 @@ abstract class Session implements RustOpaqueInterface {
   Future<int?> discard({required List<FileInfo> files});
 
   Future<void> fetch();
+
+  /// The commits that changed a file, up to `from` or to where you are.
+  /// In a large repository this can take a while, so asking for something else about a file ends it.
+  Future<FileHistory> fileHistory({
+    required Look look,
+    required String path,
+    String? from,
+    required int most,
+  });
+
+  /// Files whose path has all of these words in it.
+  Future<List<String>> findFiles({required String text, required int most});
 
   /// Writes the decisions down and carries on with whatever was under way.
   Future<JoinResult> finish({required List<Decided> decided});
@@ -156,6 +176,9 @@ abstract class Session implements RustOpaqueInterface {
 
   /// Stops the running fetch, pull or push.
   void stop();
+
+  /// Ends what [`Session::file_history`] or [`Session::blame`] is doing.
+  Future<void> stopReading();
 
   Future<int> switchBranch({
     required String name,

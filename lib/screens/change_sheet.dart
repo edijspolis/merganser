@@ -11,6 +11,7 @@ import '../model/shell.dart';
 import '../model/words.dart';
 import 'changes.dart';
 import 'commit_sheet.dart';
+import 'file_sheet.dart';
 
 /// What changed in the open file, where every changed line can be left out of the commit.
 class ChangeSheet extends StatefulWidget {
@@ -153,6 +154,10 @@ class _ChangeSheetState extends State<ChangeSheet> {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (hasStory(f)) ...[
+              QuietButton('History', tip: 'The commits that changed this file', height: 44, onTap: () => showChanged(context, widget.shell, f)),
+              if (f.state != FileState.submodule) QuietButton('Blame', tip: 'Who last changed each line', height: 44, onTap: () => showChanged(context, widget.shell, f, blame: true)),
+            ],
             if (canDiscard(f))
               Tap(
                 onTap: desk.busy != null ? null : () => desk.discard([change]),

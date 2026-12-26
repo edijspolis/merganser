@@ -4,6 +4,7 @@ pub mod commit;
 pub mod conflict;
 pub mod diff;
 pub mod fault;
+pub mod files;
 pub mod graph;
 pub mod history;
 pub mod keys;

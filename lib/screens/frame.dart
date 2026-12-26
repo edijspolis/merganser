@@ -56,7 +56,12 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     super.initState();
     shell
       ..addListener(_changed)
-      ..ask = (q) => showQuestion(context, q);
+      ..ask = ((q) => showQuestion(context, q))
+      ..showCommit = (id) {
+        shell.goTo(Place.history);
+        shell.desk!.select(id);
+        _list.currentState?.reveal(id);
+      };
     _life = AppLifecycleListener(onResume: () => shell.focus(true), onInactive: () => shell.focus(false));
     HardwareKeyboard.instance.addHandler(_key);
     _changed();

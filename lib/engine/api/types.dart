@@ -7,8 +7,56 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These functions are ignored because they are not marked as `pub`: `of`, `of`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
+
+class BlameInfo {
+  final List<LineOrigin> origins;
+  final List<DiffLine> lines;
+
+  /// For every line the number of its origin.
+  final Uint32List from;
+
+  /// Lines that aren't sent because the file is long.
+  final int hidden;
+
+  /// The longest line, in characters.
+  final int widest;
+
+  /// Shown in place of lines, for pictures and the like.
+  final String? note;
+
+  const BlameInfo({
+    required this.origins,
+    required this.lines,
+    required this.from,
+    required this.hidden,
+    required this.widest,
+    this.note,
+  });
+
+  @override
+  int get hashCode =>
+      origins.hashCode ^
+      lines.hashCode ^
+      from.hashCode ^
+      hidden.hashCode ^
+      widest.hashCode ^
+      note.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BlameInfo &&
+          runtimeType == other.runtimeType &&
+          origins == other.origins &&
+          lines == other.lines &&
+          from == other.from &&
+          hidden == other.hidden &&
+          widest == other.widest &&
+          note == other.note;
+}
 
 class BranchInfo {
   final String name;
@@ -549,6 +597,26 @@ class DoomedBranch {
           server == other.server;
 }
 
+class FileHistory {
+  final List<FileStep> steps;
+
+  /// There are older ones, too.
+  final bool more;
+
+  const FileHistory({required this.steps, required this.more});
+
+  @override
+  int get hashCode => steps.hashCode ^ more.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FileHistory &&
+          runtimeType == other.runtimeType &&
+          steps == other.steps &&
+          more == other.more;
+}
+
 class FileInfo {
   final String path;
   final String? oldPath;
@@ -590,6 +658,56 @@ class FileInfo {
 
 enum FileState { new_, edited, deleted, renamed, submodule, conflict }
 
+/// A commit that changed a file.
+class FileStep {
+  final String id;
+  final String summary;
+  final String author;
+  final bool you;
+  final PlatformInt64 time;
+  final FileState state;
+
+  /// What the file was called after it, and before when that was something else.
+  final String path;
+  final String? oldPath;
+
+  const FileStep({
+    required this.id,
+    required this.summary,
+    required this.author,
+    required this.you,
+    required this.time,
+    required this.state,
+    required this.path,
+    this.oldPath,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      summary.hashCode ^
+      author.hashCode ^
+      you.hashCode ^
+      time.hashCode ^
+      state.hashCode ^
+      path.hashCode ^
+      oldPath.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FileStep &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          summary == other.summary &&
+          author == other.author &&
+          you == other.you &&
+          time == other.time &&
+          state == other.state &&
+          path == other.path &&
+          oldPath == other.oldPath;
+}
+
 enum JoinKind { nothing, done, clash }
 
 /// How a command that adds commits went.
@@ -615,6 +733,59 @@ class JoinResult {
           kind == other.kind &&
           id == other.id &&
           undo == other.undo;
+}
+
+/// Where some lines of a file come from.
+class LineOrigin {
+  /// Nothing for lines that aren't committed yet.
+  final String? id;
+  final String summary;
+  final String author;
+  final bool you;
+  final PlatformInt64 time;
+
+  /// What the file was called there.
+  final String path;
+
+  /// The version before it, and the file's name in that.
+  final String? before;
+  final String beforePath;
+
+  const LineOrigin({
+    this.id,
+    required this.summary,
+    required this.author,
+    required this.you,
+    required this.time,
+    required this.path,
+    this.before,
+    required this.beforePath,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      summary.hashCode ^
+      author.hashCode ^
+      you.hashCode ^
+      time.hashCode ^
+      path.hashCode ^
+      before.hashCode ^
+      beforePath.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LineOrigin &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          summary == other.summary &&
+          author == other.author &&
+          you == other.you &&
+          time == other.time &&
+          path == other.path &&
+          before == other.before &&
+          beforePath == other.beforePath;
 }
 
 enum LineState {

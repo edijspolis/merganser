@@ -12,6 +12,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
+import 'file_sheet.dart';
 import 'stashes.dart';
 
 /// How large the headings on water are.
@@ -128,6 +129,10 @@ class _FileRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final f = change.file, on = f.path == desk.openChange, ticks = desk.ticksOf(change), folder = folderName(f.path);
     void menu(Offset at) => showPaperMenu(context, at: at, width: 280, [
+      if (hasStory(f)) ...[
+        MenuEntry('History', note: 'The commits that changed this file', onTap: () => showChanged(context, shell, f)),
+        if (f.state != FileState.submodule) MenuEntry('Blame', note: 'Who last changed each line', onTap: () => showChanged(context, shell, f, blame: true)),
+      ],
       if (canDiscard(f)) MenuEntry(discardWord(f), note: 'You can undo this', onTap: () => desk.discard([change])),
       MenuEntry(
         'Copy the path',

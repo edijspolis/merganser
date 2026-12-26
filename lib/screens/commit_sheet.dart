@@ -10,6 +10,7 @@ import '../look/tap.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'file_sheet.dart';
 
 /// How large the headings on paper are.
 double headingSize(BuildContext context) {
@@ -96,6 +97,7 @@ class _CommitSheetState extends State<CommitSheet> {
                     child: Text(info.parents.length > 1 ? 'This merge changed nothing by itself.' : 'This commit changes no files.', style: Type.ui(color: Ink.dim)),
                   ),
                 ),
+              if (files.where((f) => f.path == diff?.path).firstOrNull case final f?) SliverToBoxAdapter(child: _fileBar(context, info, f)),
               if (diff != null) DiffLines(diff: diff, sideways: _sideways, onAll: () => desk.openFile(diff.path, all: true)),
             ],
             const SliverPadding(padding: EdgeInsets.only(bottom: 40)),
@@ -109,6 +111,41 @@ class _CommitSheetState extends State<CommitSheet> {
     setState(() => _allFiles = false);
     _sideways.to(0);
     widget.desk.openFile(path);
+  }
+
+  /// Where the open file is, and the ways into its story.
+  Widget _fileBar(BuildContext context, CommitInfo info, FileInfo f) {
+    // the newest version includes what you changed since
+    final at = info.id == widget.desk.state.head ? null : info.id;
+    return SelectionOff(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(40, 0, 28, 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                f.path,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Type.ui(size: 14, color: Ink.dim),
+              ),
+            ),
+            const SizedBox(width: 8),
+            QuietButton(
+              'History',
+              tip: 'The commits that changed this file',
+              onTap: () => showFile(context, widget.shell, f.path, at: at),
+            ),
+            if (f.state != FileState.deleted && f.state != FileState.submodule)
+              QuietButton(
+                'Blame',
+                tip: 'Who last changed each line',
+                onTap: () => showFile(context, widget.shell, f.path, at: at, blame: true),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _about(BuildContext context, CommitInfo info) {
@@ -347,6 +384,30 @@ class _Tab extends StatelessWidget {
           child: child,
         ),
       ),
+    ),
+  );
+}
+
+/// A button on paper that is only its text.
+class QuietButton extends StatelessWidget {
+  const QuietButton(this.text, {super.key, required this.onTap, this.tip, this.height = 36});
+  final String text;
+  final VoidCallback? onTap;
+  final String? tip;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: onTap,
+    tip: tip,
+    hover: Ink.soft,
+    radius: 12,
+    height: height,
+    center: true,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    child: Text(
+      text,
+      style: Type.ui(weight: FontWeight.w600, color: Ink.plus),
     ),
   );
 }
