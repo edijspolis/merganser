@@ -83,7 +83,7 @@ class Lab {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
       await t.pump(const Duration(milliseconds: 300));
     }
-    await until(() => shell.desk?.busy == null && shell.opening == null, 'the work to end');
+    await until(() => shell.desk?.busy == null && shell.opening == null && !shell.making, 'the work to end');
   }
 
   /// Taps on a text and lets the consequences play out.

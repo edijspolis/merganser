@@ -112,6 +112,9 @@ class Desk extends ChangeNotifier {
   /// Told when git doesn't know who is committing, with what to do once it does.
   void Function(VoidCallback again)? onNoIdentity;
 
+  /// What to do when a server wants to know who you are. Says whether it could do anything.
+  bool Function(Problem p, VoidCallback again)? onSignIn;
+
   /// Told when the branch on the server should be replaced, which needs a yes first.
   VoidCallback? onReplace;
 
@@ -361,7 +364,9 @@ class Desk extends ChangeNotifier {
   DiffInfo? changeDiff;
   final message = TextEditingController();
 
-  Ticks ticksOf(ChangeInfo c) => ticks[c.file.path] ??= Ticks();
+  /// For looking only. What isn't known yet is left for [_readChanges] to decide.
+  Ticks ticksOf(ChangeInfo c) => ticks[c.file.path] ?? Ticks();
+  Ticks _ticksFor(ChangeInfo c) => ticks[c.file.path] ??= Ticks();
 
   int get ticked => changes?.where((c) => ticksOf(c).on).length ?? 0;
 
@@ -405,7 +410,7 @@ class Desk extends ChangeNotifier {
       final next = await session.changeDiff(file: c.file, all: whole);
       if (_gone || openChange != c.file.path) return;
       // counting lines needs all of them
-      if (next.hidden == 0) ticksOf(c).follow(next);
+      if (next.hidden == 0) _ticksFor(c).follow(next);
       changeDiff = next;
     } on Problem catch (p) {
       _report(p);
@@ -420,7 +425,7 @@ class Desk extends ChangeNotifier {
   }
 
   void tick(ChangeInfo c, bool on) {
-    ticksOf(c)
+    _ticksFor(c)
       ..on = on
       ..out.clear();
     _tell();
@@ -428,7 +433,7 @@ class Desk extends ChangeNotifier {
 
   void tickAll(bool on) {
     for (final c in changes ?? <ChangeInfo>[]) {
-      ticksOf(c)
+      _ticksFor(c)
         ..on = on
         ..out.clear();
     }
@@ -440,7 +445,7 @@ class Desk extends ChangeNotifier {
     final c = opened;
     if (c == null || changeDiff == null) return;
     if (changeDiff!.hidden > 0) await _readChangeDiff(all: true);
-    final t = ticksOf(c);
+    final t = _ticksFor(c);
     t.flip(line, t.lines.length);
     _tell();
   }
@@ -865,9 +870,10 @@ class Desk extends ChangeNotifier {
       return true;
     } on Problem catch (p) {
       if (_gone || p.kind == ProblemKind.stopped) return false;
+      void again() => unawaited(_run(word, work, instead: instead));
       if (p.kind == ProblemKind.noIdentity && onNoIdentity != null) {
-        onNoIdentity!(() => unawaited(_run(word, work, instead: instead)));
-      } else {
+        onNoIdentity!(again);
+      } else if (!(onSignIn?.call(p, again) ?? false)) {
         say(instead?.call(p) ?? await _about(p));
       }
       unawaited(refresh());
@@ -880,6 +886,8 @@ class Desk extends ChangeNotifier {
 
   Future<void> undo(int step, {FutureOr<void> Function()? after}) => _run('Working', () async {
     await session.undo(step: step);
+    // a look that began before this still tells how it was
+    await _looking;
     await after?.call();
     selected = null;
     await refresh();

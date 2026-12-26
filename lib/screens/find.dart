@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -293,7 +295,8 @@ class _AskState extends State<_Ask> {
                 controller: _fields[i],
                 focus: _focus[i],
                 label: label,
-                autofocus: i == 0,
+                autofocus: i == max(0, q.fields.indexWhere((f) => f.$2.isEmpty)),
+                secret: q.secret && i == q.fields.length - 1,
                 style: Type.ui(size: 17, color: Ink.ink),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                 onSubmitted: (_) => i == q.fields.length - 1 ? _done() : _focus[i + 1].requestFocus(),

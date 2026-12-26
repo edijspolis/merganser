@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use super::keys::{self, Ask};
+
 pub type Outcome<T> = Result<T, Fault>;
 
 /// The kinds of failure the app reacts to differently. Everything else is `Other`.
@@ -15,7 +17,7 @@ pub enum FaultKind {
     Untrusted,
     /// Uncommitted changes are in the way.
     LocalChanges,
-    /// The remote turned us away, or wants a password we may not ask for.
+    /// The remote turned us away, or wants to know who you are.
     SignIn,
     /// The remote cannot be reached.
     Offline,
@@ -41,11 +43,13 @@ pub struct Fault {
     pub message: String,
     /// What git printed, for those who want it.
     pub detail: String,
+    /// The server to sign in to, when a username and password could help.
+    pub ask: Option<Ask>,
 }
 
 impl Fault {
     pub fn new(kind: FaultKind, message: impl Into<String>) -> Self {
-        Fault { kind, message: message.into(), detail: String::new() }
+        Fault { kind, message: message.into(), detail: String::new(), ask: None }
     }
 
     pub fn other(message: impl Into<String>) -> Self {
@@ -60,18 +64,22 @@ impl Fault {
     /// Reads what git printed when it failed.
     pub fn from_git(printed: &str) -> Self {
         let has = |s: &str| printed.contains(s);
+        let ask = keys::asked(printed);
         let (kind, message) = if has("dubious ownership") || has("unsafe repository") {
             (FaultKind::Untrusted, "Another user owns this folder, so git won't work in it until you trust it.".into())
         } else if has("would be overwritten by") || has("local changes would be overwritten") || has("commit your changes or stash them") {
             (FaultKind::LocalChanges, in_the_way(printed))
-        } else if has("could not read Username")
+        } else if ask.as_ref().is_some_and(|a| a.denied) {
+            (FaultKind::SignIn, "Your account on this server isn't allowed to do that.".into())
+        } else if ask.is_some()
+            || has("could not read Username")
             || has("could not read Password")
             || has("Authentication failed")
-            || has("Permission denied (publickey")
+            || has("Permission denied (")
             || has("terminal prompts disabled")
             || has("Host key verification failed")
         {
-            (FaultKind::SignIn, "The server didn't accept your sign-in. Set up a key or a password store for git, then try again.".into())
+            keys::refusal(printed)
         } else if has("Could not resolve host") || has("Connection refused") || has("Connection timed out") || has("Network is unreachable") || has("Failed to connect") {
             (FaultKind::Offline, "The server can't be reached.".into())
         } else if has("[rejected]") || has("non-fast-forward") || has("fetch first") || has("[remote rejected]") {
@@ -89,7 +97,7 @@ impl Fault {
         } else {
             (FaultKind::Other, first_line(printed))
         };
-        Fault { kind, message, detail: printed.trim().to_string() }
+        Fault { kind, message, detail: printed.trim().to_string(), ask }
     }
 }
 

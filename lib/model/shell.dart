@@ -14,11 +14,14 @@ enum Screen { history, changes, merge, repositories }
 
 /// Something the app has to know before it can go on, asked in a small dialog.
 class Question {
-  const Question({required this.title, this.note = '', required this.fields, this.check, required this.button, required this.onDone});
+  const Question({required this.title, this.note = '', required this.fields, this.secret = false, this.check, required this.button, required this.onDone});
   final String title, note, button;
 
   /// What each field is called and what is in it already.
   final List<(String, String)> fields;
+
+  /// Nobody may read along in the last field.
+  final bool secret;
 
   /// The text of a box to tick, if there is one.
   final String? check;
@@ -142,6 +145,50 @@ class Shell extends ChangeNotifier {
     ),
   );
 
+  /// Asks for a username and password for a server, then goes on with what needed them.
+  void askSignIn(SignInAsk who, VoidCallback again) {
+    final host = who.server.substring(who.server.indexOf('://') + 3);
+    ask?.call(
+      Question(
+        title: 'Sign in to $host',
+        note: [
+          if (who.wrong) 'The server didn\'t accept that username and password.',
+          if (host == 'github.com')
+            'GitHub wants a personal access token here, not the password of your account. You can make one on its website, under Settings, Developer settings.'
+          else if (who.wrong)
+            'Some servers want an access token in place of your password.',
+          if (who.server.startsWith('http://')) 'The connection isn\'t encrypted, so others on the network could read your password.',
+          if (!who.canKeep) 'Merganser forgets it when you close it.',
+        ].join('\n\n'),
+        fields: [('Username', who.user), (host == 'github.com' ? 'Personal access token' : 'Password', '')],
+        secret: true,
+        check: who.canKeep ? 'Let git remember it' : null,
+        button: 'Sign in',
+        onDone: (answers, keep) async {
+          final [user, password] = answers;
+          if (user.trim().isEmpty) return 'Write your username first.';
+          if (password.isEmpty) return host == 'github.com' ? 'Paste your token first.' : 'Write your password first.';
+          try {
+            signIn(server: who.server, user: user.trim(), password: password, keep: who.canKeep && keep);
+          } on Problem catch (p) {
+            return p.message;
+          }
+          again();
+          return null;
+        },
+      ),
+    );
+  }
+
+  /// Deals with a server that wants to know who you are. False when a username and password can't help.
+  bool _signIn(Problem p, VoidCallback again) {
+    final who = p.ask;
+    if (who == null) return false;
+    // you are signed in, so only you know whether another account would do better
+    who.denied ? say(Message(p.message, detail: p.detail, action: 'Use another account', onAction: () => askSignIn(who, again), trouble: true)) : askSignIn(who, again);
+    return true;
+  }
+
   /// Asks for the name of a new branch, which starts here or at another commit.
   void askBranch({String? at, String? from}) => ask?.call(
     Question(
@@ -238,6 +285,7 @@ class Shell extends ChangeNotifier {
       desk = next
         ..addListener(_tell)
         ..onNoIdentity = askWho
+        ..onSignIn = _signIn
         ..onReplace = askReplace;
       next.message
         ..text = settings.drafts[next.path] ?? ''
@@ -390,7 +438,8 @@ class Shell extends ChangeNotifier {
       unawaited(peekAll());
       say(Message('Cloned $name', action: 'Open it', onAction: () => open(path)));
     } on Problem catch (p) {
-      if (p.kind != ProblemKind.stopped) say(Message(p.message, detail: p.detail, trouble: true));
+      if (_gone || p.kind == ProblemKind.stopped || _signIn(p, clone)) return;
+      say(Message(p.message, detail: p.detail, trouble: true));
     } finally {
       _clock?.cancel();
       cloning = null;

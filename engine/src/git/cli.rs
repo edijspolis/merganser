@@ -149,7 +149,8 @@ pub fn watched(c: &mut Command, stop: &Stop, mut step: impl FnMut(&str)) -> Outc
                 line.clear();
                 if !text.is_empty() {
                     step(&text);
-                    if !text.contains('%') {
+                    // an address can have a % in it too
+                    if !text.contains('%') || text.starts_with("fatal: ") {
                         err.push_str(&text);
                         err.push('\n');
                     }

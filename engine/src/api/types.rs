@@ -1,6 +1,6 @@
 use flutter_rust_bridge::frb;
 
-use crate::git::{commit, conflict, diff, fault, history, library, repo, status};
+use crate::git::{commit, conflict, diff, fault, history, keys, library, repo, status};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -38,11 +38,34 @@ pub struct Problem {
     pub kind: ProblemKind,
     pub message: String,
     pub detail: String,
+    /// The server to sign in to, when a username and password could help.
+    pub ask: Option<SignInAsk>,
+}
+
+/// A server that wants to know who you are.
+#[derive(Debug, Clone)]
+pub struct SignInAsk {
+    /// Such as `https://example.com:8080`.
+    pub server: String,
+    /// The username, when the address has one.
+    pub user: String,
+    /// It got a username and password, and they were wrong.
+    pub wrong: bool,
+    /// It knows who you are, but you may not do this.
+    pub denied: bool,
+    /// Git has a place to keep passwords for this server.
+    pub can_keep: bool,
+}
+
+impl From<keys::Ask> for SignInAsk {
+    fn from(a: keys::Ask) -> Self {
+        SignInAsk { server: a.server, user: a.user, wrong: a.wrong, denied: a.denied, can_keep: a.can_keep }
+    }
 }
 
 impl From<fault::Fault> for Problem {
     fn from(f: fault::Fault) -> Self {
-        Problem { kind: f.kind.into(), message: f.message, detail: f.detail }
+        Problem { kind: f.kind.into(), message: f.message, detail: f.detail, ask: f.ask.map(Into::into) }
     }
 }
 

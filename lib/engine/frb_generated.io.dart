@@ -101,6 +101,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  SignInAsk dco_decode_box_autoadd_sign_in_ask(dynamic raw);
+
+  @protected
   StashInfo dco_decode_box_autoadd_stash_info(dynamic raw);
 
   @protected
@@ -233,6 +236,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
+  SignInAsk? dco_decode_opt_box_autoadd_sign_in_ask(dynamic raw);
+
+  @protected
   StashInfo? dco_decode_opt_box_autoadd_stash_info(dynamic raw);
 
   @protected
@@ -267,6 +273,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Side dco_decode_side(dynamic raw);
+
+  @protected
+  SignInAsk dco_decode_sign_in_ask(dynamic raw);
 
   @protected
   StashInfo dco_decode_stash_info(dynamic raw);
@@ -357,6 +366,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  SignInAsk sse_decode_box_autoadd_sign_in_ask(SseDeserializer deserializer);
 
   @protected
   StashInfo sse_decode_box_autoadd_stash_info(SseDeserializer deserializer);
@@ -493,6 +505,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  SignInAsk? sse_decode_opt_box_autoadd_sign_in_ask(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   StashInfo? sse_decode_opt_box_autoadd_stash_info(
     SseDeserializer deserializer,
   );
@@ -529,6 +546,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Side sse_decode_side(SseDeserializer deserializer);
+
+  @protected
+  SignInAsk sse_decode_sign_in_ask(SseDeserializer deserializer);
 
   @protected
   StashInfo sse_decode_stash_info(SseDeserializer deserializer);
@@ -632,6 +652,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_sign_in_ask(
+    SignInAsk self,
     SseSerializer serializer,
   );
 
@@ -801,6 +827,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_sign_in_ask(
+    SignInAsk? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_stash_info(
     StashInfo? self,
     SseSerializer serializer,
@@ -844,6 +876,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_side(Side self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_in_ask(SignInAsk self, SseSerializer serializer);
 
   @protected
   void sse_encode_stash_info(StashInfo self, SseSerializer serializer);

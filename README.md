@@ -55,7 +55,9 @@ The screens are Flutter (`lib/`). The engine is Rust (`engine/`), and the two ta
 - **Reading** goes through [gitoxide](https://github.com/GitoxideLabs/gitoxide), in the same process. From starting the
   program to a readable history takes 0.4 seconds with 92,000 commits, and 1 second until all of them are read.
 - **Changing** anything runs the `git` that is installed. Your hooks, signing, credentials and settings work as they
-  do in a terminal, and nothing here writes to a repository in its own way.
+  do in a terminal, and nothing here writes to a repository in its own way. When a server wants a username and password
+  that git doesn't have, the app asks for them, keeps them in memory, and gives them to git for that server only. Git
+  can remember them for longer if it has a `credential.helper`.
 
 | | |
 |---|---|

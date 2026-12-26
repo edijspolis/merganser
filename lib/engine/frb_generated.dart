@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1317753979;
+  int get rustContentHash => 1177839109;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -279,6 +279,13 @@ abstract class RustLibApi extends BaseApi {
   Future<Session> crateApiSessionOpenSession({required String path});
 
   Future<RepoPeek> crateApiLibraryPeekRepository({required String path});
+
+  void crateApiLibrarySignIn({
+    required String server,
+    required String user,
+    required String password,
+    required bool keep,
+  });
 
   Future<void> crateApiLibraryStartRepository({required String path});
 
@@ -1988,6 +1995,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "peek_repository", argNames: ["path"]);
 
   @override
+  void crateApiLibrarySignIn({
+    required String server,
+    required String user,
+    required String password,
+    required bool keep,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(server, serializer);
+          sse_encode_String(user, serializer);
+          sse_encode_String(password, serializer);
+          sse_encode_bool(keep, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 50)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_problem,
+        ),
+        constMeta: kCrateApiLibrarySignInConstMeta,
+        argValues: [server, user, password, keep],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLibrarySignInConstMeta => const TaskConstMeta(
+    debugName: "sign_in",
+    argNames: ["server", "user", "password", "keep"],
+  );
+
+  @override
   Future<void> crateApiLibraryStartRepository({required String path}) {
     return handler.executeNormal(
       NormalTask(
@@ -1997,7 +2037,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 51,
             port: port_,
           );
         },
@@ -2025,7 +2065,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 52,
             port: port_,
           );
         },
@@ -2170,6 +2210,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_i_64(raw);
+  }
+
+  @protected
+  SignInAsk dco_decode_box_autoadd_sign_in_ask(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_sign_in_ask(raw);
   }
 
   @protected
@@ -2585,6 +2631,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SignInAsk? dco_decode_opt_box_autoadd_sign_in_ask(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_sign_in_ask(raw);
+  }
+
+  @protected
   StashInfo? dco_decode_opt_box_autoadd_stash_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_stash_info(raw);
@@ -2625,12 +2677,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Problem dco_decode_problem(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return Problem(
       kind: dco_decode_problem_kind(arr[0]),
       message: dco_decode_String(arr[1]),
       detail: dco_decode_String(arr[2]),
+      ask: dco_decode_opt_box_autoadd_sign_in_ask(arr[3]),
     );
   }
 
@@ -2702,6 +2755,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Side dco_decode_side(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return Side.values[raw as int];
+  }
+
+  @protected
+  SignInAsk dco_decode_sign_in_ask(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return SignInAsk(
+      server: dco_decode_String(arr[0]),
+      user: dco_decode_String(arr[1]),
+      wrong: dco_decode_bool(arr[2]),
+      denied: dco_decode_bool(arr[3]),
+      canKeep: dco_decode_bool(arr[4]),
+    );
   }
 
   @protected
@@ -2905,6 +2973,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_i_64(deserializer));
+  }
+
+  @protected
+  SignInAsk sse_decode_box_autoadd_sign_in_ask(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_sign_in_ask(deserializer));
   }
 
   @protected
@@ -3446,6 +3520,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SignInAsk? sse_decode_opt_box_autoadd_sign_in_ask(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_sign_in_ask(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   StashInfo? sse_decode_opt_box_autoadd_stash_info(
     SseDeserializer deserializer,
   ) {
@@ -3506,7 +3593,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_kind = sse_decode_problem_kind(deserializer);
     var var_message = sse_decode_String(deserializer);
     var var_detail = sse_decode_String(deserializer);
-    return Problem(kind: var_kind, message: var_message, detail: var_detail);
+    var var_ask = sse_decode_opt_box_autoadd_sign_in_ask(deserializer);
+    return Problem(
+      kind: var_kind,
+      message: var_message,
+      detail: var_detail,
+      ask: var_ask,
+    );
   }
 
   @protected
@@ -3589,6 +3682,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return Side.values[inner];
+  }
+
+  @protected
+  SignInAsk sse_decode_sign_in_ask(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_server = sse_decode_String(deserializer);
+    var var_user = sse_decode_String(deserializer);
+    var var_wrong = sse_decode_bool(deserializer);
+    var var_denied = sse_decode_bool(deserializer);
+    var var_canKeep = sse_decode_bool(deserializer);
+    return SignInAsk(
+      server: var_server,
+      user: var_user,
+      wrong: var_wrong,
+      denied: var_denied,
+      canKeep: var_canKeep,
+    );
   }
 
   @protected
@@ -3799,6 +3909,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_sign_in_ask(
+    SignInAsk self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_sign_in_ask(self, serializer);
   }
 
   @protected
@@ -4236,6 +4355,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_sign_in_ask(
+    SignInAsk? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_sign_in_ask(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_stash_info(
     StashInfo? self,
     SseSerializer serializer,
@@ -4298,6 +4430,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_problem_kind(self.kind, serializer);
     sse_encode_String(self.message, serializer);
     sse_encode_String(self.detail, serializer);
+    sse_encode_opt_box_autoadd_sign_in_ask(self.ask, serializer);
   }
 
   @protected
@@ -4353,6 +4486,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_side(Side self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_sign_in_ask(SignInAsk self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.server, serializer);
+    sse_encode_String(self.user, serializer);
+    sse_encode_bool(self.wrong, serializer);
+    sse_encode_bool(self.denied, serializer);
+    sse_encode_bool(self.canKeep, serializer);
   }
 
   @protected

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BranchInfo {
@@ -623,14 +623,19 @@ class Problem implements FrbException {
   final String message;
   final String detail;
 
+  /// The server to sign in to, when a username and password could help.
+  final SignInAsk? ask;
+
   const Problem({
     required this.kind,
     required this.message,
     required this.detail,
+    this.ask,
   });
 
   @override
-  int get hashCode => kind.hashCode ^ message.hashCode ^ detail.hashCode;
+  int get hashCode =>
+      kind.hashCode ^ message.hashCode ^ detail.hashCode ^ ask.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -639,7 +644,8 @@ class Problem implements FrbException {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           message == other.message &&
-          detail == other.detail;
+          detail == other.detail &&
+          ask == other.ask;
 }
 
 enum ProblemKind {
@@ -796,6 +802,51 @@ class RepoState {
 }
 
 enum Side { ours, theirs, both }
+
+/// A server that wants to know who you are.
+class SignInAsk {
+  /// Such as `https://example.com:8080`.
+  final String server;
+
+  /// The username, when the address has one.
+  final String user;
+
+  /// It got a username and password, and they were wrong.
+  final bool wrong;
+
+  /// It knows who you are, but you may not do this.
+  final bool denied;
+
+  /// Git has a place to keep passwords for this server.
+  final bool canKeep;
+
+  const SignInAsk({
+    required this.server,
+    required this.user,
+    required this.wrong,
+    required this.denied,
+    required this.canKeep,
+  });
+
+  @override
+  int get hashCode =>
+      server.hashCode ^
+      user.hashCode ^
+      wrong.hashCode ^
+      denied.hashCode ^
+      canKeep.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SignInAsk &&
+          runtimeType == other.runtimeType &&
+          server == other.server &&
+          user == other.user &&
+          wrong == other.wrong &&
+          denied == other.denied &&
+          canKeep == other.canKeep;
+}
 
 class StashInfo {
   final int count;

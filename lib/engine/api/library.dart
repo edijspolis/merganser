@@ -34,6 +34,20 @@ Future<void> startRepository({required String path}) =>
 Future<String> makeSample({required String folder}) =>
     RustLib.instance.api.crateApiLibraryMakeSample(folder: folder);
 
+/// Uses this name and password for a server until the app closes. With `keep`, git's own password store gets them too,
+/// once they have worked.
+void signIn({
+  required String server,
+  required String user,
+  required String password,
+  required bool keep,
+}) => RustLib.instance.api.crateApiLibrarySignIn(
+  server: server,
+  user: user,
+  password: password,
+  keep: keep,
+);
+
 /// The folder name a clone of `url` gets, or nothing when that isn't an address.
 String? cloneName({required String url}) =>
     RustLib.instance.api.crateApiLibraryCloneName(url: url);

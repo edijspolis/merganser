@@ -37,7 +37,7 @@ use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 flutter_rust_bridge::frb_generated_boilerplate!(default_stream_sink_codec = SseCodec, default_rust_opaque = RustOpaqueMoi, default_rust_auto_opaque = RustAutoOpaqueMoi,);
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1317753979;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1177839109;
 
 // Section: executor
 
@@ -1536,6 +1536,28 @@ fn wire__crate__api__library__peek_repository_impl(
         },
     )
 }
+fn wire__crate__api__library__sign_in_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo { debug_name: "sign_in", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync },
+        move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_server = <String>::sse_decode(&mut deserializer);
+            let api_user = <String>::sse_decode(&mut deserializer);
+            let api_password = <String>::sse_decode(&mut deserializer);
+            let api_keep = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::types::Problem>((move || {
+                let output_ok = crate::api::library::sign_in(api_server, api_user, api_password, api_keep)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__library__start_repository_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2179,6 +2201,17 @@ impl SseDecode for Option<i64> {
     }
 }
 
+impl SseDecode for Option<crate::api::types::SignInAsk> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::types::SignInAsk>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::types::StashInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2239,7 +2272,8 @@ impl SseDecode for crate::api::types::Problem {
         let mut var_kind = <crate::api::types::ProblemKind>::sse_decode(deserializer);
         let mut var_message = <String>::sse_decode(deserializer);
         let mut var_detail = <String>::sse_decode(deserializer);
-        return crate::api::types::Problem { kind: var_kind, message: var_message, detail: var_detail };
+        let mut var_ask = <Option<crate::api::types::SignInAsk>>::sse_decode(deserializer);
+        return crate::api::types::Problem { kind: var_kind, message: var_message, detail: var_detail, ask: var_ask };
     }
 }
 
@@ -2344,6 +2378,18 @@ impl SseDecode for crate::api::types::Side {
             2 => crate::api::types::Side::Both,
             _ => unreachable!("Invalid variant for Side: {}", inner),
         };
+    }
+}
+
+impl SseDecode for crate::api::types::SignInAsk {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_server = <String>::sse_decode(deserializer);
+        let mut var_user = <String>::sse_decode(deserializer);
+        let mut var_wrong = <bool>::sse_decode(deserializer);
+        let mut var_denied = <bool>::sse_decode(deserializer);
+        let mut var_canKeep = <bool>::sse_decode(deserializer);
+        return crate::api::types::SignInAsk { server: var_server, user: var_user, wrong: var_wrong, denied: var_denied, can_keep: var_canKeep };
     }
 }
 
@@ -2466,8 +2512,8 @@ fn pde_ffi_dispatcher_primary_impl(
         47 => wire__crate__api__library__make_sample_impl(port, ptr, rust_vec_len, data_len),
         48 => wire__crate__api__session__open_session_impl(port, ptr, rust_vec_len, data_len),
         49 => wire__crate__api__library__peek_repository_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__library__start_repository_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__library__trust_folder_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__library__start_repository_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__library__trust_folder_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2491,6 +2537,7 @@ fn pde_ffi_dispatcher_sync_impl(
         31 => wire__crate__api__session__Session_progress_impl(ptr, rust_vec_len, data_len),
         40 => wire__crate__api__session__Session_stop_impl(ptr, rust_vec_len, data_len),
         45 => wire__crate__api__library__clone_name_impl(ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__library__sign_in_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2884,7 +2931,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::PeekRow> for crate::ap
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::types::Problem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [self.kind.into_into_dart().into_dart(), self.message.into_into_dart().into_dart(), self.detail.into_into_dart().into_dart()].into_dart()
+        [self.kind.into_into_dart().into_dart(), self.message.into_into_dart().into_dart(), self.detail.into_into_dart().into_dart(), self.ask.into_into_dart().into_dart()].into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::Problem {}
@@ -3010,6 +3057,25 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::Side {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::Side {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::types::Side> for crate::api::types::Side {
     fn into_into_dart(self) -> crate::api::types::Side {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::SignInAsk {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.server.into_into_dart().into_dart(),
+            self.user.into_into_dart().into_dart(),
+            self.wrong.into_into_dart().into_dart(),
+            self.denied.into_into_dart().into_dart(),
+            self.can_keep.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::SignInAsk {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::SignInAsk> for crate::api::types::SignInAsk {
+    fn into_into_dart(self) -> crate::api::types::SignInAsk {
         self
     }
 }
@@ -3584,6 +3650,16 @@ impl SseEncode for Option<i64> {
     }
 }
 
+impl SseEncode for Option<crate::api::types::SignInAsk> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::types::SignInAsk>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::types::StashInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3639,6 +3715,7 @@ impl SseEncode for crate::api::types::Problem {
         <crate::api::types::ProblemKind>::sse_encode(self.kind, serializer);
         <String>::sse_encode(self.message, serializer);
         <String>::sse_encode(self.detail, serializer);
+        <Option<crate::api::types::SignInAsk>>::sse_encode(self.ask, serializer);
     }
 }
 
@@ -3740,6 +3817,17 @@ impl SseEncode for crate::api::types::Side {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::types::SignInAsk {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.server, serializer);
+        <String>::sse_encode(self.user, serializer);
+        <bool>::sse_encode(self.wrong, serializer);
+        <bool>::sse_encode(self.denied, serializer);
+        <bool>::sse_encode(self.can_keep, serializer);
     }
 }
 

@@ -5,6 +5,7 @@ pub mod diff;
 pub mod fault;
 pub mod graph;
 pub mod history;
+pub mod keys;
 pub mod lex;
 pub mod library;
 pub mod ops;

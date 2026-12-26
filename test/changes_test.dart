@@ -43,6 +43,21 @@ void main() {
     await lab.close();
   });
 
+  testWidgets('keeps files unticked that are drawn before they are read again', (t) async {
+    final lab = await open(t);
+    await lab.git(['add', 'src']);
+    lab.desk.ticks.clear();
+    // drawing asks for every tick, and must not decide any
+    expect(lab.desk.ticked, 4);
+    await lab.refresh();
+    expect([
+      for (final c in lab.desk.changes!)
+        if (lab.desk.ticksOf(c).on) c.file.path,
+    ], isNot(contains('notes.txt')));
+    expect(lab.desk.ticked, 3);
+    await lab.close();
+  });
+
   testWidgets('amends the last commit, and takes it back', (t) async {
     final lab = await open(t);
     const old = 'Warn crews 40 minutes before the tide turns';

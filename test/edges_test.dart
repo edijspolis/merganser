@@ -156,7 +156,7 @@ void main() {
     final at = lab.motion.seconds;
     await lab.rest();
     expect((lab.motion.still, lab.motion.seconds), (true, at));
-    expect((Settings('${lab.folder.path}/settings')..load()).stillWater, true);
+    await lab.until(() => (Settings('${lab.folder.path}/settings')..load()).stillWater, 'the settings to be written');
     await lab.close();
   });
 

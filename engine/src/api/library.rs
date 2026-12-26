@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use flutter_rust_bridge::frb;
 
 use super::types::{Problem, RepoPeek};
-use crate::git::{cli::Stop, library, ops, repo::Repo, sample};
+use crate::git::{cli::Stop, keys, library, ops, repo::Repo, sample};
 
 /// Finds the repositories in a folder and a few levels below it.
 pub fn find_repositories(folder: String, deep: u32) -> Vec<String> {
@@ -31,6 +31,13 @@ pub fn start_repository(path: String) -> Result<(), Problem> {
 pub fn make_sample(folder: String) -> Result<String, Problem> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     Ok(sample::create(Path::new(&folder), now)?.to_string_lossy().into_owned())
+}
+
+/// Uses this name and password for a server until the app closes. With `keep`, git's own password store gets them too,
+/// once they have worked.
+#[frb(sync)]
+pub fn sign_in(server: String, user: String, password: String, keep: bool) -> Result<(), Problem> {
+    Ok(keys::sign_in(&server, &user, &password, keep)?)
 }
 
 /// The folder name a clone of `url` gets, or nothing when that isn't an address.

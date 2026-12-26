@@ -10,7 +10,7 @@ use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
 use super::repo::{doing, Repo};
-use super::{Fault, FaultKind, Outcome};
+use super::{keys, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -299,7 +299,7 @@ pub fn undo(repo: &Repo, step: &Undo) -> Outcome<()> {
 
 /// Asks every server what is new.
 pub fn fetch(repo: &Repo, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<()> {
-    cli::watched(git(&repo.root).args(["fetch", "--all", "--progress"]), stop, |s| step(progress(s).unwrap_or(0.0)))?;
+    keys::talk(&repo.root, &["fetch", "--all", "--progress"], stop, |s| step(progress(s).unwrap_or(0.0)))?;
     Ok(())
 }
 
@@ -309,9 +309,8 @@ pub fn pull(repo: &Repo, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<Join
     let (before, branch, lib) = (repo.head_id()?, repo.here()?, repo.gix()?);
     let config = lib.config_snapshot();
     let set = ["pull.rebase".to_string(), "pull.ff".into(), format!("branch.{branch}.rebase")].iter().any(|k| config.string(k.as_str()).is_some());
-    let mut c = git(&repo.root);
-    c.args(["pull", "--no-edit", "--progress"]).args((!set).then_some("--no-rebase"));
-    match cli::watched(&mut c, stop, |s| step(progress(s).unwrap_or(0.0))) {
+    let args = ["pull", "--no-edit", "--progress", "--no-rebase"];
+    match keys::talk(&repo.root, if set { &args[..3] } else { &args }, stop, |s| step(progress(s).unwrap_or(0.0))) {
         Ok(ran) => joined(repo, before, ran),
         Err(_) if doing(&repo.gix()?).is_some() => Ok(Joined::Clash),
         Err(fault) => Err(fault),
@@ -346,9 +345,9 @@ impl Way {
     }
 
     fn send(&self, repo: &Repo, args: &[String], stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<String> {
-        let mut c = git(&repo.root);
-        c.args(["push", "--progress"]).args(args).arg(&self.remote).arg(format!("refs/heads/{}:{}", self.branch, self.to));
-        cli::watched(&mut c, stop, |s| step(progress(s).unwrap_or(0.0)))?;
+        let what = format!("refs/heads/{}:{}", self.branch, self.to);
+        let all: Vec<&str> = ["push", "--progress"].into_iter().chain(args.iter().map(String::as_str)).chain([self.remote.as_str(), &what]).collect();
+        keys::talk(&repo.root, &all, stop, |s| step(progress(s).unwrap_or(0.0)))?;
         Ok(format!("{}/{}", self.remote, self.to.trim_start_matches("refs/heads/")))
     }
 }
@@ -416,7 +415,7 @@ pub fn clone(url: &str, parent: &Path, stop: &Stop, mut step: impl FnMut(f64)) -
         return Err(Fault::other(format!("There is already something called {name} in {}.", parent.display())));
     }
     std::fs::create_dir_all(parent)?;
-    let ran = cli::watched(git(parent).args(["clone", "--progress", "--", url]).arg(&to), stop, |s| {
+    let ran = keys::talk(parent, &["clone", "--progress", "--", url, &name], stop, |s| {
         if let Some(p) = progress(s) {
             step(p);
         }

@@ -16,6 +16,7 @@ class Field extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.autofocus = false,
+    this.secret = false,
     this.lines = 1,
     this.padding = EdgeInsets.zero,
     this.enabled = true,
@@ -28,6 +29,9 @@ class Field extends StatelessWidget {
   final FocusNode? focus;
   final ValueChanged<String>? onChanged, onSubmitted;
   final bool autofocus, enabled;
+
+  /// Shows dots in place of what you type.
+  final bool secret;
   final int lines;
   final EdgeInsets padding;
 
@@ -43,6 +47,9 @@ class Field extends StatelessWidget {
         focusNode: focus,
         autofocus: autofocus,
         enabled: enabled,
+        obscureText: secret,
+        autocorrect: !secret,
+        enableSuggestions: !secret,
         minLines: lines,
         maxLines: lines,
         style: base,
