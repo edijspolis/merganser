@@ -11,6 +11,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'file_sheet.dart';
+import 'tags.dart';
 
 /// How large the headings on paper are.
 double headingSize(BuildContext context) {
@@ -149,6 +150,12 @@ class _CommitSheetState extends State<CommitSheet> {
   }
 
   Widget _about(BuildContext context, CommitInfo info) {
+    final row = widget.desk.rowOf(info.id);
+    final tags = [
+      if (row != null)
+        for (final r in widget.desk.row(row).refs)
+          if (r.kind == RefKind.tag) r.name,
+    ];
     final desk = widget.desk, body = info.body.trim(), long = body.length > 420 || '\n'.allMatches(body).length > 6;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -197,6 +204,35 @@ class _CommitSheetState extends State<CommitSheet> {
             ),
           ],
         ),
+        if (tags.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          SelectionOff(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final t in tags.length > 9 ? tags.take(8) : tags)
+                  Tap(
+                    onTap: () => showTags(context, widget.shell, find: t),
+                    label: 'Tag $t',
+                    tip: 'Show this tag',
+                    color: Ink.soft,
+                    radius: 10,
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    center: true,
+                    child: Text(
+                      t,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Type.ui(size: 14, weight: FontWeight.w600, color: Ink.ink),
+                    ),
+                  ),
+                if (tags.length > 9) QuietButton('${tags.length - 8} more', height: 32, onTap: () => showTags(context, widget.shell)),
+              ],
+            ),
+          ),
+        ],
         if (body.isNotEmpty) ...[
           const SizedBox(height: 18),
           Text(
@@ -226,6 +262,10 @@ class _CommitSheetState extends State<CommitSheet> {
               PaperButton(
                 'Branch from here',
                 onTap: desk.busy != null ? null : () => widget.shell.askBranch(at: info.id, from: info.title),
+              ),
+              PaperButton(
+                'Tag it',
+                onTap: desk.busy != null ? null : () => widget.shell.askTag(at: info.id, from: info.title),
               ),
             ],
           ),

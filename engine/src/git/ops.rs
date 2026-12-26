@@ -10,7 +10,7 @@ use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
 use super::repo::{doing, Repo};
-use super::{branches, keys, stashes, Fault, FaultKind, Outcome};
+use super::{branches, keys, stashes, tags, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +33,10 @@ pub enum Undo {
     Branch { name: String, id: ObjectId, follows: Option<(String, String)> },
     /// Put a deleted branch back on the server.
     There { remote: String, to: String, id: ObjectId },
+    /// Put a deleted tag back.
+    Tag { name: String, id: ObjectId },
+    /// Take a new tag away.
+    Untag { name: String, id: ObjectId },
     /// Give a branch its old name.
     Rename { name: String, to: String },
     /// Move a branch you're not on back to where it was.
@@ -275,6 +279,8 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
             keys::talk(&repo.root, &["push", "--progress", remote, &format!("{id}:{to}")], stop, |_| {})?;
             Ok(())
         }
+        Undo::Tag { name, id } => tags::put_back(repo, name, *id),
+        Undo::Untag { name, id } => tags::untag(repo, name, *id),
         Undo::Rename { name, to } => {
             cli::done(git(&repo.root).args(["branch", "-m", "--", name, to]), None)?;
             Ok(())

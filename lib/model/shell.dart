@@ -212,6 +212,53 @@ class Shell extends ChangeNotifier {
     ),
   );
 
+  /// Asks for the name of a tag, for the last commit or another one.
+  void askTag({String? at, String? from}) {
+    final d = desk!, commit = at ?? d.state.head, remote = d.state.remote;
+    if (commit == null) return;
+    ask?.call(
+      Question(
+        title: from == null ? 'Tag the last commit' : 'Tag this commit',
+        note: from == null ? 'The name stays on this commit, also when you go on from here.' : 'The name stays on "$from".',
+        fields: const [('Name', ''), ('Message, if you like', '')],
+        check: remote == null ? null : 'Push it to $remote, too',
+        checked: false,
+        button: 'Tag it',
+        onDone: (answers, push) async {
+          final name = answers.first.trim().replaceAll(RegExp(r'\s+'), '-');
+          if (name.isEmpty) return 'Write a name first.';
+          try {
+            if ((await d.session.tags()).any((t) => t.name == name)) return 'There already is a tag called $name.';
+          } on Problem catch (p) {
+            return p.message;
+          }
+          unawaited(d.newTag(name, at: commit, message: answers.last.trim(), push: push));
+          return null;
+        },
+      ),
+    );
+  }
+
+  /// Deletes a tag. When there is a server, you decide about the tag there first.
+  void askDeleteTag(TagInfo t) {
+    final d = desk!, remote = d.state.remote;
+    if (remote == null) return unawaited(d.deleteTag(t));
+    ask?.call(
+      Question(
+        title: 'Delete ${t.name}?',
+        note: 'Only the name goes away, and the commit stays. You can undo this right after.',
+        fields: const [],
+        check: 'Delete it on $remote, too, for everyone',
+        checked: false,
+        button: 'Delete',
+        onDone: (_, there) async {
+          unawaited(d.deleteTag(t, server: there));
+          return null;
+        },
+      ),
+    );
+  }
+
   void askRename(BranchInfo b) => ask?.call(
     Question(
       title: 'Rename ${b.name}',

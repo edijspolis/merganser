@@ -80,10 +80,20 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<int> deleteStashes({required List<String> ids});
 
+  /// Deletes a tag here, and on `server` if that is given.
+  Future<DeletedInfo> deleteTag({
+    required String name,
+    required String id,
+    String? server,
+  });
+
   /// Throws the changes to these files away.
   Future<int?> discard({required List<FileInfo> files});
 
   Future<void> fetch();
+
+  /// Gets the tags of a server that aren't here yet.
+  Future<void> fetchTags({required String server});
 
   /// The commits that changed a file, up to `from` or to where you are.
   /// In a large repository this can take a while, so asking for something else about a file ends it.
@@ -116,6 +126,13 @@ abstract class Session implements RustOpaqueInterface {
   /// Starts a branch at `at`, or where you are, and switches to it.
   Future<int> newBranch({required String name, String? at});
 
+  /// Tags a commit, with a message or without.
+  Future<int> newTag({
+    required String name,
+    required String commit,
+    required String message,
+  });
+
   String path();
 
   /// How far the running fetch, pull or push is, from 0 to 1.
@@ -138,6 +155,8 @@ abstract class Session implements RustOpaqueInterface {
   /// Replaces the branch on the server by the current one, as long as it still ends at `tip`.
   Future<String> pushOver({required String tip});
 
+  Future<void> pushTags({required String server, required List<String> names});
+
   /// Moves the commits only the current branch has on top of another one.
   Future<JoinResult> rebase({
     required String name,
@@ -148,6 +167,8 @@ abstract class Session implements RustOpaqueInterface {
   Future<int> renameBranch({required String name, required String to});
 
   Future<JoinResult> revert({required String id, required bool isMerge});
+
+  Future<List<ServerTag>> serverTags({required String server});
 
   /// Tells git who is committing, in this repository or in all of them.
   Future<void> setIdentity({
@@ -185,6 +206,9 @@ abstract class Session implements RustOpaqueInterface {
     required bool remoteOnly,
     required bool stashFirst,
   });
+
+  /// All tags on commits, newest first.
+  Future<List<TagInfo>> tags();
 
   Future<void> undo({required int step});
 

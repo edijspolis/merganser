@@ -7,7 +7,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, ops, repo::Repo, repo::Snapshot, stashes, status, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, ops, repo::Repo, repo::Snapshot, stashes, status, tags, Fault};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -50,6 +50,7 @@ impl Look {
             remote: s.remote.clone(),
             underway: s.doing.map(Into::into),
             stashes: s.stashes.iter().map(Into::into).collect(),
+            tags: s.tags,
             hidden: s.hidden,
             commits: self.history.graph.len() as u32,
             complete: self.history.graph.complete,
@@ -258,6 +259,43 @@ impl Session {
     pub fn revert(&self, id: String, is_merge: bool) -> Result<JoinResult, Problem> {
         let _turn = self.turn();
         Ok(self.joined(ops::revert(&self.repo, &id, is_merge)?))
+    }
+
+    /// All tags on commits, newest first.
+    pub fn tags(&self) -> Result<Vec<TagInfo>, Problem> {
+        Ok(tags::list(&self.repo)?.into_iter().map(Into::into).collect())
+    }
+
+    /// Tags a commit, with a message or without.
+    pub fn new_tag(&self, name: String, commit: String, message: String) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        Ok(self.remember(tags::make(&self.repo, &name, id_of(&commit)?, &message)?))
+    }
+
+    /// Deletes a tag here, and on `server` if that is given.
+    pub fn delete_tag(&self, name: String, id: String, server: Option<String>) -> Result<DeletedInfo, Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        let gone = tags::delete(&self.repo, &name, id_of(&id)?, server.as_deref(), &stop)?;
+        Ok(DeletedInfo { undo: self.remember(gone.undo), names: gone.names, trouble: gone.trouble.map(Into::into) })
+    }
+
+    pub fn server_tags(&self, server: String) -> Result<Vec<ServerTag>, Problem> {
+        let stop = self.fresh_stop();
+        Ok(tags::on_server(&self.repo, &server, &stop)?.into_iter().map(|(name, id)| ServerTag { name, id: id.to_string() }).collect())
+    }
+
+    pub fn push_tags(&self, server: String, names: Vec<String>) -> Result<(), Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(tags::push(&self.repo, &server, &names, &stop, |p| self.step(p))?)
+    }
+
+    /// Gets the tags of a server that aren't here yet.
+    pub fn fetch_tags(&self, server: String) -> Result<(), Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(tags::fetch(&self.repo, &server, &stop, |p| self.step(p))?)
     }
 
     /// Puts all changes aside. Nothing comes back when there were none.

@@ -12,6 +12,7 @@ import '../model/shell.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
 import 'history.dart';
+import 'tags.dart';
 
 /// Where a branch stands, in two or three words.
 String branchNote(BranchInfo b, Desk desk) {
@@ -198,6 +199,7 @@ class _BranchesState extends State<_Branches> {
                 runSpacing: 8,
                 children: [
                   if (desk.state.head != null) PaperButton('New branch', onTap: () => _close(shell.askBranch)),
+                  PaperButton(desk.state.tags == 0 ? 'Tags' : plural(desk.state.tags, 'tag'), onTap: () => _close(() => showTags(context, shell))),
                   if (done > 0) PaperButton('Clean up $done merged', onTap: () => _close(shell.askCleanUp)),
                 ],
               ),

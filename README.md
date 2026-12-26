@@ -10,6 +10,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   Or amend the last commit: change its message, or add the ticked files to it.
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
   Open it from a file in History or Changes, or find any file with Ctrl+K.
+- **Tags** (Ctrl+T): name a commit, with a message if you like, and find any tag again. Compare them with the server's, push
+  yours, get the missing ones, and delete them here or there.
 - **Stashes**: everything you put aside, from the button under the commit message. Look inside, bring any of them back,
   keep a copy, open one on a new branch, or delete it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it.
@@ -42,8 +44,9 @@ merganser` takes it off again; your settings stay in `~/.local/share/merganser`.
 
 | | |
 |---|---|
-| Ctrl+K | Find a commit, a branch, a file or something to do |
+| Ctrl+K | Find a commit, a branch, a tag, a file or something to do |
 | Ctrl+B | All branches |
+| Ctrl+T | All tags |
 | Ctrl+F | Filter the commits, Enter goes to the next one |
 | Ctrl+1, 2, 3 | History, Changes, Merge |
 | Ctrl+0 | Repositories |

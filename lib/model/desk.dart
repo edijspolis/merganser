@@ -759,6 +759,50 @@ class Desk extends ChangeNotifier {
     });
   }
 
+  // ---- tags ----
+
+  /// The tags the server has and what they point to, once you asked for them.
+  Map<String, String>? serverTags;
+
+  /// Tags a commit, and with [push] sends the tag to the server as well.
+  Future<void> newTag(String name, {required String at, String message = '', bool push = false}) async {
+    int? step;
+    await _run(push ? 'Pushing' : 'Working', () async {
+      // after signing in this runs again, and by then the tag is there
+      step ??= await session.newTag(name: name, commit: at, message: message);
+      await refresh();
+      if (!push) return say(Message('Tagged it $name', action: 'Undo', onAction: () => undo(step!)));
+      await session.pushTags(server: state.remote!, names: [name]);
+      say(Message('Tagged it $name and pushed that to ${state.remote}'));
+    }, instead: (p) => step == null ? null : Message('Tagged it $name, but it isn\'t on ${state.remote}. ${p.message}', detail: p.detail, trouble: true));
+  }
+
+  /// Deletes a tag, and with [server] also there.
+  Future<void> deleteTag(TagInfo t, {bool server = false}) => _run(server ? 'Deleting' : 'Working', () async {
+    final gone = await session.deleteTag(name: t.name, id: t.id, server: server ? state.remote : null);
+    await refresh();
+    final trouble = gone.trouble, what = gone.names.join(' and ');
+    say(Message(trouble == null ? 'Deleted $what' : 'Deleted $what. ${trouble.message}', detail: trouble?.detail ?? '', trouble: trouble != null, action: 'Undo', onAction: () => undo(gone.undo)));
+  });
+
+  Future<void> pushTags(List<String> names) => _run('Pushing', () async {
+    final to = state.remote!;
+    await session.pushTags(server: to, names: names);
+    say(Message('Pushed ${names.length == 1 ? names.single : plural(names.length, 'tag')} to $to'));
+  });
+
+  Future<void> fetchTags() => _run('Fetching', () async {
+    final from = state.remote!, before = state.tags;
+    await session.fetchTags(server: from);
+    await refresh();
+    say(Message(state.tags > before ? 'Got ${plural(state.tags - before, 'tag')} from $from' : 'No new tags on $from'));
+  });
+
+  /// Asks the server which tags it has. False when there is no answer yet.
+  Future<bool> compareTags() => _run('Asking', () async {
+    serverTags = {for (final t in await session.serverTags(server: state.remote!)) t.name: t.id};
+  });
+
   // ---- the server ----
 
   int get ahead => here?.ahead ?? 0;

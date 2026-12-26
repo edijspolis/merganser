@@ -52,7 +52,7 @@ pub fn rename(repo: &Repo, name: &str, to: &str) -> Outcome<Undo> {
     Ok(Undo::Rename { name: to.into(), to: name.into() })
 }
 
-fn at(repo: &Repo, full: &str) -> Outcome<Option<ObjectId>> {
+pub(super) fn at(repo: &Repo, full: &str) -> Outcome<Option<ObjectId>> {
     let ran = cli::run(look(&repo.root).args(["rev-parse", "--verify", "--quiet", full]), None)?;
     Ok(ObjectId::from_hex(ran.text().as_bytes()).ok())
 }
@@ -117,15 +117,23 @@ fn delete_there(repo: &Repo, name: &str, stop: &Stop) -> Outcome<Option<Undo>> {
     let ours = format!("refs/remotes/{name}");
     let Some(id) = at(repo, &ours)? else { return Ok(None) };
     let full = format!("refs/heads/{branch}");
+    if delete_ref(repo, remote, &full, id, name, stop)? {
+        return Ok(Some(Undo::There { remote: remote.clone(), to: full, id }));
+    }
+    cli::done(git(&repo.root).args(["update-ref", "-d", &ours]), None)?;
+    Ok(None)
+}
+
+/// Deletes a branch or tag on a server, as long as it still is at `id`. False means that it was gone already.
+pub(super) fn delete_ref(repo: &Repo, remote: &str, full: &str, id: ObjectId, name: &str, stop: &Stop) -> Outcome<bool> {
     let lease = format!("--force-with-lease={full}:{id}");
     match keys::talk(&repo.root, &["push", "--progress", &lease, remote, &format!(":{full}")], stop, |_| {}) {
-        Ok(_) => Ok(Some(Undo::There { remote: remote.clone(), to: full, id })),
-        Err(f) if f.kind == FaultKind::Stopped || f.kind == FaultKind::SignIn || f.kind == FaultKind::Offline => Err(f),
+        Ok(_) => Ok(true),
+        Err(f) if matches!(f.kind, FaultKind::Stopped | FaultKind::SignIn | FaultKind::Offline) => Err(f),
         Err(f) => {
             // maybe someone else was faster
-            if keys::talk(&repo.root, &["ls-remote", remote, &full], stop, |_| {})?.text().is_empty() {
-                cli::done(git(&repo.root).args(["update-ref", "-d", &ours]), None)?;
-                return Ok(None);
+            if keys::talk(&repo.root, &["ls-remote", remote, full], stop, |_| {})?.text().is_empty() {
+                return Ok(false);
             }
             Err(if f.kind == FaultKind::Behind {
                 Fault { kind: FaultKind::Stale, message: format!("Someone changed {name} in the meantime, so it is still there. Fetch to see what's new."), ..f }

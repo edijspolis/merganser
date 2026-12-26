@@ -80,6 +80,8 @@ pub struct Snapshot {
     pub stashes: Vec<Stash>,
     /// Branches too old to be drawn.
     pub hidden: u32,
+    /// How many tags there are.
+    pub tags: u32,
     pub history: Arc<History>,
 }
 
@@ -334,7 +336,7 @@ impl Repo {
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(history.clone());
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
-        Ok(Snapshot { head, branches, remote, doing: doing(&repo), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, history })
+        Ok(Snapshot { head, branches, remote, doing: doing(&repo), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, tags: tags.len() as u32, history })
     }
 
     /// The commits that were amended on a branch, as they were before, and where it was right before each rebase.

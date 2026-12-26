@@ -15,5 +15,6 @@ pub mod repo;
 pub mod sample;
 pub mod stashes;
 pub mod status;
+pub mod tags;
 
 pub use fault::{Fault, FaultKind, Outcome};

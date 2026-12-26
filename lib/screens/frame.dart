@@ -19,6 +19,7 @@ import 'header.dart';
 import 'history.dart';
 import 'merge.dart';
 import 'repositories.dart';
+import 'tags.dart';
 
 /// The whole window: water on the left, a sheet of paper on the right that is as wide as the screen needs.
 class Frame extends StatefulWidget {
@@ -123,6 +124,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         _screen == Screen.history && desk!.count > 0 ? _filterFocus.requestFocus() : showFind(context, shell, _list);
       case LogicalKeyboardKey.keyB when desk != null && desk.state.branches.isNotEmpty:
         showBranches(context, shell, _list);
+      case LogicalKeyboardKey.keyT when desk?.state.head != null:
+        showTags(context, shell);
       case LogicalKeyboardKey.keyO:
         shell.chooseFolder();
       case LogicalKeyboardKey.digit1 when desk != null:

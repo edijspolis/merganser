@@ -245,10 +245,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RefName> dco_decode_list_ref_name(dynamic raw);
 
   @protected
+  List<ServerTag> dco_decode_list_server_tag(dynamic raw);
+
+  @protected
   List<Side> dco_decode_list_side(dynamic raw);
 
   @protected
   List<StashInfo> dco_decode_list_stash_info(dynamic raw);
+
+  @protected
+  List<TagInfo> dco_decode_list_tag_info(dynamic raw);
 
   @protected
   List<TickedFile> dco_decode_list_ticked_file(dynamic raw);
@@ -302,6 +308,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RepoState dco_decode_repo_state(dynamic raw);
 
   @protected
+  ServerTag dco_decode_server_tag(dynamic raw);
+
+  @protected
   Side dco_decode_side(dynamic raw);
 
   @protected
@@ -309,6 +318,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StashInfo dco_decode_stash_info(dynamic raw);
+
+  @protected
+  TagInfo dco_decode_tag_info(dynamic raw);
 
   @protected
   TickedFile dco_decode_ticked_file(dynamic raw);
@@ -546,10 +558,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RefName> sse_decode_list_ref_name(SseDeserializer deserializer);
 
   @protected
+  List<ServerTag> sse_decode_list_server_tag(SseDeserializer deserializer);
+
+  @protected
   List<Side> sse_decode_list_side(SseDeserializer deserializer);
 
   @protected
   List<StashInfo> sse_decode_list_stash_info(SseDeserializer deserializer);
+
+  @protected
+  List<TagInfo> sse_decode_list_tag_info(SseDeserializer deserializer);
 
   @protected
   List<TickedFile> sse_decode_list_ticked_file(SseDeserializer deserializer);
@@ -605,6 +623,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RepoState sse_decode_repo_state(SseDeserializer deserializer);
 
   @protected
+  ServerTag sse_decode_server_tag(SseDeserializer deserializer);
+
+  @protected
   Side sse_decode_side(SseDeserializer deserializer);
 
   @protected
@@ -612,6 +633,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StashInfo sse_decode_stash_info(SseDeserializer deserializer);
+
+  @protected
+  TagInfo sse_decode_tag_info(SseDeserializer deserializer);
 
   @protected
   TickedFile sse_decode_ticked_file(SseDeserializer deserializer);
@@ -893,6 +917,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_ref_name(List<RefName> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_server_tag(
+    List<ServerTag> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_side(List<Side> self, SseSerializer serializer);
 
   @protected
@@ -900,6 +930,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<StashInfo> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_tag_info(List<TagInfo> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_ticked_file(
@@ -971,6 +1004,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_repo_state(RepoState self, SseSerializer serializer);
 
   @protected
+  void sse_encode_server_tag(ServerTag self, SseSerializer serializer);
+
+  @protected
   void sse_encode_side(Side self, SseSerializer serializer);
 
   @protected
@@ -978,6 +1014,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_stash_info(StashInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tag_info(TagInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_ticked_file(TickedFile self, SseSerializer serializer);

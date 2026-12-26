@@ -18,6 +18,7 @@ import 'commit_sheet.dart';
 import 'file_sheet.dart';
 import 'history.dart';
 import 'stashes.dart';
+import 'tags.dart';
 
 /// Finds commits, branches and things to do.
 Future<void> showFind(BuildContext context, Shell shell, GlobalKey<RiverListState> list) => showPaper(
@@ -51,6 +52,7 @@ class _FindState extends State<_Find> {
   final _text = TextEditingController();
   final _focus = FocusNode();
   List<_Item> _commits = const [], _files = const [];
+  List<TagInfo> _tags = const [];
   int _at = 0;
 
   Desk? get desk => widget.shell.desk;
@@ -59,6 +61,17 @@ class _FindState extends State<_Find> {
   void initState() {
     super.initState();
     _type('');
+    _readTags();
+  }
+
+  Future<void> _readTags() async {
+    if ((desk?.state.tags ?? 0) == 0) return;
+    try {
+      final all = await desk!.session.tags();
+      if (mounted) setState(() => _tags = all);
+    } on Problem catch (_) {
+      // the rest can still be found
+    }
   }
 
   @override
@@ -112,6 +125,8 @@ class _FindState extends State<_Find> {
           for (final b in others)
             if (b.fresh > 0) _Item('Rebase ${here.name} onto ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.rebaseOnto(b)),
         if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
+        if (d.state.head != null) _Item('Tag the last commit', 'Action', shell.askTag, also: 'new create version release'),
+        if (d.state.tags > 0 && words.isNotEmpty) _Item('Look at ${plural(d.state.tags, 'tag')}', 'Action', () => showTags(context, shell), also: 'all list tags'),
         if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
         if (d.state.stashes case [final s, ...]) ...[
           _Item('Bring back the stash', s.name, () => d.unstash(s)),
@@ -119,6 +134,7 @@ class _FindState extends State<_Find> {
         ],
       ]);
     }
+    if (words.isNotEmpty) all.addAll([for (final t in _tags) _Item(t.name, 'Tag', () => _show(t.commit))]);
     all.addAll([
       _Item('Open another repository', 'Action', shell.showLibrary),
       _Item('Open a folder', 'Action', shell.chooseFolder),
@@ -179,8 +195,8 @@ class _FindState extends State<_Find> {
                 controller: _text,
                 focus: _focus,
                 autofocus: true,
-                label: 'Find a commit, branch or action',
-                hint: 'Commit, branch, file or action',
+                label: 'Find a commit, branch, tag, file or action',
+                hint: 'Commit, branch, tag, file or action',
                 style: Type.display(26, weight: FontWeight.w500, height: 1.3, color: Ink.ink),
                 padding: const EdgeInsets.symmetric(horizontal: 28),
                 onChanged: _type,

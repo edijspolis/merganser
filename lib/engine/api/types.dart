@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `of`, `of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BlameInfo {
@@ -997,6 +997,9 @@ class RepoState {
   /// Newest first.
   final List<StashInfo> stashes;
 
+  /// How many tags there are.
+  final int tags;
+
   /// Old branches that aren't drawn.
   final int hidden;
   final int commits;
@@ -1013,6 +1016,7 @@ class RepoState {
     this.remote,
     this.underway,
     required this.stashes,
+    required this.tags,
     required this.hidden,
     required this.commits,
     required this.complete,
@@ -1028,6 +1032,7 @@ class RepoState {
       remote.hashCode ^
       underway.hashCode ^
       stashes.hashCode ^
+      tags.hashCode ^
       hidden.hashCode ^
       commits.hashCode ^
       complete.hashCode ^
@@ -1045,10 +1050,29 @@ class RepoState {
           remote == other.remote &&
           underway == other.underway &&
           stashes == other.stashes &&
+          tags == other.tags &&
           hidden == other.hidden &&
           commits == other.commits &&
           complete == other.complete &&
           widest == other.widest;
+}
+
+class ServerTag {
+  final String name;
+  final String id;
+
+  const ServerTag({required this.name, required this.id});
+
+  @override
+  int get hashCode => name.hashCode ^ id.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ServerTag &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          id == other.id;
 }
 
 enum Side { ours, theirs, both }
@@ -1126,6 +1150,52 @@ class StashInfo {
           id == other.id &&
           name == other.name &&
           branch == other.branch &&
+          time == other.time;
+}
+
+/// A name for a commit that stays where it is.
+class TagInfo {
+  final String name;
+
+  /// What the name points to: the commit, or a note with a message about it.
+  final String id;
+  final String commit;
+
+  /// What the commit says.
+  final String summary;
+
+  /// What was written about the tag itself.
+  final String? message;
+  final PlatformInt64 time;
+
+  const TagInfo({
+    required this.name,
+    required this.id,
+    required this.commit,
+    required this.summary,
+    this.message,
+    required this.time,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      id.hashCode ^
+      commit.hashCode ^
+      summary.hashCode ^
+      message.hashCode ^
+      time.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TagInfo &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          id == other.id &&
+          commit == other.commit &&
+          summary == other.summary &&
+          message == other.message &&
           time == other.time;
 }
 

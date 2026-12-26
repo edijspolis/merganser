@@ -1,6 +1,6 @@
 use flutter_rust_bridge::frb;
 
-use crate::git::{commit, conflict, diff, fault, files, history, keys, library, repo, stashes::Stash, status};
+use crate::git::{commit, conflict, diff, fault, files, history, keys, library, repo, stashes::Stash, status, tags};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -220,6 +220,32 @@ impl From<&Stash> for StashInfo {
     }
 }
 
+/// A name for a commit that stays where it is.
+#[derive(Debug, Clone)]
+pub struct TagInfo {
+    pub name: String,
+    /// What the name points to: the commit, or a note with a message about it.
+    pub id: String,
+    pub commit: String,
+    /// What the commit says.
+    pub summary: String,
+    /// What was written about the tag itself.
+    pub message: Option<String>,
+    pub time: i64,
+}
+
+impl From<tags::Tag> for TagInfo {
+    fn from(t: tags::Tag) -> Self {
+        TagInfo { name: t.name, id: t.id.to_string(), commit: t.commit.to_string(), summary: t.summary, message: t.message, time: t.time }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ServerTag {
+    pub name: String,
+    pub id: String,
+}
+
 /// Where the repository stands.
 #[derive(Debug, Clone)]
 pub struct RepoState {
@@ -233,6 +259,8 @@ pub struct RepoState {
     pub underway: Option<Underway>,
     /// Newest first.
     pub stashes: Vec<StashInfo>,
+    /// How many tags there are.
+    pub tags: u32,
     /// Old branches that aren't drawn.
     pub hidden: u32,
     pub commits: u32,
