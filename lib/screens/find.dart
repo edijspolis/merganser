@@ -15,6 +15,7 @@ import '../model/words.dart';
 import 'branches.dart';
 import 'commit_sheet.dart';
 import 'history.dart';
+import 'stashes.dart';
 
 /// Finds commits, branches and things to do.
 Future<void> showFind(BuildContext context, Shell shell, GlobalKey<RiverListState> list) => showPaper(
@@ -102,7 +103,10 @@ class _FindState extends State<_Find> {
             if (b.fresh > 0) _Item('Rebase ${here.name} onto ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.rebaseOnto(b)),
         if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
         if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
-        if (d.state.stash != null) _Item('Bring back the stash', 'Action', d.unstash),
+        if (d.state.stashes case [final s, ...]) ...[
+          _Item('Bring back the stash', s.name, () => d.unstash(s)),
+          _Item('Look at ${plural(d.state.stashes.length, 'stash')}', 'Action', () => showStashes(context, shell), also: 'list stashes'),
+        ],
       ]);
     }
     all.addAll([

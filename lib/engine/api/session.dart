@@ -70,6 +70,8 @@ abstract class Session implements RustOpaqueInterface {
   /// Deletes branches here and on the server.
   Future<DeletedInfo> deleteBranches({required List<DoomedBranch> doomed});
 
+  Future<int> deleteStashes({required List<String> ids});
+
   /// Throws the changes to these files away.
   Future<int?> discard({required List<FileInfo> files});
 
@@ -137,8 +139,20 @@ abstract class Session implements RustOpaqueInterface {
   /// Puts all changes aside. Nothing comes back when there were none.
   Future<int?> stash({required String message});
 
-  /// Opens the newest stash on a new branch, at the commit where it was made.
-  Future<void> stashBranch({required String name});
+  /// Opens a stash on a new branch, at the commit where it was made.
+  Future<void> stashBranch({required String id, required String name});
+
+  /// How many files are in each of these.
+  Future<Uint32List> stashCounts({required List<String> ids});
+
+  Future<DiffInfo> stashDiff({
+    required String id,
+    required String path,
+    required bool all,
+  });
+
+  /// The files in a stash.
+  Future<List<FileInfo>> stashFiles({required String id});
 
   /// Stops the running fetch, pull or push.
   void stop();
@@ -151,7 +165,8 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<void> undo({required int step});
 
-  Future<void> unstash();
+  /// Brings a stash back, and can leave a copy on the list. It can only be undone when nothing else was changed.
+  Future<int?> unstash({required String id, required bool keep});
 
   /// The commit behind one side of a decision.
   Future<WhoSaid?> whoSaid({

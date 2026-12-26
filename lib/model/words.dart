@@ -3,7 +3,7 @@ library;
 
 String plural(int n, String word) {
   if (n == 1) return '1 $word';
-  final many = word.endsWith('ch') ? '${word}es' : (word.endsWith('ry') ? '${word.substring(0, word.length - 1)}ies' : '${word}s');
+  final many = word.endsWith('ch') || word.endsWith('sh') ? '${word}es' : (word.endsWith('ry') ? '${word.substring(0, word.length - 1)}ies' : '${word}s');
   return '${grouped(n)} $many';
 }
 

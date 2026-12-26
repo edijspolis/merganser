@@ -8,6 +8,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   what is merged, and pull or push a branch without switching to it.
 - **Changes**: tick files, or click single lines to leave them out, then commit.
   Or amend the last commit: change its message, or add the ticked files to it.
+- **Stashes**: everything you put aside, from the button under the commit message. Look inside, bring any of them back,
+  keep a copy, open one on a new branch, or delete it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it.
 - **Repositories**: all of them with a small sketch of their recent history, and a field to clone more.
 

@@ -164,6 +164,8 @@ void main() {
     await lab.tap('Bring back the stash');
     expect(find.text('4 files changed'), findsOneWidget);
     expect(await lab.git(['stash', 'list']), '');
+    await lab.tap('Undo');
+    expect((await lab.git(['status', '--porcelain']), lab.desk.state.stashes.length), ('', 1));
     await lab.close();
   });
 

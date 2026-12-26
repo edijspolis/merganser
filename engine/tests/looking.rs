@@ -101,7 +101,7 @@ fn colours_stay_when_you_switch() {
     let of = |n: &str| s.branches.iter().find(|b| b.name == n).unwrap().color;
     assert_eq!((of("storm-alerts"), of("main"), of("offline-tables"), of("moon-phase-fix")), (1, 0, 2, 3));
     assert_eq!((s.branches[0].name.as_str(), s.history.read(2, 1)[0].lane), ("offline-tables", 1));
-    assert_eq!(s.stash.as_ref().map(|s| s.count), Some(1));
+    assert_eq!(s.stashes.len(), 1);
     lines_arrive(&s.history.graph);
 }
 
@@ -250,7 +250,7 @@ fn detached_shallow_and_linked() {
     b.git(&["worktree", "add", "-q", lab.path("second").to_str().unwrap(), "main"]);
     let second = lab.open("second");
     assert_eq!(second.look().head.branch.as_deref(), Some("main"));
-    assert!(second.look().stash.is_none());
+    assert!(second.look().stashes.is_empty());
     let before = second.repo.pulse();
     second.git(&["switch", "-q", "--detach", "v2.4"]);
     assert_ne!(second.repo.pulse(), before);

@@ -383,6 +383,11 @@ fn blob(repo: &gix::Repository, id: Option<ObjectId>) -> Outcome<Option<Vec<u8>>
     id.map(|id| repo.find_blob(id).map(|mut b| b.take_data()).map_err(unreadable)).transpose()
 }
 
+/// The files a commit changes.
+pub fn paths(repo: &gix::Repository, id: ObjectId) -> Outcome<Vec<String>> {
+    Ok(pairs(repo, id)?.into_iter().map(|p| p.sum.path).collect())
+}
+
 /// Everything about a commit except the content of its diffs.
 pub fn detail(repo: &gix::Repository, history: Option<&History>, id: ObjectId) -> Outcome<Detail> {
     let commit = repo.find_commit(id).map_err(unreadable)?;

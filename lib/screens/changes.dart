@@ -12,6 +12,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
+import 'stashes.dart';
 
 /// How large the headings on water are.
 double titleSize(BuildContext context) => MediaQuery.sizeOf(context).height <= 820 ? 29 : 36;
@@ -26,7 +27,7 @@ class ChangesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final changes = desk.changes;
     if (changes == null) return const SizedBox();
-    if (changes.isEmpty && desk.clashes.isEmpty && desk.amending == null) return _Nothing(desk);
+    if (changes.isEmpty && desk.clashes.isEmpty && desk.amending == null) return _Nothing(shell, desk);
     final ticked = desk.ticked;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -67,7 +68,7 @@ class ChangesScreen extends StatelessWidget {
             ],
           ),
         ),
-        _Panel(desk),
+        _Panel(shell, desk),
       ],
     );
   }
@@ -205,7 +206,8 @@ class _FileRow extends StatelessWidget {
 
 /// The message and the button that commits.
 class _Panel extends StatelessWidget {
-  const _Panel(this.desk);
+  const _Panel(this.shell, this.desk);
+  final Shell shell;
   final Desk desk;
 
   @override
@@ -284,7 +286,7 @@ class _Panel extends StatelessWidget {
               Row(
                 children: [
                   Expanded(child: _Quiet('Stash everything for later', desk.busy != null || desk.merging || (desk.changes?.isEmpty ?? true) ? null : desk.stash)),
-                  if (desk.state.stash != null) Expanded(child: _Quiet('Bring back the stash', desk.busy != null || desk.merging ? null : desk.unstash)),
+                  if (desk.state.stashes case final all when all.isNotEmpty) Expanded(child: _Quiet(plural(all.length, 'stash'), () => showStashes(context, shell))),
                 ],
               ),
             ],
@@ -321,7 +323,8 @@ class _Quiet extends StatelessWidget {
 }
 
 class _Nothing extends StatelessWidget {
-  const _Nothing(this.desk);
+  const _Nothing(this.shell, this.desk);
+  final Shell shell;
   final Desk desk;
 
   @override
@@ -338,15 +341,32 @@ class _Nothing extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 290),
           child: Text(desk.state.head == null ? 'There are no files here yet.' : 'Your files match the last commit on ${desk.hereName}.', style: Type.ui(size: 18)),
         ),
-        if (desk.state.stash case final s?) ...[
+        if (desk.state.stashes case [final s, ...final more]) ...[
           const SizedBox(height: 18),
-          MainButton('Bring back the stash', height: 48, onTap: desk.busy != null ? null : desk.unstash),
+          MainButton('Bring back the stash', height: 48, onTap: desk.busy != null ? null : () => desk.unstash(s)),
           const SizedBox(height: 10),
           Text(
-            '${s.count > 1 ? 'The newest of ${s.count}, ' : ''}"${s.message}", ${ago(s.time)}',
+            '"${s.name}", ${ago(s.time)}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: Type.ui(size: 15, color: Ink.mist),
+          ),
+          const SizedBox(height: 6),
+          Transform.translate(
+            offset: const Offset(-12, 0),
+            child: Tap(
+              onTap: () => showStashes(context, shell),
+              hover: const Color(0x1496d7c6),
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Center(
+                widthFactor: 1,
+                child: Text(
+                  more.isEmpty ? 'Look inside' : 'Look at all ${more.length + 1} stashes',
+                  style: Type.ui(weight: FontWeight.w600, color: Ink.calm),
+                ),
+              ),
+            ),
           ),
         ],
       ],

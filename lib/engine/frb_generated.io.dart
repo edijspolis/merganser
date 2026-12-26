@@ -107,9 +107,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SignInAsk dco_decode_box_autoadd_sign_in_ask(dynamic raw);
 
   @protected
-  StashInfo dco_decode_box_autoadd_stash_info(dynamic raw);
-
-  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -233,6 +230,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Side> dco_decode_list_side(dynamic raw);
 
   @protected
+  List<StashInfo> dco_decode_list_stash_info(dynamic raw);
+
+  @protected
   List<TickedFile> dco_decode_list_ticked_file(dynamic raw);
 
   @protected
@@ -252,9 +252,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SignInAsk? dco_decode_opt_box_autoadd_sign_in_ask(dynamic raw);
-
-  @protected
-  StashInfo? dco_decode_opt_box_autoadd_stash_info(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -389,9 +386,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SignInAsk sse_decode_box_autoadd_sign_in_ask(SseDeserializer deserializer);
 
   @protected
-  StashInfo sse_decode_box_autoadd_stash_info(SseDeserializer deserializer);
-
-  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
@@ -519,6 +513,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Side> sse_decode_list_side(SseDeserializer deserializer);
 
   @protected
+  List<StashInfo> sse_decode_list_stash_info(SseDeserializer deserializer);
+
+  @protected
   List<TickedFile> sse_decode_list_ticked_file(SseDeserializer deserializer);
 
   @protected
@@ -538,11 +535,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SignInAsk? sse_decode_opt_box_autoadd_sign_in_ask(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  StashInfo? sse_decode_opt_box_autoadd_stash_info(
     SseDeserializer deserializer,
   );
 
@@ -697,12 +689,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_stash_info(
-    StashInfo self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
@@ -853,6 +839,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_side(List<Side> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_stash_info(
+    List<StashInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_ticked_file(
     List<TickedFile> self,
     SseSerializer serializer,
@@ -882,12 +874,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_sign_in_ask(
     SignInAsk? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_stash_info(
-    StashInfo? self,
     SseSerializer serializer,
   );
 

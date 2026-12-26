@@ -6,7 +6,7 @@ use gix::ObjectId;
 use super::cli::{self, git, look, Stop};
 use super::ops::{self, Joined, Undo};
 use super::repo::Repo;
-use super::{keys, Fault, FaultKind, Outcome};
+use super::{keys, stashes, Fault, FaultKind, Outcome};
 
 /// A branch that has to go.
 #[derive(Clone, Debug)]
@@ -161,8 +161,8 @@ pub fn rebase(repo: &Repo, onto: &str, remote: bool, stash_first: bool) -> Outco
     repo.here()?;
     let stashed = if stash_first { ops::stash(repo, &format!("Before rebasing onto {onto}"))? } else { None };
     let how = ops::join(repo, &["rebase", "--quiet"], &format!("refs/{}/{onto}", if remote { "remotes" } else { "heads" }));
-    if stashed.is_some() && matches!(how, Err(_) | Ok(Joined::Nothing)) {
-        ops::unstash(repo)?;
+    if let (Some(id), Err(_) | Ok(Joined::Nothing)) = (stashed, &how) {
+        stashes::bring_back(repo, id, false)?;
         return Ok((how?, None));
     }
     Ok((how?, stashed))

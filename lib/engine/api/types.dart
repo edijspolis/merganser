@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BranchInfo {
@@ -822,7 +822,9 @@ class RepoState {
   final List<BranchInfo> branches;
   final String? remote;
   final Underway? underway;
-  final StashInfo? stash;
+
+  /// Newest first.
+  final List<StashInfo> stashes;
 
   /// Old branches that aren't drawn.
   final int hidden;
@@ -839,7 +841,7 @@ class RepoState {
     required this.branches,
     this.remote,
     this.underway,
-    this.stash,
+    required this.stashes,
     required this.hidden,
     required this.commits,
     required this.complete,
@@ -854,7 +856,7 @@ class RepoState {
       branches.hashCode ^
       remote.hashCode ^
       underway.hashCode ^
-      stash.hashCode ^
+      stashes.hashCode ^
       hidden.hashCode ^
       commits.hashCode ^
       complete.hashCode ^
@@ -871,7 +873,7 @@ class RepoState {
           branches == other.branches &&
           remote == other.remote &&
           underway == other.underway &&
-          stash == other.stash &&
+          stashes == other.stashes &&
           hidden == other.hidden &&
           commits == other.commits &&
           complete == other.complete &&
@@ -925,27 +927,34 @@ class SignInAsk {
           canKeep == other.canKeep;
 }
 
+/// Changes put aside for later.
 class StashInfo {
-  final int count;
-  final String message;
+  final String id;
+  final String name;
+
+  /// The branch it was made on.
+  final String? branch;
   final PlatformInt64 time;
 
   const StashInfo({
-    required this.count,
-    required this.message,
+    required this.id,
+    required this.name,
+    this.branch,
     required this.time,
   });
 
   @override
-  int get hashCode => count.hashCode ^ message.hashCode ^ time.hashCode;
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ branch.hashCode ^ time.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is StashInfo &&
           runtimeType == other.runtimeType &&
-          count == other.count &&
-          message == other.message &&
+          id == other.id &&
+          name == other.name &&
+          branch == other.branch &&
           time == other.time;
 }
 

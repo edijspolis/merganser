@@ -7,7 +7,7 @@ use merganser_engine::git::cli::Stop;
 use merganser_engine::git::commit::{self, commit, Pick};
 use merganser_engine::git::ops::{self, Joined, Undo};
 use merganser_engine::git::repo::{Doing, Repo};
-use merganser_engine::git::{branches, conflict, status, FaultKind};
+use merganser_engine::git::{branches, conflict, stashes, status, FaultKind};
 
 fn quiet(_: f64) {}
 
@@ -398,18 +398,18 @@ fn stashes_and_brings_back() {
     let before = b.changes();
     let id = ops::stash(&b.repo, "Gust warnings").unwrap().unwrap();
     assert_eq!(b.changes(), [] as [&str; 0]);
-    assert_eq!(b.look().stash.unwrap().message, "On storm-alerts: Gust warnings");
+    assert_eq!(b.look().stashes[0].raw, "On storm-alerts: Gust warnings");
     assert_eq!(ops::stash(&b.repo, "Nothing").unwrap(), None);
     ops::undo(&b.repo, &Undo::Unstash(id), &Stop::default()).unwrap();
     assert_eq!(b.changes(), before);
     // a stash that no longer fits is left alone
-    ops::stash(&b.repo, "Gust warnings").unwrap();
+    let id = ops::stash(&b.repo, "Gust warnings").unwrap().unwrap();
     b.write("src/alerts/sounds.ts", "something else\n");
     b.save("Other sounds");
-    let f = ops::unstash(&b.repo).unwrap_err();
+    let f = stashes::bring_back(&b.repo, id, false).unwrap_err();
     assert_eq!(f.message, "The stash no longer fits here, because src/alerts/sounds.ts has changed since.");
-    assert_eq!((b.changes().len(), b.look().stash.unwrap().count), (0, 1));
-    ops::stash_branch(&b.repo, "gust-warnings").unwrap();
+    assert_eq!((b.changes().len(), b.look().stashes.len()), (0, 1));
+    stashes::branch(&b.repo, id, "gust-warnings").unwrap();
     assert_eq!((b.git(&["branch", "--show-current"]).as_str(), b.changes().len()), ("gust-warnings", 4));
 }
 

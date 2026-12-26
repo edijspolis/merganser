@@ -703,10 +703,11 @@ class Desk extends ChangeNotifier {
     }
   }
 
-  Future<void> stash() async {
+  /// Puts all changes aside. Without a name they get the message you were writing, or their number.
+  Future<void> stash([String? name]) async {
     if (_stuck()) return;
     // git leaves repositories inside this one where they are
-    final n = changes?.where((c) => c.file.state != FileState.submodule).length ?? 0, text = draft.trim();
+    final n = changes?.where((c) => c.file.state != FileState.submodule).length ?? 0, text = (name ?? draft).trim();
     await _run('Working', () async {
       final step = await session.stash(message: text.isEmpty ? plural(n, 'changed file') : text);
       await refresh();
@@ -714,25 +715,41 @@ class Desk extends ChangeNotifier {
     });
   }
 
-  Future<void> unstash() async {
+  /// Brings a stash back, and with [keep] leaves it on the list, too.
+  Future<void> unstash(StashInfo s, {bool keep = false}) async {
     if (_stuck()) return;
     await _run('Working', () async {
-      await session.unstash();
-      ticks.clear();
+      final step = await session.unstash(id: s.id, keep: keep);
+      if (!keep) ticks.clear();
+      place = Place.changes;
       await refresh();
-      say(const Message('Your stash is back'));
-    }, instead: (p) => p.kind != ProblemKind.stale ? null : Message(p.message, action: 'Open it on a new branch', onAction: _stashBranch, trouble: true));
+      final done = keep ? 'A copy of "${s.name}" is here' : '"${s.name}" is back';
+      say(step == null ? Message(done) : Message(done, action: 'Undo', onAction: () => undo(step)));
+    }, instead: (p) => p.kind != ProblemKind.stale ? null : Message(p.message, action: 'Open it on a new branch', onAction: () => stashBranch(s), trouble: true));
   }
 
-  Future<void> _stashBranch() async {
+  /// Opens a stash on a branch of its own, where it always fits.
+  Future<void> stashBranch(StashInfo s, {String? name}) async {
+    if (_stuck()) return;
     await _run('Working', () async {
-      var name = 'stash';
-      for (var n = 2; state.branches.any((b) => b.name == name); n++) {
-        name = 'stash-$n';
+      var branch = name ?? 'stash';
+      for (var n = 2; name == null && state.branches.any((b) => b.name == branch); n++) {
+        branch = 'stash-$n';
       }
-      await session.stashBranch(name: name);
+      await session.stashBranch(id: s.id, name: branch);
+      place = Place.changes;
+      selected = null;
       await refresh();
-      say(Message('Your stash is back, on the new branch $name'));
+      say(Message('"${s.name}" is back, on the new branch $branch'));
+    });
+  }
+
+  Future<void> deleteStashes(List<StashInfo> all) async {
+    if (_stuck()) return;
+    await _run('Working', () async {
+      final step = await session.deleteStashes(ids: [for (final s in all) s.id]);
+      await refresh();
+      say(Message(all.length == 1 ? 'Deleted "${all.single.name}"' : 'Deleted ${grouped(all.length)} stashes', action: 'Undo', onAction: () => undo(step)));
     });
   }
 

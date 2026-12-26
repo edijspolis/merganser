@@ -12,6 +12,7 @@ pub mod library;
 pub mod ops;
 pub mod repo;
 pub mod sample;
+pub mod stashes;
 pub mod status;
 
 pub use fault::{Fault, FaultKind, Outcome};

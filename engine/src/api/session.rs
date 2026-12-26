@@ -7,7 +7,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, history::History, ops, repo::Repo, repo::Snapshot, status, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, history::History, ops, repo::Repo, repo::Snapshot, stashes, status, Fault};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -47,7 +47,7 @@ impl Look {
             branches: s.branches.iter().map(Into::into).collect(),
             remote: s.remote.clone(),
             underway: s.doing.map(Into::into),
-            stash: s.stash.clone().map(|s| StashInfo { count: s.count, message: s.message, time: s.time }),
+            stashes: s.stashes.iter().map(Into::into).collect(),
             hidden: s.hidden,
             commits: self.history.graph.len() as u32,
             complete: self.history.graph.complete,
@@ -214,15 +214,37 @@ impl Session {
         Ok(ops::stash(&self.repo, &message)?.map(|id| self.remember(ops::Undo::Unstash(id))))
     }
 
-    pub fn unstash(&self) -> Result<(), Problem> {
-        let _turn = self.turn();
-        Ok(ops::unstash(&self.repo)?)
+    /// The files in a stash.
+    pub fn stash_files(&self, id: String) -> Result<Vec<FileInfo>, Problem> {
+        Ok(stashes::files(&self.repo.gix()?, id_of(&id)?)?.into_iter().map(Into::into).collect())
     }
 
-    /// Opens the newest stash on a new branch, at the commit where it was made.
-    pub fn stash_branch(&self, name: String) -> Result<(), Problem> {
+    /// How many files are in each of these.
+    pub fn stash_counts(&self, ids: Vec<String>) -> Result<Vec<u32>, Problem> {
+        let lib = self.repo.gix()?;
+        ids.iter().map(|id| Ok(stashes::count(&lib, id_of(id)?).unwrap_or(0) as u32)).collect()
+    }
+
+    pub fn stash_diff(&self, id: String, path: String, all: bool) -> Result<DiffInfo, Problem> {
+        Ok(stashes::in_stash(&self.repo.gix()?, id_of(&id)?, &path, all)?.into())
+    }
+
+    /// Brings a stash back, and can leave a copy on the list. It can only be undone when nothing else was changed.
+    pub fn unstash(&self, id: String, keep: bool) -> Result<Option<u32>, Problem> {
         let _turn = self.turn();
-        Ok(ops::stash_branch(&self.repo, &name)?)
+        Ok(stashes::bring_back(&self.repo, id_of(&id)?, keep)?.map(|u| self.remember(u)))
+    }
+
+    pub fn delete_stashes(&self, ids: Vec<String>) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        let ids = ids.iter().map(|id| id_of(id)).collect::<Result<Vec<_>, _>>()?;
+        Ok(self.remember(stashes::delete(&self.repo, &ids)?))
+    }
+
+    /// Opens a stash on a new branch, at the commit where it was made.
+    pub fn stash_branch(&self, id: String, name: String) -> Result<(), Problem> {
+        let _turn = self.turn();
+        Ok(stashes::branch(&self.repo, id_of(&id)?, &name)?)
     }
 
     /// Throws the changes to these files away.

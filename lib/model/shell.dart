@@ -251,6 +251,52 @@ class Shell extends ChangeNotifier {
     );
   }
 
+  /// Puts all changes aside under a name.
+  void askStash() => ask?.call(
+    Question(
+      title: 'Stash what\'s changed',
+      note: 'Your files go back to the last commit, and the changes wait on the list of stashes.',
+      fields: [('Name', desk!.draft.trim().split('\n').first)],
+      button: 'Stash',
+      onDone: (answers, _) async {
+        unawaited(desk!.stash(answers.single));
+        return null;
+      },
+    ),
+  );
+
+  void askStashBranch(StashInfo s) => ask?.call(
+    Question(
+      title: 'Open it on a new branch',
+      note: 'The branch starts at the commit where you made "${s.name}".',
+      fields: const [('Name of the branch', '')],
+      button: 'Open',
+      onDone: (answers, _) async {
+        final name = answers.single.trim().replaceAll(RegExp(r'\s+'), '-');
+        if (name.isEmpty) return 'Write a name first.';
+        if (desk!.state.branches.any((b) => !b.remoteOnly && b.name == name)) return 'There already is a branch called $name.';
+        unawaited(desk!.stashBranch(s, name: name));
+        return null;
+      },
+    ),
+  );
+
+  void askDeleteStashes() {
+    final all = desk!.state.stashes;
+    ask?.call(
+      Question(
+        title: 'Delete ${plural(all.length, 'stash')}?',
+        note: 'Whatever you didn\'t bring back is only in there. You can undo this right after.',
+        fields: const [],
+        button: 'Delete all',
+        onDone: (_, _) async {
+          unawaited(desk!.deleteStashes(all));
+          return null;
+        },
+      ),
+    );
+  }
+
   /// Deletes all your branches that the main one has everything of.
   void askCleanUp() {
     final d = desk!, all = d.finished, main = d.state.branches.where((b) => b.main).firstOrNull?.name ?? 'the main branch';

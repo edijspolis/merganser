@@ -12,6 +12,7 @@ use super::cli::{self, look};
 use super::fault::unreadable;
 use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
 use super::history::{History, Known, Mark, MarkKind};
+use super::stashes::{self, Stash};
 use super::{Fault, FaultKind, Outcome};
 
 /// With more branches than this, only the most recently used ones get a line.
@@ -70,19 +71,13 @@ pub enum Doing {
     Other,
 }
 
-#[derive(Clone, Debug)]
-pub struct Stash {
-    pub count: u32,
-    pub message: String,
-    pub time: i64,
-}
-
 pub struct Snapshot {
     pub head: Head,
     pub branches: Vec<Branch>,
     pub remote: Option<String>,
     pub doing: Option<Doing>,
-    pub stash: Option<Stash>,
+    /// Changes put aside, newest first.
+    pub stashes: Vec<Stash>,
     /// Branches too old to be drawn.
     pub hidden: u32,
     pub history: Arc<History>,
@@ -144,7 +139,7 @@ impl Repo {
             }
         };
         ["HEAD", "index", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].iter().for_each(|n| stamp(&self.git_dir.join(n)));
-        ["packed-refs", "config"].iter().for_each(|n| stamp(&self.common_dir.join(n)));
+        ["packed-refs", "config", "logs/refs/stash"].iter().for_each(|n| stamp(&self.common_dir.join(n)));
         let mut todo = vec![self.common_dir.join("refs")];
         while let Some(dir) = todo.pop() {
             for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -339,7 +334,7 @@ impl Repo {
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(history.clone());
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
-        Ok(Snapshot { head, branches, remote, doing: doing(&repo), stash: self.stash(&repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, history })
+        Ok(Snapshot { head, branches, remote, doing: doing(&repo), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, history })
     }
 
     /// The commits that were amended on a branch, as they were before, and where it was right before each rebase.
@@ -365,15 +360,6 @@ impl Repo {
         let set = repo.config_snapshot().string("init.defaultBranch").map(|n| n.to_str_lossy().into_owned());
         let found = remote_main.into_iter().chain(set.as_deref()).chain(["main", "master", "trunk", "develop"]).find(|n| exists(n)).map(String::from);
         found.or_else(|| head.branch.clone())
-    }
-
-    fn stash(&self, repo: &gix::Repository) -> Option<Stash> {
-        let id = repo.try_find_reference("refs/stash").ok()??.into_fully_peeled_id().ok()?;
-        let commit = repo.find_commit(id).ok()?;
-        let message = commit.message_raw_sloppy().to_str_lossy().trim().to_string();
-        let time = commit.time().ok()?.seconds;
-        let count = std::fs::read(self.common_dir.join("logs/refs/stash")).map_or(1, |l| l.iter().filter(|b| **b == b'\n').count() as u32);
-        Some(Stash { count, message, time })
     }
 }
 

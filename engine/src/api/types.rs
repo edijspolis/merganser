@@ -1,6 +1,6 @@
 use flutter_rust_bridge::frb;
 
-use crate::git::{commit, conflict, diff, fault, history, keys, library, repo, status};
+use crate::git::{commit, conflict, diff, fault, history, keys, library, repo, stashes::Stash, status};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -204,11 +204,20 @@ pub struct DeletedInfo {
     pub trouble: Option<Problem>,
 }
 
+/// Changes put aside for later.
 #[derive(Debug, Clone)]
 pub struct StashInfo {
-    pub count: u32,
-    pub message: String,
+    pub id: String,
+    pub name: String,
+    /// The branch it was made on.
+    pub branch: Option<String>,
     pub time: i64,
+}
+
+impl From<&Stash> for StashInfo {
+    fn from(s: &Stash) -> Self {
+        StashInfo { id: s.id.to_string(), name: s.name(), branch: s.branch().map(Into::into), time: s.time }
+    }
 }
 
 /// Where the repository stands.
@@ -222,7 +231,8 @@ pub struct RepoState {
     pub branches: Vec<BranchInfo>,
     pub remote: Option<String>,
     pub underway: Option<Underway>,
-    pub stash: Option<StashInfo>,
+    /// Newest first.
+    pub stashes: Vec<StashInfo>,
     /// Old branches that aren't drawn.
     pub hidden: u32,
     pub commits: u32,

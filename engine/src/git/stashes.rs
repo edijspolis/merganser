@@ -1,0 +1,222 @@
+//! Changes put aside for later. Git numbers them anew whenever the list changes, so here they go by their id.
+
+use std::collections::HashSet;
+
+use gix::bstr::ByteSlice;
+use gix::ObjectId;
+
+use super::cli::{self, git, look};
+use super::diff::{self, FileDiff, FileSum};
+use super::fault::unreadable;
+use super::ops::{self, Undo};
+use super::repo::Repo;
+use super::{branches, Fault, FaultKind, Outcome};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stash {
+    pub id: ObjectId,
+    /// As git keeps it: `On main: Gust warnings`.
+    pub raw: String,
+    pub time: i64,
+}
+
+impl Stash {
+    /// The branch it was made on, unless that was no branch.
+    pub fn branch(&self) -> Option<&str> {
+        let (on, _) = self.raw.split_once(": ")?;
+        on.strip_prefix("On ").or(on.strip_prefix("WIP on ")).filter(|b| !b.starts_with('('))
+    }
+
+    /// What it is called. Those without a name are told by the commit they were made on.
+    pub fn name(&self) -> String {
+        match self.raw.split_once(": ") {
+            Some((on, rest)) if on.starts_with("WIP on ") => format!("Changes after \"{}\"", rest.split_once(' ').map_or(rest, |(_, title)| title)),
+            Some((on, rest)) if on.starts_with("On ") => rest.into(),
+            _ => self.raw.clone(),
+        }
+    }
+}
+
+/// The ids and names in git's own order, which its numbers follow.
+fn numbered(repo: &Repo) -> Vec<(ObjectId, String)> {
+    // each line: the one before, this one, who and when, a tab, and the name
+    let log = std::fs::read(repo.common_dir.join("logs/refs/stash")).unwrap_or_default();
+    let mut all: Vec<_> = log
+        .lines()
+        .filter_map(|line| {
+            let (who, name) = line.split_once_str("\t").unwrap_or((line, b""));
+            Some((ObjectId::from_hex(who.split_str(" ").nth(1)?).ok()?, name.to_str_lossy().into_owned()))
+        })
+        .collect();
+    all.reverse();
+    all
+}
+
+/// All stashes, newest first.
+pub fn list(repo: &Repo, lib: &gix::Repository) -> Vec<Stash> {
+    // what was cleared can leave the log behind
+    if !matches!(lib.try_find_reference("refs/stash"), Ok(Some(_))) {
+        return Vec::new();
+    }
+    let read = |(id, raw): (ObjectId, String)| Some(Stash { id, raw, time: lib.find_commit(id).ok()?.time().ok()?.seconds });
+    let mut all: Vec<Stash> = numbered(repo).into_iter().filter_map(read).collect();
+    all.sort_by_key(|s| std::cmp::Reverse(s.time));
+    all
+}
+
+fn gone() -> Fault {
+    Fault::other("That stash isn't there any more.")
+}
+
+/// What git calls a stash right now.
+fn number(repo: &Repo, id: ObjectId) -> Outcome<String> {
+    numbered(repo).iter().position(|(i, _)| *i == id).map(|n| format!("stash@{{{n}}}")).ok_or_else(gone)
+}
+
+/// The commit with the new files in it, which git keeps apart from the rest.
+fn untracked(lib: &gix::Repository, id: ObjectId) -> Outcome<Option<ObjectId>> {
+    Ok(lib.find_commit(id).map_err(|_| gone())?.parent_ids().nth(2).map(|p| p.detach()))
+}
+
+/// The files in a stash, new ones included.
+pub fn files(lib: &gix::Repository, id: ObjectId) -> Outcome<Vec<FileSum>> {
+    let extra = untracked(lib, id)?;
+    let mut all = diff::detail(lib, None, id)?.files;
+    if let Some(extra) = extra {
+        let known: HashSet<String> = all.iter().map(|f| f.path.clone()).collect();
+        all.extend(diff::detail(lib, None, extra)?.files.into_iter().filter(|f| !known.contains(&f.path)));
+        all.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+    Ok(all)
+}
+
+/// How many files are in a stash.
+pub fn count(lib: &gix::Repository, id: ObjectId) -> Outcome<usize> {
+    let mut all: HashSet<String> = diff::paths(lib, id)?.into_iter().collect();
+    if let Some(extra) = untracked(lib, id)? {
+        all.extend(diff::paths(lib, extra)?);
+    }
+    Ok(all.len())
+}
+
+/// What a stash does to one file.
+pub fn in_stash(lib: &gix::Repository, id: ObjectId, path: &str, all: bool) -> Outcome<FileDiff> {
+    match untracked(lib, id)? {
+        Some(extra) if !diff::paths(lib, id)?.iter().any(|p| p == path) => diff::in_commit(lib, extra, path, all),
+        _ => diff::in_commit(lib, id, path, all),
+    }
+}
+
+/// Brings a stash back, and takes it off the list unless you want to keep it there.
+/// Checks first that it fits, because git leaves a mess behind when it doesn't.
+/// The way to undo it only comes back when no other changes were around, as they'd be mixed up now.
+pub fn bring_back(repo: &Repo, id: ObjectId, keep: bool) -> Outcome<Option<Undo>> {
+    repo.nothing_under_way()?;
+    let name = numbered(repo).into_iter().find(|(i, _)| *i == id).ok_or_else(gone)?.1;
+    fits(repo, id)?;
+    let clean = cli::done(look(&repo.root).args(["status", "--porcelain"]), None)?.out.is_empty();
+    cli::done(git(&repo.root).args(["stash", "apply", "--quiet"]).arg(id.to_string()), None)?;
+    if keep {
+        return Ok(None);
+    }
+    drop_one(repo, id)?;
+    let name = Stash { id, raw: name, time: 0 }.name();
+    Ok(clean.then_some(Undo::Stow(name)))
+}
+
+fn fits(repo: &Repo, id: ObjectId) -> Outcome<()> {
+    let lib = repo.gix()?;
+    let tree = |id: ObjectId| lib.find_commit(id).map_err(unreadable)?.tree().map_err(unreadable);
+    let base = lib.find_commit(id).map_err(|_| gone())?.parent_ids().next().ok_or_else(gone)?.detach();
+    let head = repo.head(&lib)?.id.ok_or_else(|| Fault::other("This works from the first commit on. Make that one first."))?;
+    let (base, now, kept) = (tree(base)?, tree(head)?, tree(id)?);
+    let at = |tree: &gix::Tree<'_>, path: &str| Ok::<_, Fault>(tree.lookup_entry_by_path(path).map_err(unreadable)?.map(|e| e.object_id()));
+    let blob = |id: ObjectId| Ok::<_, Fault>(lib.find_blob(id).map_err(unreadable)?.take_data());
+    let stale = |path: &str| Fault::new(FaultKind::Stale, format!("The stash no longer fits here, because {path} has changed since."));
+
+    let names = |args: &[&str]| -> Outcome<Vec<String>> {
+        let ran = cli::done(look(&repo.root).args(args), None)?;
+        Ok(ran.out.split(|b| *b == 0).filter(|p| !p.is_empty()).map(|p| p.to_str_lossy().into_owned()).collect())
+    };
+    let stash = id.to_string();
+    let touched = names(&["diff", "--name-only", "--no-renames", "-z", &format!("{stash}^1"), &stash])?;
+    // git itself only looks out for changes that aren't staged
+    let staged: HashSet<String> = names(&["diff", "--cached", "--name-only", "--no-renames", "-z"])?.into_iter().collect();
+    if let Some(path) = touched.iter().find(|p| staged.contains(*p)) {
+        return Err(Fault::new(FaultKind::LocalChanges, format!("Your changes to {path} are in the way. Commit or stash them first.")));
+    }
+    for path in &touched {
+        let (base, now, kept) = (at(&base, path)?, at(&now, path)?, at(&kept, path)?);
+        if base == now || now == kept {
+            continue;
+        }
+        let (Some(base), Some(now), Some(kept)) = (base, now, kept) else { return Err(stale(path)) };
+        let dir = ops::scratch(repo)?;
+        let mut files = Vec::new();
+        for (name, id) in [("now", now), ("base", base), ("kept", kept)] {
+            let file = dir.0.join(name);
+            std::fs::write(&file, blob(id).map_err(|_| stale(path))?)?;
+            files.push(file);
+        }
+        if !cli::run(look(&repo.root).args(["merge-file", "-p", "-q"]).args(&files), None)?.ok() {
+            return Err(stale(path));
+        }
+    }
+    // git only finds out about these when the rest is back already
+    for path in untracked(&lib, id)?.map_or(Ok(Vec::new()), |extra| diff::paths(&lib, extra))? {
+        if at(&now, &path)?.is_some() {
+            return Err(stale(&path));
+        }
+        if repo.root.join(&path).symlink_metadata().is_ok() {
+            return Err(Fault::other(format!("There is a file called {path} here already, and the stash has one, too. Move yours away first.")));
+        }
+    }
+    Ok(())
+}
+
+fn drop_one(repo: &Repo, id: ObjectId) -> Outcome<()> {
+    cli::done(git(&repo.root).args(["stash", "drop", "--quiet", &number(repo, id)?]), None)?;
+    Ok(())
+}
+
+/// Takes stashes off the list. Git still has them for some weeks, so undo can put them back.
+pub fn delete(repo: &Repo, ids: &[ObjectId]) -> Outcome<Undo> {
+    let known = numbered(repo);
+    let mut gone_now = Vec::new();
+    for id in ids {
+        // someone else may have been faster
+        let Some((_, raw)) = known.iter().find(|(i, _)| i == id) else { continue };
+        match drop_one(repo, *id) {
+            Ok(()) => gone_now.push((*id, raw.clone())),
+            Err(fault) if gone_now.is_empty() => return Err(fault),
+            Err(_) => break,
+        }
+    }
+    if gone_now.is_empty() {
+        return Err(gone());
+    }
+    Ok(Undo::Stashes(gone_now))
+}
+
+/// Puts deleted stashes back on the list, the last one first.
+pub fn put_back(repo: &Repo, all: &[(ObjectId, String)]) -> Outcome<()> {
+    for (id, raw) in all.iter().rev() {
+        cli::done(git(&repo.root).args(["stash", "store", "--quiet", "-m", raw]).arg(id.to_string()), None)?;
+    }
+    Ok(())
+}
+
+/// Opens a stash on a branch of its own, at the commit where it was made. That always fits.
+pub fn branch(repo: &Repo, id: ObjectId, name: &str) -> Outcome<()> {
+    repo.nothing_under_way()?;
+    let name = name.trim();
+    branches::check_name(repo, name)?;
+    cli::done(git(&repo.root).args(["stash", "branch", name, &number(repo, id)?]), None).map_err(|f| {
+        if f.detail.contains("already exists") && f.detail.contains("branch named") {
+            Fault::other(format!("There is already a branch called {name}."))
+        } else {
+            f
+        }
+    })?;
+    Ok(())
+}

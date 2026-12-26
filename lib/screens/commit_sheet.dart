@@ -69,12 +69,18 @@ class _CommitSheetState extends State<CommitSheet> {
             ),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(40, 26, 40, 0),
-              sliver: SliverToBoxAdapter(child: _tabs(files, diff)),
+              sliver: SliverToBoxAdapter(
+                child: FileTabs(files: files, open: diff?.path, all: _allFiles, onOpen: _openFile, onAll: () => setState(() => _allFiles = !_allFiles)),
+              ),
             ),
             if (_allFiles)
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 8),
-                sliver: SliverFixedExtentList.builder(itemExtent: 40, itemCount: files.length, itemBuilder: (_, i) => _fileLine(files[i], files[i].path == diff?.path)),
+                sliver: SliverFixedExtentList.builder(
+                  itemExtent: 40,
+                  itemCount: files.length,
+                  itemBuilder: (_, i) => FileLine(files[i], on: files[i].path == diff?.path, onTap: () => _openFile(files[i].path)),
+                ),
               )
             else ...[
               const SliverPadding(
@@ -97,6 +103,12 @@ class _CommitSheetState extends State<CommitSheet> {
         ),
       ),
     );
+  }
+
+  void _openFile(String path) {
+    setState(() => _allFiles = false);
+    _sideways.to(0);
+    widget.desk.openFile(path);
   }
 
   Widget _about(BuildContext context, CommitInfo info) {
@@ -201,15 +213,29 @@ class _CommitSheetState extends State<CommitSheet> {
       ),
     ),
   );
+}
 
-  /// The files as tabs. When there are many, the first few and a way to see all of them.
-  Widget _tabs(List<FileInfo> files, DiffInfo? diff) {
+/// The files as tabs. When there are many, the first few and a way to see all of them.
+class FileTabs extends StatelessWidget {
+  const FileTabs({super.key, required this.files, required this.open, required this.all, required this.onOpen, required this.onAll});
+  final List<FileInfo> files;
+
+  /// The path of the file whose lines are shown.
+  final String? open;
+
+  /// All files are shown in place of the lines.
+  final bool all;
+  final ValueChanged<String> onOpen;
+  final VoidCallback onAll;
+
+  @override
+  Widget build(BuildContext context) {
     const most = 8;
     var shown = files;
     if (files.length > most + 1) {
       shown = files.take(most).toList();
-      final open = files.where((f) => f.path == diff?.path).firstOrNull;
-      if (open != null && !shown.contains(open)) shown = [open, ...shown.take(most - 1)];
+      final now = files.where((f) => f.path == open).firstOrNull;
+      if (now != null && !shown.contains(now)) shown = [now, ...shown.take(most - 1)];
     }
     return SelectionOff(
       child: Wrap(
@@ -218,13 +244,9 @@ class _CommitSheetState extends State<CommitSheet> {
         children: [
           for (final f in shown)
             _Tab(
-              on: f.path == diff?.path && !_allFiles,
-              tip: _placeOf(f),
-              onTap: () {
-                setState(() => _allFiles = false);
-                _sideways.to(0);
-                widget.desk.openFile(f.path);
-              },
+              on: f.path == open && !all,
+              tip: f.oldPath != null && f.oldPath != f.path ? '${f.path}, before ${f.oldPath}' : f.path,
+              onTap: () => onOpen(f.path),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 8,
@@ -234,22 +256,24 @@ class _CommitSheetState extends State<CommitSheet> {
                 ],
               ),
             ),
-          if (files.length > shown.length)
-            _Tab(on: _allFiles, onTap: () => setState(() => _allFiles = !_allFiles), child: Text(_allFiles ? 'Back to the lines' : 'All ${grouped(files.length)} files')),
+          if (files.length > shown.length) _Tab(on: all, onTap: onAll, child: Text(all ? 'Back to the lines' : 'All ${grouped(files.length)} files')),
         ],
       ),
     );
   }
+}
 
-  static String _placeOf(FileInfo f) => f.oldPath != null && f.oldPath != f.path ? '${f.path}, before ${f.oldPath}' : f.path;
+/// A file in the list of all of them.
+class FileLine extends StatelessWidget {
+  const FileLine(this.file, {super.key, required this.on, required this.onTap});
+  final FileInfo file;
+  final bool on;
+  final VoidCallback onTap;
 
-  Widget _fileLine(FileInfo f, bool on) => SelectionOff(
+  @override
+  Widget build(BuildContext context) => SelectionOff(
     child: Tap(
-      onTap: () {
-        setState(() => _allFiles = false);
-        _sideways.to(0);
-        widget.desk.openFile(f.path);
-      },
+      onTap: onTap,
       color: on ? Ink.soft : null,
       hover: Ink.soft,
       radius: 12,
@@ -261,9 +285,9 @@ class _CommitSheetState extends State<CommitSheet> {
             child: Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(text: baseName(f.path)),
+                  TextSpan(text: baseName(file.path)),
                   TextSpan(
-                    text: '  ${folderName(f.path)}',
+                    text: '  ${folderName(file.path)}',
                     style: Type.ui(size: 14, color: Ink.dim),
                   ),
                 ],
@@ -274,7 +298,7 @@ class _CommitSheetState extends State<CommitSheet> {
             ),
           ),
           const SizedBox(width: 12),
-          ...counts(f, size: 14).expand((w) => [w, const SizedBox(width: 8)]),
+          ...counts(file, size: 14).expand((w) => [w, const SizedBox(width: 8)]),
         ],
       ),
     ),

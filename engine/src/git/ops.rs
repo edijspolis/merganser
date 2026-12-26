@@ -10,7 +10,7 @@ use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
 use super::repo::{doing, Repo};
-use super::{branches, keys, Fault, FaultKind, Outcome};
+use super::{branches, keys, stashes, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,10 +19,14 @@ pub enum Undo {
     Commit(Made),
     /// Move the branch, and the files with it, to where it was.
     Move(Made),
-    /// Go back to a branch, or to a commit when no branch was checked out. The flag says that a stash waits there.
-    Switch { to: String, detached: bool, stashed: bool },
-    /// Bring the newest stash back.
+    /// Go back to a branch, or to a commit when no branch was checked out. A stash may wait there.
+    Switch { to: String, detached: bool, stashed: Option<ObjectId> },
+    /// Bring a stash back.
     Unstash(ObjectId),
+    /// Put everything aside again, under this name.
+    Stow(String),
+    /// Put deleted stashes back on the list.
+    Stashes(Vec<(ObjectId, String)>),
     /// Put changes back that were thrown away.
     Restore(ObjectId),
     /// Put a deleted branch back, and let it follow what it followed.
@@ -77,7 +81,7 @@ impl Repo {
 pub fn switch(repo: &Repo, name: &str, remote_only: bool, stash_first: bool) -> Outcome<Undo> {
     repo.nothing_under_way()?;
     let head = repo.head(&repo.gix()?)?;
-    let stashed = stash_first && stash(repo, &format!("Before switching to {name}"))?.is_some();
+    let stashed = if stash_first { stash(repo, &format!("Before switching to {name}"))? } else { None };
     let mut c = git(&repo.root);
     c.args(["switch", "--quiet"]);
     if remote_only {
@@ -87,8 +91,8 @@ pub fn switch(repo: &Repo, name: &str, remote_only: bool, stash_first: bool) -> 
         c.arg(name);
     }
     if let Err(fault) = cli::done(&mut c, None) {
-        if stashed {
-            unstash(repo)?;
+        if let Some(id) = stashed {
+            stashes::bring_back(repo, id, false)?;
         }
         return Err(fault);
     }
@@ -110,7 +114,7 @@ pub fn new_branch(repo: &Repo, name: &str, at: Option<&str>) -> Outcome<Undo> {
         }
     })?;
     let detached = head.branch.is_none();
-    Ok(Undo::Switch { to: head.branch.or(head.id.map(|id| id.to_string())).unwrap_or_default(), detached, stashed: false })
+    Ok(Undo::Switch { to: head.branch.or(head.id.map(|id| id.to_string())).unwrap_or_default(), detached, stashed: None })
 }
 
 /// Merges a branch into the current one.
@@ -211,40 +215,6 @@ fn stash_id(repo: &Repo) -> Outcome<Option<ObjectId>> {
     Ok(ObjectId::from_hex(ran.text().as_bytes()).ok())
 }
 
-/// Brings the newest stash back. Checks first that it fits, because a stash that clashes leaves a mess behind.
-pub fn unstash(repo: &Repo) -> Outcome<()> {
-    let out = |args: &[&str]| cli::done(look(&repo.root).args(args), None).map(|r| r.text());
-    let files = out(&["diff", "--name-only", "--no-renames", "stash@{0}^1", "stash@{0}"])?;
-    for path in files.lines() {
-        let at = |rev: &str| cli::run(look(&repo.root).args(["rev-parse", "--verify", "--quiet"]).arg(format!("{rev}:{path}")), None).map(|r| r.text());
-        let (base, now, kept) = (at("stash@{0}^1")?, at("HEAD")?, at("stash@{0}")?);
-        if base == now || now == kept {
-            continue;
-        }
-        let fits = !base.is_empty() && !now.is_empty() && !kept.is_empty() && {
-            let dir = scratch(repo)?;
-            let mut names = Vec::new();
-            for (name, id) in [("now", &now), ("base", &base), ("kept", &kept)] {
-                let file = dir.0.join(name);
-                std::fs::write(&file, cli::done(look(&repo.root).args(["cat-file", "blob", id]), None)?.out)?;
-                names.push(file);
-            }
-            cli::run(look(&repo.root).args(["merge-file", "-p", "-q"]).args(&names), None)?.ok()
-        };
-        if !fits {
-            return Err(Fault::new(FaultKind::Stale, format!("The stash no longer fits here, because {path} has changed since.")));
-        }
-    }
-    cli::done(git(&repo.root).args(["stash", "pop", "--quiet"]), None)?;
-    Ok(())
-}
-
-/// Opens the newest stash on a branch of its own, at the commit where it was made. That always fits.
-pub fn stash_branch(repo: &Repo, name: &str) -> Outcome<()> {
-    cli::done(git(&repo.root).args(["stash", "branch", name]), None)?;
-    Ok(())
-}
-
 /// A folder for a moment.
 pub struct Scratch(pub PathBuf);
 
@@ -274,17 +244,20 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
         }
         Undo::Switch { to, detached, stashed } => {
             cli::done(git(&repo.root).args(["switch", "--quiet"]).args(detached.then_some("--detach")).arg(to), None)?;
-            if *stashed {
-                unstash(repo)?;
+            if let Some(id) = stashed {
+                stashes::bring_back(repo, *id, false)?;
             }
             Ok(())
         }
         Undo::Unstash(id) => {
-            if stash_id(repo)? != Some(*id) {
-                return Err(Fault::new(FaultKind::Stale, "Another stash came on top, so this can't be undone here any more."));
-            }
-            unstash(repo)
+            stashes::bring_back(repo, *id, false)?;
+            Ok(())
         }
+        Undo::Stow(name) => {
+            stash(repo, name)?;
+            Ok(())
+        }
+        Undo::Stashes(all) => stashes::put_back(repo, all),
         Undo::Restore(id) => {
             cli::done(git(&repo.root).args(["stash", "apply", "--quiet"]).arg(id.to_string()), None)?;
             Ok(())
