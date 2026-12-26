@@ -14,7 +14,7 @@ enum Screen { history, changes, merge, repositories }
 
 /// Something the app has to know before it can go on, asked in a small dialog.
 class Question {
-  const Question({required this.title, this.note = '', required this.fields, this.secret = false, this.check, required this.button, required this.onDone});
+  const Question({required this.title, this.note = '', required this.fields, this.secret = false, this.check, this.checked = true, required this.button, required this.onDone});
   final String title, note, button;
 
   /// What each field is called and what is in it already.
@@ -25,6 +25,9 @@ class Question {
 
   /// The text of a box to tick, if there is one.
   final String? check;
+
+  /// Whether that box is ticked to begin with.
+  final bool checked;
 
   /// Does it, and returns what is wrong if that didn't work.
   final Future<String?> Function(List<String> answers, bool checked) onDone;
@@ -205,6 +208,77 @@ class Shell extends ChangeNotifier {
       },
     ),
   );
+
+  void askRename(BranchInfo b) => ask?.call(
+    Question(
+      title: 'Rename ${b.name}',
+      note: b.upstream == null ? '' : 'Only yours gets the new name. On the server it stays ${b.upstream}.',
+      fields: [('Name', b.name)],
+      button: 'Rename',
+      onDone: (answers, _) async {
+        final name = answers.single.trim().replaceAll(RegExp(r'\s+'), '-');
+        if (name.isEmpty) return 'Write a name first.';
+        if (name == b.name) return null;
+        if (desk!.state.branches.any((o) => !o.remoteOnly && o.name == name)) return 'There already is a branch called $name.';
+        await desk!.renameBranch(b, name);
+        return null;
+      },
+    ),
+  );
+
+  /// Deletes a branch. When the server has it too, you decide about that first.
+  void askDelete(BranchInfo b) {
+    final d = desk!, server = b.server;
+    if (server == null) return unawaited(d.deleteBranches([b]));
+    ask?.call(
+      Question(
+        title: 'Delete ${b.name}?',
+        note: [
+          if (!b.hidden) b.fresh > 0 ? '${plural(b.fresh, 'commit')} in it ${b.fresh == 1 ? 'isn\'t' : 'aren\'t'} in ${d.hereName}.' : 'Everything in it is in ${d.hereName} already.',
+          if (b.behind > 0) '$server has ${plural(b.behind, 'commit')} that yours lacks.',
+          if (b.remoteOnly) 'It goes away for everyone who uses this server.',
+          'You can undo this right after.',
+        ].join(' '),
+        fields: const [],
+        check: b.remoteOnly ? null : 'Delete $server on the server, too, for everyone',
+        checked: false,
+        button: 'Delete',
+        onDone: (_, there) async {
+          unawaited(d.deleteBranches([b], server: b.remoteOnly || there));
+          return null;
+        },
+      ),
+    );
+  }
+
+  /// Deletes all your branches that the main one has everything of.
+  void askCleanUp() {
+    final d = desk!, all = d.finished, main = d.state.branches.where((b) => b.main).firstOrNull?.name ?? 'the main branch';
+    if (all.isEmpty) return say(const Message('There is nothing to clean up'));
+    final there = [
+      for (final b in all)
+        if (b.server != null && b.behind == 0) b.server!,
+    ];
+    String some(List<String> names) => [...names.take(12), if (names.length > 12) '${names.length - 12} more'].join(', ');
+    ask?.call(
+      Question(
+        title: 'Clean up ${plural(all.length, 'branch')}?',
+        note: [
+          'Everything in ${all.length == 1 ? 'it' : 'them'} is in $main already: ${some([for (final b in all) b.name])}.',
+          if (there.isNotEmpty) 'The server still has ${some(there)}.',
+          'You can undo this right after.',
+        ].join('\n\n'),
+        fields: const [],
+        check: there.isEmpty ? null : 'Delete ${there.length == 1 ? 'that one' : 'those'} on the server, too, for everyone',
+        checked: false,
+        button: 'Clean up',
+        onDone: (_, server) async {
+          unawaited(d.deleteBranches(all, server: there.isNotEmpty && server));
+          return null;
+        },
+      ),
+    );
+  }
 
   /// Says what the server would lose, and replaces its version of the branch after a yes.
   Future<void> askReplace() async {

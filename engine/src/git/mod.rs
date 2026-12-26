@@ -1,3 +1,4 @@
+pub mod branches;
 pub mod cli;
 pub mod commit;
 pub mod conflict;

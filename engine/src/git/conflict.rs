@@ -383,8 +383,10 @@ fn newest(blame: &str) -> Option<Said> {
 /// Writes the decisions down and carries on with whatever was under way.
 pub fn finish(repo: &Repo, choices: &[Choice]) -> Outcome<Joined> {
     let clash = read(repo)?;
-    let before = repo.head(&repo.gix()?)?.id;
     let lib = repo.gix()?;
+    // halfway through a rebase, HEAD is a place nobody wants to go back to
+    let start = || ["rebase-merge", "rebase-apply"].iter().find_map(|d| ObjectId::from_hex(std::fs::read(repo.git_dir.join(d).join("orig-head")).ok()?.trim()).ok());
+    let before = if clash.doing == Some(Doing::Rebase) { start() } else { None }.or(repo.head(&lib)?.id);
     // check everything before writing anything
     let mut plan = Vec::new();
     let none = Vec::new();

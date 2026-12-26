@@ -67,6 +67,9 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<int> deleteBranch({required String name});
 
+  /// Deletes branches here and on the server.
+  Future<DeletedInfo> deleteBranches({required List<DoomedBranch> doomed});
+
   /// Throws the changes to these files away.
   Future<int?> discard({required List<FileInfo> files});
 
@@ -98,14 +101,29 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<JoinResult> pull();
 
+  /// Brings a branch you're not on up to date. Nothing comes back when there was nothing new.
+  Future<int?> pullBranch({required String name});
+
   /// Changes when a branch, the checked out commit or the index does.
   Future<PlatformInt64> pulse();
 
   /// Sends the current branch and says where it went.
   Future<String> push();
 
+  /// Sends a branch you may not be on, and says where it went.
+  Future<String> pushBranch({required String name});
+
   /// Replaces the branch on the server by the current one, as long as it still ends at `tip`.
   Future<String> pushOver({required String tip});
+
+  /// Moves the commits only the current branch has on top of another one.
+  Future<JoinResult> rebase({
+    required String name,
+    required bool remoteOnly,
+    required bool stashFirst,
+  });
+
+  Future<int> renameBranch({required String name, required String to});
 
   Future<JoinResult> revert({required String id, required bool isMerge});
 

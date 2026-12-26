@@ -7,7 +7,7 @@ use merganser_engine::git::cli::Stop;
 use merganser_engine::git::commit::{self, commit, Pick};
 use merganser_engine::git::ops::{self, Joined, Undo};
 use merganser_engine::git::repo::{Doing, Repo};
-use merganser_engine::git::{conflict, status, FaultKind};
+use merganser_engine::git::{branches, conflict, status, FaultKind};
 
 fn quiet(_: f64) {}
 
@@ -30,11 +30,11 @@ fn commits_only_what_is_ticked() {
     assert!(std::fs::read_dir(&b.repo.git_dir).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().starts_with("merganser")));
 
     // and back again, with the same ticks as before
-    ops::undo(&b.repo, &Undo::Commit(made)).unwrap();
+    ops::undo(&b.repo, &Undo::Commit(made), &Stop::default()).unwrap();
     let s = status::read(&b.repo).unwrap();
     let ticks: Vec<_> = s.changes.iter().map(|c| (c.sum.path.as_str(), c.staged, c.left_out.clone())).collect();
     assert_eq!(ticks, [("notes.txt", false, vec![]), ("src/alerts/sounds.ts", true, vec![]), ("src/chart/curve.ts", true, vec![0]), ("src/chart/gusts.ts", false, vec![])]);
-    assert_eq!(ops::undo(&b.repo, &Undo::Commit(made)).unwrap_err().kind, FaultKind::Stale);
+    assert_eq!(ops::undo(&b.repo, &Undo::Commit(made), &Stop::default()).unwrap_err().kind, FaultKind::Stale);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn first_commit_and_back() {
     b.write("b.txt", "x\n");
     let made = commit(&b.repo, &[b.pick("a.txt", &[1])], "First").unwrap();
     assert_eq!((made.before, b.git(&["show", "HEAD:a.txt"]).as_str(), b.git(&["ls-files"]).as_str()), (None, "one", "a.txt"));
-    ops::undo(&b.repo, &Undo::Commit(made)).unwrap();
+    ops::undo(&b.repo, &Undo::Commit(made), &Stop::default()).unwrap();
     assert_eq!(b.look().head.id, None);
     assert_eq!(b.changes(), ["New a.txt +2 -0 *", "New b.txt +1 -0"]);
 }
@@ -185,7 +185,7 @@ fn switches_and_comes_back() {
     assert_eq!((f.kind, f.message.as_str()), (FaultKind::LocalChanges, "Your changes to src/alerts/schedule.ts are in the way. Commit or stash them first."));
     let undo = ops::switch(&b.repo, "main", false, true).unwrap();
     assert_eq!((b.git(&["branch", "--show-current"]).as_str(), b.changes().len()), ("main", 0));
-    ops::undo(&b.repo, &undo).unwrap();
+    ops::undo(&b.repo, &undo, &Stop::default()).unwrap();
     assert_eq!((b.git(&["branch", "--show-current"]).as_str(), b.changes().len()), ("storm-alerts", 5));
     assert_eq!(b.git(&["stash", "list"]), "");
     b.git(&["checkout", "-q", "src/alerts/schedule.ts"]);
@@ -208,7 +208,7 @@ fn a_branch_from_the_server() {
     ops::switch(&b.repo, "main", false, false).unwrap();
     let Joined::Done(made) = ops::merge(&b.repo, "origin/offline-tables", true).unwrap() else { panic!() };
     assert_eq!(b.git(&["log", "-1", "--format=%s"]), "Merge remote-tracking branch 'origin/offline-tables'");
-    ops::undo(&b.repo, &Undo::Move(made)).unwrap();
+    ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
     assert_eq!(b.look().branches[0].ahead, 0);
 }
 
@@ -219,11 +219,11 @@ fn makes_and_deletes_branches() {
     let undo = ops::new_branch(&b.repo, "tide-sounds", None).unwrap();
     assert_eq!(b.git(&["branch", "--show-current"]), "tide-sounds");
     assert_eq!(b.changes().len(), 4, "uncommitted work comes along");
-    ops::undo(&b.repo, &undo).unwrap();
+    ops::undo(&b.repo, &undo, &Stop::default()).unwrap();
     let id = b.git(&["rev-parse", "tide-sounds"]);
-    let undo = ops::delete_branch(&b.repo, "tide-sounds").unwrap();
+    let undo = branches::delete_here(&b.repo, "tide-sounds").unwrap();
     assert_eq!(b.git(&["branch", "--list", "tide-sounds"]), "");
-    ops::undo(&b.repo, &undo).unwrap();
+    ops::undo(&b.repo, &undo, &Stop::default()).unwrap();
     assert_eq!(b.git(&["rev-parse", "tide-sounds"]), id);
     assert_eq!(ops::new_branch(&b.repo, "main", None).unwrap_err().message, "There is already a branch called main.");
     for bad in ["", "-x", "a b", "a..b", "@{-1}"] {
@@ -243,7 +243,7 @@ fn merges_and_takes_it_back() {
     let Joined::Done(made) = ops::merge(&b.repo, "offline-tables", false).unwrap() else { panic!("should merge") };
     assert_eq!(b.git(&["log", "-1", "--format=%s"]), "Merge branch 'offline-tables' into storm-alerts");
     assert_eq!(ops::merge(&b.repo, "offline-tables", false).unwrap(), Joined::Nothing);
-    ops::undo(&b.repo, &Undo::Move(made)).unwrap();
+    ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
     assert_eq!((b.git(&["rev-parse", "HEAD"]), b.changes().len()), (before, 4), "uncommitted work survives");
     // main can simply move forward to a branch that is ahead of it
     b.git(&["stash", "-u", "-q"]);
@@ -287,7 +287,7 @@ fn decides_a_conflict() {
     assert_eq!(b.git(&["show", "HEAD:src/alerts/schedule.ts"]) + "\n", text);
     assert_eq!(b.git(&["log", "-1", "--format=%B"]), "Merge branch 'main' into storm-alerts", "no list of conflicts left in the message");
     assert_eq!((b.changes().len(), b.look().doing), (4, None));
-    ops::undo(&b.repo, &Undo::Move(made)).unwrap();
+    ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
     assert_eq!(b.changes().len(), 4);
 }
 
@@ -375,7 +375,7 @@ fn copies_and_reverts() {
         conflict::cancel(&b.repo).unwrap();
         let Joined::Done(made) = ops::cherry_pick(&b.repo, &id("offline-tables~1")).unwrap() else { panic!() };
         assert_eq!(b.git(&["log", "-1", "--format=%s, %an"]), "Download tide tables on first launch, Priya Nair");
-        ops::undo(&b.repo, &Undo::Move(made)).unwrap();
+        ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
         // again on top of itself there's nothing left to do
         ops::cherry_pick(&b.repo, &id("offline-tables~1")).unwrap();
         assert_eq!(ops::cherry_pick(&b.repo, &id("offline-tables~1")).unwrap(), Joined::Nothing);
@@ -400,7 +400,7 @@ fn stashes_and_brings_back() {
     assert_eq!(b.changes(), [] as [&str; 0]);
     assert_eq!(b.look().stash.unwrap().message, "On storm-alerts: Gust warnings");
     assert_eq!(ops::stash(&b.repo, "Nothing").unwrap(), None);
-    ops::undo(&b.repo, &Undo::Unstash(id)).unwrap();
+    ops::undo(&b.repo, &Undo::Unstash(id), &Stop::default()).unwrap();
     assert_eq!(b.changes(), before);
     // a stash that no longer fits is left alone
     ops::stash(&b.repo, "Gust warnings").unwrap();
@@ -440,7 +440,7 @@ fn talks_to_the_server() {
     let Joined::Done(made) = ops::pull(&b.repo, &stop, quiet).unwrap() else { panic!() };
     assert_eq!((b.text("mara.txt").as_str(), b.look().branches[0].ahead, b.look().branches[0].behind), ("hello\n", 2, 0));
     assert_eq!(b.git(&["rev-list", "--parents", "-1", "HEAD"]).split(' ').count(), 3, "a merge");
-    ops::undo(&b.repo, &Undo::Move(made)).unwrap();
+    ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
     assert_eq!(b.look().branches[0].behind, 1);
     ops::pull(&b.repo, &stop, quiet).unwrap();
     ops::push(&b.repo, &stop, quiet).unwrap();
@@ -485,7 +485,7 @@ fn amends_the_last_commit() {
     let more = commit::amend(&b.repo, made.id, &[b.pick("a.txt", &[1])], "Better").unwrap();
     assert_eq!((b.git(&["show", "HEAD:a.txt"]).as_str(), b.git(&["rev-list", "--count", "HEAD"]).as_str()), ("one\ntwo", "1"));
     assert_eq!(b.changes(), ["Edited a.txt +1 -0", "New other.txt +1 -0 *"]);
-    ops::undo(&b.repo, &Undo::Commit(more)).unwrap();
+    ops::undo(&b.repo, &Undo::Commit(more), &Stop::default()).unwrap();
     assert_eq!((b.look().head.id, b.text("a.txt").as_str()), (Some(made.id), "one\ntwo\nthree\n"));
 
     // only the commit you saw
@@ -586,7 +586,7 @@ fn an_undone_pull_is_not_a_rewrite() {
     mara.save("From Mara");
     ops::push(&mara.repo, &stop, quiet).unwrap();
     let Joined::Done(made) = ops::pull(&b.repo, &stop, quiet).unwrap() else { panic!() };
-    ops::undo(&b.repo, &Undo::Move(made)).unwrap();
+    ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
     commit(&b.repo, &[b.pick("notes.txt", &[])], "Notes").unwrap();
     let here = b.look().branches[0].clone();
     assert_eq!((here.ahead, here.behind, here.rewritten), (1, 1, false));
@@ -655,7 +655,7 @@ fn throws_changes_away_and_gets_them_back() {
     assert_eq!(b.changes(), ["Edited src/alerts/sounds.ts +1 -10"]);
     assert_eq!((on_disk("README.md").is_some(), on_disk("notes.txt")), (true, None));
     assert_eq!(b.git(&["stash", "list", "--format=%s"]), "On storm-alerts: older", "nothing of ours is left on the list");
-    ops::undo(&b.repo, &undo).unwrap();
+    ops::undo(&b.repo, &undo, &Stop::default()).unwrap();
     assert_eq!(watched.map(on_disk), before);
 
     let empty = lab.empty("empty");

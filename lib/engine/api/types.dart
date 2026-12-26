@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BranchInfo {
@@ -23,11 +23,20 @@ class BranchInfo {
   final int ahead;
   final int behind;
 
-  /// Everything only the upstream has are older versions of commits you amended.
+  /// Everything only the upstream has are older versions of commits you amended or rebased.
   final bool rewritten;
 
   /// Commits the current branch lacks.
   final int fresh;
+
+  /// The main branch has everything that is in this one.
+  final bool merged;
+
+  /// Too old to be drawn, so nothing is known about its commits.
+  final bool hidden;
+
+  /// The branch on the server that can go when this one goes, because nothing else needs it.
+  final String? server;
 
   const BranchInfo({
     required this.name,
@@ -43,6 +52,9 @@ class BranchInfo {
     required this.behind,
     required this.rewritten,
     required this.fresh,
+    required this.merged,
+    required this.hidden,
+    this.server,
   });
 
   @override
@@ -59,7 +71,10 @@ class BranchInfo {
       ahead.hashCode ^
       behind.hashCode ^
       rewritten.hashCode ^
-      fresh.hashCode;
+      fresh.hashCode ^
+      merged.hashCode ^
+      hidden.hashCode ^
+      server.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -78,7 +93,10 @@ class BranchInfo {
           ahead == other.ahead &&
           behind == other.behind &&
           rewritten == other.rewritten &&
-          fresh == other.fresh;
+          fresh == other.fresh &&
+          merged == other.merged &&
+          hidden == other.hidden &&
+          server == other.server;
 }
 
 class ChangeInfo {
@@ -380,6 +398,30 @@ class Decided {
 
 enum DecisionKind { lines, weDeleted, theyDeleted, whole, settled }
 
+class DeletedInfo {
+  final int undo;
+
+  /// What is gone, here or on the server.
+  final List<String> names;
+
+  /// Why the rest is still there.
+  final Problem? trouble;
+
+  const DeletedInfo({required this.undo, required this.names, this.trouble});
+
+  @override
+  int get hashCode => undo.hashCode ^ names.hashCode ^ trouble.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DeletedInfo &&
+          runtimeType == other.runtimeType &&
+          undo == other.undo &&
+          names == other.names &&
+          trouble == other.trouble;
+}
+
 class DiffInfo {
   final String path;
   final String? oldPath;
@@ -470,6 +512,41 @@ class DiffLine {
           newNo == other.newNo &&
           text == other.text &&
           spans == other.spans;
+}
+
+/// A branch that has to go.
+class DoomedBranch {
+  final String name;
+
+  /// Where it was when you decided that.
+  final String id;
+
+  /// It exists here, and not only on the server.
+  final bool local;
+
+  /// The branch on the server that has to go with it.
+  final String? server;
+
+  const DoomedBranch({
+    required this.name,
+    required this.id,
+    required this.local,
+    this.server,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^ id.hashCode ^ local.hashCode ^ server.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DoomedBranch &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          id == other.id &&
+          local == other.local &&
+          server == other.server;
 }
 
 class FileInfo {

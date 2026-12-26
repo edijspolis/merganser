@@ -10,6 +10,7 @@ import '../look/tap.dart';
 import '../look/water.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
+import 'branches.dart';
 import 'change_sheet.dart';
 import 'changes.dart';
 import 'commit_sheet.dart';
@@ -115,6 +116,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         showFind(context, shell, _list);
       case LogicalKeyboardKey.keyF:
         _screen == Screen.history && desk!.count > 0 ? _filterFocus.requestFocus() : showFind(context, shell, _list);
+      case LogicalKeyboardKey.keyB when desk != null && desk.state.branches.isNotEmpty:
+        showBranches(context, shell, _list);
       case LogicalKeyboardKey.keyO:
         shell.chooseFolder();
       case LogicalKeyboardKey.digit1 when desk != null:
@@ -318,7 +321,7 @@ class _Sync extends StatelessWidget {
   const _Sync(this.desk);
   final Desk desk;
 
-  static const _talking = {'Pushing', 'Fetching', 'Pulling'};
+  static const _talking = {'Pushing', 'Fetching', 'Pulling', 'Deleting'};
 
   @override
   Widget build(BuildContext context) {
@@ -337,7 +340,7 @@ class _Sync extends StatelessWidget {
     final tip = busy
         ? 'Click to stop'
         : desk.rewritten
-        ? '${desk.here!.upstream} still has what you amended'
+        ? '${desk.here!.upstream} still has the old version of your commits'
         : desk.behind > 0 && desk.ahead > 0
         ? '${desk.ahead} of yours to push after that'
         : null;

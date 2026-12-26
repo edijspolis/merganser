@@ -148,10 +148,16 @@ pub struct BranchInfo {
     pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
-    /// Everything only the upstream has are older versions of commits you amended.
+    /// Everything only the upstream has are older versions of commits you amended or rebased.
     pub rewritten: bool,
     /// Commits the current branch lacks.
     pub fresh: u32,
+    /// The main branch has everything that is in this one.
+    pub merged: bool,
+    /// Too old to be drawn, so nothing is known about its commits.
+    pub hidden: bool,
+    /// The branch on the server that can go when this one goes, because nothing else needs it.
+    pub server: Option<String>,
 }
 
 impl From<&repo::Branch> for BranchInfo {
@@ -170,8 +176,32 @@ impl From<&repo::Branch> for BranchInfo {
             behind: b.behind,
             rewritten: b.rewritten,
             fresh: b.fresh,
+            merged: b.merged,
+            hidden: b.hidden,
+            server: b.server.clone(),
         }
     }
+}
+
+/// A branch that has to go.
+#[derive(Debug, Clone)]
+pub struct DoomedBranch {
+    pub name: String,
+    /// Where it was when you decided that.
+    pub id: String,
+    /// It exists here, and not only on the server.
+    pub local: bool,
+    /// The branch on the server that has to go with it.
+    pub server: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DeletedInfo {
+    pub undo: u32,
+    /// What is gone, here or on the server.
+    pub names: Vec<String>,
+    /// Why the rest is still there.
+    pub trouble: Option<Problem>,
 }
 
 #[derive(Debug, Clone)]

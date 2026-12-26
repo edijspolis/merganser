@@ -10,7 +10,7 @@ use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
 use super::repo::{doing, Repo};
-use super::{keys, Fault, FaultKind, Outcome};
+use super::{branches, keys, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,8 +25,16 @@ pub enum Undo {
     Unstash(ObjectId),
     /// Put changes back that were thrown away.
     Restore(ObjectId),
-    /// Put a deleted branch back.
-    Branch { name: String, id: ObjectId },
+    /// Put a deleted branch back, and let it follow what it followed.
+    Branch { name: String, id: ObjectId, follows: Option<(String, String)> },
+    /// Put a deleted branch back on the server.
+    There { remote: String, to: String, id: ObjectId },
+    /// Give a branch its old name.
+    Rename { name: String, to: String },
+    /// Move a branch you're not on back to where it was.
+    Point { name: String, from: ObjectId, to: ObjectId },
+    /// Several of these, one after the other.
+    All(Vec<Undo>),
 }
 
 /// How joining other commits into the branch went.
@@ -49,7 +57,7 @@ impl Repo {
         }
     }
 
-    fn nothing_under_way(&self) -> Outcome<()> {
+    pub(super) fn nothing_under_way(&self) -> Outcome<()> {
         match doing(&self.gix()?) {
             None => Ok(()),
             Some(_) => Err(Fault::new(FaultKind::Unfinished, "Finish or cancel what is under way first.")),
@@ -60,7 +68,7 @@ impl Repo {
         Ok(self.head(&self.gix()?)?.id)
     }
 
-    fn here(&self) -> Outcome<String> {
+    pub(super) fn here(&self) -> Outcome<String> {
         self.head(&self.gix()?)?.branch.ok_or_else(|| Fault::other("You're not on a branch right now. Switch to one first."))
     }
 }
@@ -92,9 +100,7 @@ pub fn switch(repo: &Repo, name: &str, remote_only: bool, stash_first: bool) -> 
 pub fn new_branch(repo: &Repo, name: &str, at: Option<&str>) -> Outcome<Undo> {
     repo.nothing_under_way()?;
     let name = name.trim();
-    if !cli::run(look(&repo.root).args(["check-ref-format", "--branch", name]), None)?.ok() {
-        return Err(Fault::other("Git can't use that name. Try letters, numbers and dashes."));
-    }
+    branches::check_name(repo, name)?;
     let head = repo.head(&repo.gix()?)?;
     cli::done(git(&repo.root).args(["switch", "--quiet", "--no-track", "-c", name]).args(at), None).map_err(|f| {
         if f.detail.contains("already exists") {
@@ -105,13 +111,6 @@ pub fn new_branch(repo: &Repo, name: &str, at: Option<&str>) -> Outcome<Undo> {
     })?;
     let detached = head.branch.is_none();
     Ok(Undo::Switch { to: head.branch.or(head.id.map(|id| id.to_string())).unwrap_or_default(), detached, stashed: false })
-}
-
-/// Deletes a local branch. Undo puts it back, so nothing is lost by it.
-pub fn delete_branch(repo: &Repo, name: &str) -> Outcome<Undo> {
-    let id = cli::done(look(&repo.root).args(["rev-parse", "--verify"]).arg(format!("refs/heads/{name}")), None)?.text();
-    cli::done(git(&repo.root).args(["branch", "--quiet", "-D", "--", name]), None)?;
-    Ok(Undo::Branch { name: name.into(), id: ObjectId::from_hex(id.as_bytes()).map_err(unreadable)? })
 }
 
 /// Merges a branch into the current one.
@@ -153,7 +152,7 @@ pub fn unmerged(repo: &Repo) -> Outcome<bool> {
     Ok(!cli::done(look(&repo.root).args(["ls-files", "--unmerged", "-z"]), None)?.out.is_empty())
 }
 
-fn join(repo: &Repo, args: &[&str], what: &str) -> Outcome<Joined> {
+pub(super) fn join(repo: &Repo, args: &[&str], what: &str) -> Outcome<Joined> {
     repo.nothing_under_way()?;
     let before = repo.head_id()?;
     let ran = cli::run(git(&repo.root).args(args).arg(what), None)?;
@@ -263,7 +262,7 @@ pub fn scratch(repo: &Repo) -> Outcome<Scratch> {
     Ok(Scratch(dir))
 }
 
-pub fn undo(repo: &Repo, step: &Undo) -> Outcome<()> {
+pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
     repo.nothing_under_way()?;
     match step {
         Undo::Commit(made) => commit::undo(repo, made),
@@ -290,10 +289,33 @@ pub fn undo(repo: &Repo, step: &Undo) -> Outcome<()> {
             cli::done(git(&repo.root).args(["stash", "apply", "--quiet"]).arg(id.to_string()), None)?;
             Ok(())
         }
-        Undo::Branch { name, id } => {
+        Undo::Branch { name, id, follows } => {
             cli::done(git(&repo.root).args(["branch", "--quiet", "--", name]).arg(id.to_string()), None)?;
+            if let Some((remote, merge)) = follows {
+                for (key, value) in [("remote", remote), ("merge", merge)] {
+                    cli::done(git(&repo.root).arg("config").arg(format!("branch.{name}.{key}")).arg(value), None)?;
+                }
+            }
             Ok(())
         }
+        Undo::There { remote, to, id } => {
+            keys::talk(&repo.root, &["push", "--progress", remote, &format!("{id}:{to}")], stop, |_| {})?;
+            Ok(())
+        }
+        Undo::Rename { name, to } => {
+            cli::done(git(&repo.root).args(["branch", "-m", "--", name, to]), None)?;
+            Ok(())
+        }
+        Undo::Point { name, from, to } => {
+            if repo.head(&repo.gix()?)?.branch.as_deref() == Some(name) {
+                return Err(Fault::new(FaultKind::Stale, format!("You're on {name} now, so this can't be undone here any more.")));
+            }
+            let [from, to] = [from, to].map(ToString::to_string);
+            cli::done(git(&repo.root).args(["update-ref", "-m", "undo pull", &format!("refs/heads/{name}"), &from, &to]), None)
+                .map_err(|f| Fault { kind: FaultKind::Stale, message: format!("{name} has moved on, so this can't be undone here any more."), ..f })?;
+            Ok(())
+        }
+        Undo::All(steps) => steps.iter().try_for_each(|s| undo(repo, s, stop)),
     }
 }
 
@@ -329,7 +351,11 @@ struct Way {
 
 impl Way {
     fn find(repo: &Repo) -> Outcome<Way> {
-        let (branch, lib) = (repo.here()?, repo.gix()?);
+        Way::of(repo, repo.here()?)
+    }
+
+    fn of(repo: &Repo, branch: String) -> Outcome<Way> {
+        let lib = repo.gix()?;
         let config = lib.config_snapshot();
         let text = |key: String| config.string(key.as_str()).map(|v| v.to_str_lossy().into_owned());
         let remotes: Vec<String> = lib.remote_names().iter().map(|n| n.to_str_lossy().into_owned()).collect();
@@ -354,7 +380,12 @@ impl Way {
 
 /// Sends the current branch. The first time, the branch starts to follow the one it makes on the server.
 pub fn push(repo: &Repo, stop: &Stop, step: impl FnMut(f64)) -> Outcome<String> {
-    let way = Way::find(repo)?;
+    push_branch(repo, repo.here()?, stop, step)
+}
+
+/// The same for a branch you may not be on.
+pub fn push_branch(repo: &Repo, name: String, stop: &Stop, step: impl FnMut(f64)) -> Outcome<String> {
+    let way = Way::of(repo, name)?;
     let first = if way.follows { vec![] } else { vec!["--set-upstream".into()] };
     way.send(repo, &first, stop, step)
 }
@@ -433,7 +464,7 @@ pub fn clone(url: &str, parent: &Path, stop: &Stop, mut step: impl FnMut(f64)) -
 }
 
 /// Turns git's separate steps into one number that only grows.
-fn progress(step: &str) -> Option<f64> {
+pub(super) fn progress(step: &str) -> Option<f64> {
     let p = cli::percent(step)?;
     let (from, to) = [
         ("Counting objects", 0.0, 0.04),

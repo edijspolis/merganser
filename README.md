@@ -3,7 +3,9 @@
 A fast git client for Linux, Windows and macOS where your history is a river, and a duck shows where you are.
 
 - **History**: every branch as a stream, with the commit you pick on paper next to it. Branch, switch, merge,
-  cherry-pick, revert, push and pull from here.
+  rebase, cherry-pick, revert, push and pull from here.
+- **Branches** (Ctrl+B): all of them, yours and the server's, however old. Rename, delete here or on the server, clean up
+  what is merged, and pull or push a branch without switching to it.
 - **Changes**: tick files, or click single lines to leave them out, then commit.
   Or amend the last commit: change its message, or add the ticked files to it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it.
@@ -11,7 +13,7 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
 
 Almost everything can be undone with the button that appears right after you did it.
 
-After you amended a commit that was pushed already, the button at the top turns into "Force push". It says first what the
+After you amended or rebased commits that were pushed already, the button at the top turns into "Force push". It says first what the
 server loses, and stops if anyone pushed in the meantime.
 
 ## Start it
@@ -37,6 +39,7 @@ merganser` takes it off again; your settings stay in `~/.local/share/merganser`.
 | | |
 |---|---|
 | Ctrl+K | Find a commit, a branch or something to do |
+| Ctrl+B | All branches |
 | Ctrl+F | Filter the commits, Enter goes to the next one |
 | Ctrl+1, 2, 3 | History, Changes, Merge |
 | Ctrl+0 | Repositories |

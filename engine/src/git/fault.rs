@@ -67,7 +67,7 @@ impl Fault {
         let ask = keys::asked(printed);
         let (kind, message) = if has("dubious ownership") || has("unsafe repository") {
             (FaultKind::Untrusted, "Another user owns this folder, so git won't work in it until you trust it.".into())
-        } else if has("would be overwritten by") || has("local changes would be overwritten") || has("commit your changes or stash them") {
+        } else if has("would be overwritten by") || has("local changes would be overwritten") || has("commit your changes or stash them") || has("rebase: You have unstaged changes") || has("rebase: Your index contains uncommitted changes") {
             (FaultKind::LocalChanges, in_the_way(printed))
         } else if ask.as_ref().is_some_and(|a| a.denied) {
             (FaultKind::SignIn, "Your account on this server isn't allowed to do that.".into())

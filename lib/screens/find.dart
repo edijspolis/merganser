@@ -12,14 +12,15 @@ import '../look/tap.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'branches.dart';
 import 'commit_sheet.dart';
 import 'history.dart';
 
 /// Finds commits, branches and things to do.
-Future<void> showFind(BuildContext context, Shell shell, GlobalKey<RiverListState> list, {bool branches = false}) => showPaper(
+Future<void> showFind(BuildContext context, Shell shell, GlobalKey<RiverListState> list) => showPaper(
   context,
   label: 'Find',
-  builder: (_) => _Find(shell: shell, list: list, branches: branches),
+  builder: (_) => _Find(shell: shell, list: list),
 );
 
 class _Item {
@@ -34,10 +35,9 @@ class _Item {
 }
 
 class _Find extends StatefulWidget {
-  const _Find({required this.shell, required this.list, required this.branches});
+  const _Find({required this.shell, required this.list});
   final Shell shell;
   final GlobalKey<RiverListState> list;
-  final bool branches;
 
   @override
   State<_Find> createState() => _FindState();
@@ -68,7 +68,7 @@ class _FindState extends State<_Find> {
   Future<void> _type(String text) async {
     setState(() => _at = 0);
     final d = desk;
-    if (d == null || widget.branches) return;
+    if (d == null) return;
     final found = text.trim().isEmpty ? [for (var i = 0; i < _most && i < d.count; i++) d.row(i)] : await d.find(text.trim(), _most);
     if (!mounted || _text.text != text) return;
     setState(() => _commits = [for (final c in found) _Item(c.summary, c.you ? 'You' : c.author, () => _show(c.id))]);
@@ -85,40 +85,38 @@ class _FindState extends State<_Find> {
     final all = <_Item>[];
     if (d != null) {
       final others = d.state.branches.where((b) => !b.here), changed = d.changes?.length ?? 0;
-      if (widget.branches) {
-        all.addAll([for (final b in others) _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b))]);
-      } else {
-        all.addAll([
-          _Item(changed > 0 ? 'Commit ${plural(changed, 'changed file')}' : 'Look at changes', 'Action', () => shell.goTo(Place.changes)),
-          if (d.merging) _Item('Go on with the ${underwayWord(d.state.underway)}', 'Action', () => shell.goTo(Place.merge)),
-          if (d.ahead > 0 && d.behind > 0) _Item('Force push ${d.hereName}', 'Action', shell.askReplace, also: 'replace overwrite'),
-          if (d.behind > 0) _Item('Pull ${plural(d.behind, 'commit')}', 'Action', d.pull),
-          if (d.ahead > 0 && !d.rewritten) _Item('Push ${plural(d.ahead, 'commit')}', 'Action', d.push) else if (d.unpublished) _Item('Publish ${d.hereName} on ${d.state.remote}', 'Action', d.push),
-          if (d.state.remote != null && (d.ahead == 0 || words.isNotEmpty)) _Item('Fetch from ${d.state.remote}', 'Action', d.fetch),
-          for (final b in others) _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b)),
-          for (final b in others) _Item('Merge ${shortName(b)} into ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => d.merge(b)),
-          if (d.state.head != null && !d.merging) _Item('Amend the last commit', 'Action', d.startAmending, also: 'edit change message'),
-          if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
-          if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
-          if (d.state.stash != null) _Item('Bring back the stash', 'Action', d.unstash),
-        ]);
-      }
-    }
-    if (!widget.branches) {
       all.addAll([
-        _Item('Open another repository', 'Action', shell.showLibrary),
-        _Item('Open a folder', 'Action', shell.chooseFolder),
-        if (words.isNotEmpty)
-          _Item(motion.still ? 'Let the water flow' : 'Still the water', 'Action', () {
-            shell.settings.stillWater = motion.still = !motion.still;
-            shell.settings.save();
-          }, also: 'animation motion stop'),
-        for (final r in shell.settings.repositories)
-          if (r.path != d?.path) _Item('Open ${baseName(r.path)}', 'Repository', () => shell.open(r.path)),
+        _Item(changed > 0 ? 'Commit ${plural(changed, 'changed file')}' : 'Look at changes', 'Action', () => shell.goTo(Place.changes)),
+        if (d.merging) _Item('Go on with the ${underwayWord(d.state.underway)}', 'Action', () => shell.goTo(Place.merge)),
+        if (d.ahead > 0 && d.behind > 0) _Item('Force push ${d.hereName}', 'Action', shell.askReplace, also: 'replace overwrite'),
+        if (d.behind > 0) _Item('Pull ${plural(d.behind, 'commit')}', 'Action', d.pull),
+        if (d.ahead > 0 && !d.rewritten) _Item('Push ${plural(d.ahead, 'commit')}', 'Action', d.push) else if (d.unpublished) _Item('Publish ${d.hereName} on ${d.state.remote}', 'Action', d.push),
+        if (d.state.remote != null && (d.ahead == 0 || words.isNotEmpty)) _Item('Fetch from ${d.state.remote}', 'Action', d.fetch),
+        for (final b in others) _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b)),
+        for (final b in others) _Item('Merge ${shortName(b)} into ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => d.merge(b)),
+        if (d.state.head != null && !d.merging) _Item('Amend the last commit', 'Action', d.startAmending, also: 'edit change message'),
+        if (others.isNotEmpty) _Item('Look at all branches', 'Action', () => showBranches(context, shell, widget.list), also: 'list'),
+        if (d.finished.isNotEmpty) _Item('Clean up ${plural(d.finished.length, 'merged branch')}', 'Action', shell.askCleanUp, also: 'delete'),
+        if (d.here case final here? when !here.main && !d.merging)
+          for (final b in others)
+            if (b.fresh > 0) _Item('Rebase ${here.name} onto ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.rebaseOnto(b)),
+        if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
+        if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
+        if (d.state.stash != null) _Item('Bring back the stash', 'Action', d.unstash),
       ]);
     }
+    all.addAll([
+      _Item('Open another repository', 'Action', shell.showLibrary),
+      _Item('Open a folder', 'Action', shell.chooseFolder),
+      if (words.isNotEmpty)
+        _Item(motion.still ? 'Let the water flow' : 'Still the water', 'Action', () {
+          shell.settings.stillWater = motion.still = !motion.still;
+          shell.settings.save();
+        }, also: 'animation motion stop'),
+      for (final r in shell.settings.repositories)
+        if (r.path != d?.path) _Item('Open ${baseName(r.path)}', 'Repository', () => shell.open(r.path)),
+    ]);
     final fitting = words.isEmpty ? all : all.where((i) => i.fits(words)).toList();
-    if (widget.branches) return fitting;
     // what you can do comes first, with room left for commits
     final some = fitting.take(_commits.isEmpty ? _most : (words.isEmpty ? _most - 3 : _most - 2)).toList();
     return [...some, ..._commits].take(_most).toList();
@@ -166,8 +164,8 @@ class _FindState extends State<_Find> {
                 controller: _text,
                 focus: _focus,
                 autofocus: true,
-                label: widget.branches ? 'Find a branch' : 'Find a commit, branch or action',
-                hint: widget.branches ? 'Which branch?' : 'Commit, branch or action',
+                label: 'Find a commit, branch or action',
+                hint: 'Commit, branch or action',
                 style: Type.display(26, weight: FontWeight.w500, height: 1.3, color: Ink.ink),
                 padding: const EdgeInsets.symmetric(horizontal: 28),
                 onChanged: _type,
@@ -243,7 +241,8 @@ class _AskState extends State<_Ask> {
   late final _fields = [for (final (_, text) in widget.question.fields) TextEditingController(text: text)];
   late final _focus = [for (final _ in _fields) FocusNode()];
   String? _wrong;
-  bool _checked = true, _busy = false;
+  late bool _checked = widget.question.checked;
+  bool _busy = false;
 
   @override
   void dispose() {

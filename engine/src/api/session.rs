@@ -7,7 +7,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{cli::Stop, commit, conflict, diff, history::History, ops, repo::Repo, repo::Snapshot, status, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, history::History, ops, repo::Repo, repo::Snapshot, status, Fault};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -153,7 +153,44 @@ impl Session {
 
     pub fn delete_branch(&self, name: String) -> Result<u32, Problem> {
         let _turn = self.turn();
-        Ok(self.remember(ops::delete_branch(&self.repo, &name)?))
+        Ok(self.remember(branches::delete_here(&self.repo, &name)?))
+    }
+
+    /// Deletes branches here and on the server.
+    pub fn delete_branches(&self, doomed: Vec<DoomedBranch>) -> Result<DeletedInfo, Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        let doomed = doomed.into_iter().map(|d| Ok(branches::Doomed { id: id_of(&d.id)?, name: d.name, local: d.local, server: d.server })).collect::<Result<Vec<_>, Problem>>()?;
+        let gone = branches::delete(&self.repo, &doomed, &stop, |p| self.step(p))?;
+        Ok(DeletedInfo { undo: self.remember(gone.undo), names: gone.names, trouble: gone.trouble.map(Into::into) })
+    }
+
+    pub fn rename_branch(&self, name: String, to: String) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        Ok(self.remember(branches::rename(&self.repo, &name, &to)?))
+    }
+
+    /// Brings a branch you're not on up to date. Nothing comes back when there was nothing new.
+    pub fn pull_branch(&self, name: String) -> Result<Option<u32>, Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(branches::pull(&self.repo, &name, &stop, |p| self.step(p))?.map(|u| self.remember(u)))
+    }
+
+    /// Sends a branch you may not be on, and says where it went.
+    pub fn push_branch(&self, name: String) -> Result<String, Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(ops::push_branch(&self.repo, name, &stop, |p| self.step(p))?)
+    }
+
+    /// Moves the commits only the current branch has on top of another one.
+    pub fn rebase(&self, name: String, remote_only: bool, stash_first: bool) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        let (how, stashed) = branches::rebase(&self.repo, &name, remote_only, stash_first)?;
+        let (ops::Joined::Done(made), Some(stash)) = (how, stashed) else { return Ok(self.joined(how)) };
+        let undo = ops::Undo::All(vec![ops::Undo::Move(made), ops::Undo::Unstash(stash)]);
+        Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(undo)) })
     }
 
     pub fn merge(&self, name: String, remote_only: bool) -> Result<JoinResult, Problem> {
@@ -198,7 +235,8 @@ impl Session {
     pub fn undo(&self, step: u32) -> Result<(), Problem> {
         let _turn = self.turn();
         let known = self.undos.lock().unwrap_or_else(|e| e.into_inner()).1.get(&step).cloned();
-        Ok(ops::undo(&self.repo, &known.ok_or_else(|| Fault::other("That can't be undone any more."))?)?)
+        let stop = self.fresh_stop();
+        Ok(ops::undo(&self.repo, &known.ok_or_else(|| Fault::other("That can't be undone any more."))?, &stop)?)
     }
 
     pub fn fetch(&self) -> Result<(), Problem> {

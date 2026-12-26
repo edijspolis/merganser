@@ -49,10 +49,16 @@ pub struct Branch {
     /// Commits the upstream lacks, and commits only it has.
     pub ahead: u32,
     pub behind: u32,
-    /// Everything only the upstream has are older versions of commits you amended.
+    /// Everything only the upstream has are older versions of commits you amended or rebased.
     pub rewritten: bool,
     /// Commits the current branch lacks.
     pub fresh: u32,
+    /// The main branch has everything that is in this one.
+    pub merged: bool,
+    /// Too old to be drawn, so nothing is known about its commits.
+    pub hidden: bool,
+    /// The branch on the server that can go when this one goes, because nothing else needs it.
+    pub server: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -275,15 +281,22 @@ impl Repo {
         if head.branch.is_none() {
             head.id.iter().for_each(|id| mark(id, "HEAD", MarkKind::Local, OWN_COLOR));
         }
+        let done = anchors.main.map_or_else(|| Bits::new(graph.len()), |r| graph.reach([r]));
+        let mut followers: HashMap<&str, u32> = HashMap::new();
+        ups.values().for_each(|u| *followers.entry(u).or_default() += 1);
+        let own: HashSet<&str> = tips.iter().filter(|t| !t.remote).map(|t| t.name.as_str()).collect();
+        let same: HashSet<&str> = {
+            let ids: HashMap<&str, ObjectId> = tips.iter().filter(|t| t.remote).map(|t| (t.name.as_str(), t.id)).collect();
+            tips.iter().filter(|t| !t.remote).filter_map(|t| Some((ups.get(&t.name)?.as_str(), t.id))).filter(|(u, id)| ids.get(u) == Some(id)).map(|(u, _)| u).collect()
+        };
         let mut branches = Vec::new();
-        for t in &shown {
+        for (t, drawn) in shown.iter().map(|t| (t, true)).chain(hidden.iter().map(|t| (t, false))) {
             let up = ups.get(&t.name).filter(|_| !t.remote);
-            let tracked = t.remote && ups.values().any(|u| *u == t.name);
-            let same = tips.iter().any(|o| !o.remote && ups.get(&o.name) == Some(&t.name) && o.id == t.id);
-            if !(t.remote && same) {
+            let tracked = t.remote && followers.contains_key(t.name.as_str());
+            if drawn && !(t.remote && same.contains(t.name.as_str())) {
                 mark(&t.id, &t.name, if t.remote { MarkKind::Remote } else { MarkKind::Local }, color_of(t));
             }
-            if tracked || (t.remote && tips.iter().any(|o| !o.remote && o.name == bare(&t.name))) {
+            if tracked || (t.remote && own.contains(bare(&t.name).as_str())) {
                 continue;
             }
             let row = graph.row(&t.id);
@@ -294,8 +307,8 @@ impl Repo {
                     let theirs = graph.beyond(u, &graph.reach([r]));
                     behind = theirs.len() as u32;
                     if ahead > 0 && behind > 0 {
-                        let old = self.amended(&t.name);
-                        rewritten = theirs.iter().all(|row| old.contains(&graph.ids[*row as usize]));
+                        let (amended, rebased) = self.replaced(&t.name);
+                        rewritten = theirs.iter().all(|row| amended.contains(&graph.ids[*row as usize])) || was_in(&repo, rebased, graph.ids[u as usize]);
                     }
                 }
             }
@@ -313,6 +326,10 @@ impl Repo {
                 behind,
                 rewritten,
                 fresh: row.map_or(0, |r| graph.count_beyond(r, &mine)),
+                merged: !is_main(t) && row.is_some_and(|r| done.get(r)),
+                hidden: !drawn && row.is_none(),
+                server: if t.remote { Some(t.name.clone()) } else { up.cloned() }
+                    .filter(|s| main.as_ref() != Some(&bare(s)) && !is_main(t) && followers.get(s.as_str()).is_none_or(|n| *n == 1)),
             });
         }
         tags.iter().for_each(|(name, id)| mark(id, name, MarkKind::Tag, MAIN_COLOR));
@@ -325,14 +342,21 @@ impl Repo {
         Ok(Snapshot { head, branches, remote, doing: doing(&repo), stash: self.stash(&repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, history })
     }
 
-    /// The commits that were amended on a branch, as they were before. Git writes that down in the branch's log.
-    fn amended(&self, branch: &str) -> HashSet<ObjectId> {
+    /// The commits that were amended on a branch, as they were before, and where it was right before each rebase.
+    /// Git writes that down in the branch's log.
+    fn replaced(&self, branch: &str) -> (HashSet<ObjectId>, HashSet<ObjectId>) {
         let log = std::fs::read(self.common_dir.join("logs/refs/heads").join(branch)).unwrap_or_default();
-        let old = |line: &[u8]| {
-            let (who, what) = line.split_once_str("\t")?;
-            what.starts_with(b"commit (amend)").then(|| ObjectId::from_hex(who.split_str(" ").next()?).ok())?
-        };
-        log.lines().filter_map(old).collect()
+        let (mut amended, mut rebased) = (HashSet::new(), HashSet::new());
+        for line in log.lines() {
+            let Some((who, what)) = line.split_once_str("\t") else { continue };
+            let Some(old) = who.split_str(" ").next().and_then(|id| ObjectId::from_hex(id).ok()) else { continue };
+            if what.starts_with(b"commit (amend)") {
+                amended.insert(old);
+            } else if (what.starts_with(b"rebase") || what.starts_with(b"pull")) && what.contains_str("(finish): refs/heads/") {
+                rebased.insert(old);
+            }
+        }
+        (amended, rebased)
     }
 
     /// The branch everything else grows from.
@@ -362,4 +386,18 @@ pub fn doing(repo: &gix::Repository) -> Option<Doing> {
         Rebase | RebaseInteractive | ApplyMailboxRebase => Doing::Rebase,
         _ => Doing::Other,
     })
+}
+
+/// Whether a commit was part of what these older versions of a branch held.
+fn was_in(repo: &gix::Repository, old: HashSet<ObjectId>, id: ObjectId) -> bool {
+    if old.contains(&id) {
+        return true;
+    }
+    let Some(time) = repo.find_commit(id).ok().and_then(|c| c.time().ok()) else { return false };
+    // git clears away old versions after a while
+    let old = old.into_iter().filter(|id| repo.has_object(id));
+    let newest_first = gix::revision::walk::Sorting::ByCommitTimeCutoff { order: Default::default(), seconds: time.seconds };
+    let Ok(walk) = repo.rev_walk(old).sorting(newest_first).all() else { return false };
+    // more than this would take longer than the answer is worth
+    walk.take(5000).map_while(Result::ok).any(|c| c.id == id)
 }

@@ -592,12 +592,69 @@ class Desk extends ChangeNotifier {
     });
   }
 
-  Future<void> deleteBranch(BranchInfo b) async {
-    await _run('Working', () async {
-      final step = await session.deleteBranch(name: b.name);
+  /// Your branches that can go, because the main one has everything that is in them.
+  List<BranchInfo> get finished => [
+    for (final b in state.branches)
+      if (b.merged && !b.here && !b.remoteOnly) b,
+  ];
+
+  Future<void> renameBranch(BranchInfo b, String name) => _run('Working', () async {
+    final step = await session.renameBranch(name: b.name, to: name);
+    await refresh();
+    say(Message('${b.name} is now $name', action: 'Undo', onAction: () => undo(step)));
+  });
+
+  /// Deletes branches, and with [server] also what only they need on the server.
+  Future<void> deleteBranches(List<BranchInfo> all, {bool server = false}) async {
+    if (_stuck()) return;
+    await _run(server ? 'Deleting' : 'Working', () async {
+      final gone = await session.deleteBranches(
+        doomed: [
+          for (final b in all)
+            // in a group, nobody was asked about commits that only the server has
+            DoomedBranch(name: b.name, id: b.id, local: !b.remoteOnly, server: server && (all.length == 1 || b.behind == 0) ? b.server : null),
+        ],
+      );
       await refresh();
-      say(Message('Deleted ${b.name}', action: 'Undo', onAction: () => undo(step)));
+      final trouble = gone.trouble, what = gone.names.length > 2 ? plural(gone.names.length, 'branch') : gone.names.join(' and ');
+      say(Message(trouble == null ? 'Deleted $what' : 'Deleted $what. ${trouble.message}', detail: trouble?.detail ?? '', trouble: trouble != null, action: 'Undo', onAction: () => undo(gone.undo)));
     });
+  }
+
+  /// Brings a branch up to date while you stay where you are.
+  Future<void> pullBranch(BranchInfo b) async {
+    if (_stuck()) return;
+    await _run('Pulling', () async {
+      final step = await session.pullBranch(name: b.name);
+      await refresh();
+      say(step == null ? Message('Nothing new on ${b.upstream}') : Message('Pulled ${b.name} from ${b.upstream}', action: 'Undo', onAction: () => undo(step)));
+    });
+  }
+
+  Future<void> pushBranch(BranchInfo b) => _run(
+    'Pushing',
+    () async {
+      final to = await session.pushBranch(name: b.name);
+      await refresh();
+      say(Message('Pushed ${b.name} to $to'));
+    },
+    instead: (p) => p.kind != ProblemKind.behind
+        ? null
+        : Message('The server has commits on ${b.name} that you don\'t have yet.', detail: p.detail, action: 'Switch to it', onAction: () => switchTo(b), trouble: true),
+  );
+
+  /// Puts the commits only your branch has on top of another one.
+  Future<void> rebaseOnto(BranchInfo b, {bool stashFirst = false}) async {
+    if (_stuck()) return;
+    final name = shortName(b), mine = hereName;
+    await _run('Rebasing', () async {
+      final how = await session.rebase(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
+      await _joined(how, done: 'Rebased $mine onto $name', nothing: '$mine is on top of $name already');
+      if (how.kind == JoinKind.clash && stashFirst) say(const Message('Your changes are stashed until this is done'));
+      if (how.kind == JoinKind.done && rewritten) {
+        say(Message('Rebased $mine onto $name. ${here!.upstream} still has the old version', action: 'Undo', onAction: () => undo(how.undo!)));
+      }
+    }, instead: (p) => p.kind != ProblemKind.localChanges ? null : Message(p.message, action: 'Stash and rebase', onAction: () => rebaseOnto(b, stashFirst: true), trouble: true));
   }
 
   Future<void> merge(BranchInfo b) async {
@@ -684,7 +741,7 @@ class Desk extends ChangeNotifier {
   int get ahead => here?.ahead ?? 0;
   int get behind => here?.behind ?? 0;
 
-  /// The server only has older versions of commits you amended. Pulling would bring those back.
+  /// The server only has older versions of commits you amended or rebased. Pulling would bring those back.
   bool get rewritten => here?.rewritten ?? false;
 
   /// The branch has a server to go to but isn't there yet.

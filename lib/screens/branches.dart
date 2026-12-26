@@ -1,0 +1,296 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../engine/api/types.dart';
+import '../look/field.dart';
+import '../look/ink.dart';
+import '../look/menu.dart';
+import '../look/svg.dart';
+import '../look/tap.dart';
+import '../model/desk.dart';
+import '../model/shell.dart';
+import '../model/words.dart';
+import 'commit_sheet.dart';
+import 'history.dart';
+
+/// Where a branch stands, in two or three words.
+String branchNote(BranchInfo b, Desk desk) {
+  if (b.rewritten) return 'rewritten';
+  if (b.behind > 0) return '${grouped(b.behind)} to pull';
+  if (b.ahead > 0) return '${grouped(b.ahead)} to push';
+  if (b.here) return b.upstream != null ? 'in sync' : (desk.state.remote == null ? '' : 'not published');
+  if (b.hidden) return 'old';
+  return b.fresh > 0 ? '${grouped(b.fresh)} new' : 'merged';
+}
+
+/// Everything that can be done to a branch.
+List<MenuEntry> branchMenu(Shell shell, Desk desk, BranchInfo b, {required void Function(String id) onShow}) {
+  final here = desk.hereName, name = shortName(b), on = desk.state.branch != null;
+  return [
+    if (!b.here) ...[
+      MenuEntry('Switch to $name', note: b.remoteOnly ? 'Makes your own copy of ${b.name}' : 'Your files change to match it', onTap: () => desk.switchTo(b)),
+      if (b.behind > 0 && b.ahead == 0) MenuEntry('Pull $name', note: 'Brings in ${plural(b.behind, 'commit')}, and you stay on $here', onTap: () => desk.pullBranch(b)),
+      if (b.ahead > 0 && b.behind == 0) MenuEntry('Push $name', note: 'Sends ${plural(b.ahead, 'commit')} to ${b.upstream}', onTap: () => desk.pushBranch(b)),
+      if (!b.remoteOnly && b.upstream == null && desk.state.remote != null) MenuEntry('Publish $name', note: 'It isn\'t on ${desk.state.remote} yet', onTap: () => desk.pushBranch(b)),
+      MenuEntry(
+        'Merge into $here',
+        note: b.hidden
+            ? 'Brings in what $here lacks'
+            : b.fresh > 0
+            ? 'Brings in ${plural(b.fresh, 'commit')}'
+            : 'Nothing new to bring in',
+        onTap: () => desk.merge(b),
+      ),
+      if (on && !desk.here!.main && (b.fresh > 0 || b.hidden))
+        MenuEntry(
+          'Rebase $here onto $name',
+          note: desk.here!.upstream == null ? 'Puts your own commits on top of it' : 'Puts your own commits on top of it. You\'ll have to force push after that.',
+          onTap: () => desk.rebaseOnto(b),
+        ),
+    ],
+    if (b.row != null) MenuEntry('Show it in the river', note: 'Its newest commit is from ${ago(b.time)}', onTap: () => onShow(b.id)),
+    if (!b.remoteOnly) MenuEntry('Rename $name', onTap: () => shell.askRename(b)),
+    if (!b.here && !b.main)
+      MenuEntry(
+        b.remoteOnly ? 'Delete ${b.name}' : 'Delete $name',
+        note: b.hidden
+            ? 'You can undo this'
+            : b.fresh > 0
+            ? '${plural(b.fresh, 'commit')} ${b.fresh == 1 ? 'isn\'t' : 'aren\'t'} in $here. You can undo this.'
+            : 'Everything in it is in $here already',
+        onTap: () => shell.askDelete(b),
+      ),
+  ];
+}
+
+/// Shows every branch there is, yours and the server's.
+Future<void> showBranches(BuildContext context, Shell shell, GlobalKey<RiverListState> list) => showPaper(
+  context,
+  label: 'Branches',
+  width: 720,
+  builder: (_) => _Branches(shell: shell, list: list),
+);
+
+class _Branches extends StatefulWidget {
+  const _Branches({required this.shell, required this.list});
+  final Shell shell;
+  final GlobalKey<RiverListState> list;
+
+  @override
+  State<_Branches> createState() => _BranchesState();
+}
+
+class _BranchesState extends State<_Branches> {
+  static const _tall = 60.0, _title = 38.0;
+  final _text = TextEditingController(), _scroll = ScrollController(), _focus = FocusNode();
+  int _at = 0;
+
+  Shell get shell => widget.shell;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _scroll.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _show(String id) {
+    shell.goTo(Place.history);
+    shell.desk!.select(id);
+    widget.list.currentState?.reveal(id);
+  }
+
+  void _close(VoidCallback then) {
+    Navigator.of(context).pop();
+    then();
+  }
+
+  void _go(BranchInfo b) => _close(() => b.here ? _show(b.id) : shell.desk!.switchTo(b));
+
+  void _menu(BuildContext context, BranchInfo b, {Offset? at}) =>
+      showPaperMenu(context, at: at, [for (final e in branchMenu(shell, shell.desk!, b, onShow: _show)) MenuEntry(e.title, note: e.note, onTap: () => _close(e.onTap))]);
+
+  /// Moves the choice and keeps it in sight.
+  void _step(int by, int count, int own) {
+    if (count == 0) return;
+    setState(() => _at = (_at + by) % count);
+    if (!_scroll.hasClients) return;
+    final top = 8 + _at * _tall + (own > 0 ? _title : 0) + (_at >= own ? _title : 0), view = _scroll.position;
+    if (top < view.pixels + _title) {
+      _scroll.jumpTo((top - _title - 8).clamp(0, view.maxScrollExtent));
+    } else if (top + _tall > view.pixels + view.viewportDimension) {
+      _scroll.jumpTo((top + _tall + 8 - view.viewportDimension).clamp(0, view.maxScrollExtent));
+    }
+  }
+
+  KeyEventResult _key(List<BranchInfo> all, int own, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    switch (e.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        _step(1, all.length, own);
+      case LogicalKeyboardKey.arrowUp:
+        _step(-1, all.length, own);
+      // on a button, Enter presses that button
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _focus.hasFocus:
+        if (_at < all.length) _go(all[_at]);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: shell,
+    builder: (context, _) {
+      final desk = shell.desk;
+      if (desk == null) return const SizedBox();
+      final words = _text.text.toLowerCase().split(' ').where((w) => w.isNotEmpty);
+      final fitting = desk.state.branches.where((b) => words.every('${b.name} ${b.upstream ?? ''}'.toLowerCase().contains)).toList();
+      final own = fitting.where((b) => !b.remoteOnly).toList(), all = [...own, ...fitting.where((b) => b.remoteOnly)];
+      if (_at >= all.length) _at = 0;
+      final done = desk.finished.length;
+      // what stands between the rows: nothing but a title for each of the two groups
+      final rows = <Widget>[
+        if (own.isNotEmpty) _group('Yours, ${own.length}'),
+        for (final (i, b) in own.indexed) _line(desk, b, i),
+        if (all.length > own.length) _group('Only on the server, ${all.length - own.length}'),
+        for (final (i, b) in all.indexed.skip(own.length)) _line(desk, b, i),
+      ];
+      return Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (_, e) => _key(all, own.length, e),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 76,
+              child: Center(
+                child: Field(
+                  controller: _text,
+                  focus: _focus,
+                  autofocus: true,
+                  label: 'Find a branch',
+                  hint: 'Which branch?',
+                  style: Type.display(26, weight: FontWeight.w500, height: 1.3, color: Ink.ink),
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
+                  onChanged: (_) => setState(() => _at = 0),
+                ),
+              ),
+            ),
+            Container(height: 1.5, color: Ink.hairline),
+            Flexible(
+              child: all.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+                      child: Text('Nothing matches that.', style: Type.ui(color: Ink.dim)),
+                    )
+                  : ListView.builder(controller: _scroll, shrinkWrap: true, padding: const EdgeInsets.all(8), itemCount: rows.length, itemBuilder: (_, i) => rows[i]),
+            ),
+            Container(height: 1.5, color: Ink.hairline),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (desk.state.head != null) PaperButton('New branch', onTap: () => _close(shell.askBranch)),
+                  if (done > 0) PaperButton('Clean up $done merged', onTap: () => _close(shell.askCleanUp)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _group(String text) => SizedBox(
+    height: _title,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      child: Text(
+        text,
+        style: Type.ui(size: 14, weight: FontWeight.w600, color: Ink.dim),
+      ),
+    ),
+  );
+
+  Widget _line(Desk desk, BranchInfo b, int i) {
+    final on = i == _at, note = branchNote(b, desk), about = [ago(b.time), if (b.upstream != null && !b.upstream!.endsWith('/${b.name}')) 'follows ${b.upstream}'].join(', ');
+    return MouseRegion(
+      onEnter: (_) => setState(() => _at = i),
+      child: Container(
+        height: _tall,
+        decoration: BoxDecoration(color: on ? Ink.soft : null, borderRadius: BorderRadius.circular(16)),
+        child: Row(
+          children: [
+            Expanded(
+              child: ExcludeFocus(
+                child: Tap(
+                  onTap: () => _go(b),
+                  onRightTap: (at) => _menu(context, b, at: at),
+                  hover: const Color(0x00000000),
+                  radius: 16,
+                  height: _tall,
+                  selected: on,
+                  label: '${b.name}, ${b.here ? 'the branch you are on, ' : ''}$note, $about',
+                  padding: const EdgeInsets.only(left: 20, right: 8),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 26,
+                        decoration: BoxDecoration(color: b.here ? Ink.accent : (b.color == 0 ? Ink.dim : Ink.lane(b.color)), borderRadius: BorderRadius.circular(5)),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              b.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+                            ),
+                            Text(
+                              b.here ? 'You are here, $about' : about,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Type.ui(size: 14, color: Ink.dim),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Text(note, style: Type.ui(size: 14, color: Ink.dim)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Builder(
+              builder: (context) => Tap(
+                onTap: () => _menu(context, b),
+                label: 'What to do with ${b.name}',
+                hover: Ink.paper,
+                radius: 12,
+                height: 44,
+                child: const SizedBox(
+                  width: 44,
+                  child: Center(child: MarkIcon(Mark.chevron, size: 14, color: Ink.dim)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
+      ),
+    );
+  }
+}

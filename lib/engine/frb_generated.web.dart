@@ -103,6 +103,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
+  Problem dco_decode_box_autoadd_problem(dynamic raw);
+
+  @protected
   SignInAsk dco_decode_box_autoadd_sign_in_ask(dynamic raw);
 
   @protected
@@ -148,10 +151,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DecisionKind dco_decode_decision_kind(dynamic raw);
 
   @protected
+  DeletedInfo dco_decode_deleted_info(dynamic raw);
+
+  @protected
   DiffInfo dco_decode_diff_info(dynamic raw);
 
   @protected
   DiffLine dco_decode_diff_line(dynamic raw);
+
+  @protected
+  DoomedBranch dco_decode_doomed_branch(dynamic raw);
 
   @protected
   double dco_decode_f_64(dynamic raw);
@@ -202,6 +211,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DiffLine> dco_decode_list_diff_line(dynamic raw);
 
   @protected
+  List<DoomedBranch> dco_decode_list_doomed_branch(dynamic raw);
+
+  @protected
   List<FileInfo> dco_decode_list_file_info(dynamic raw);
 
   @protected
@@ -236,6 +248,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  Problem? dco_decode_opt_box_autoadd_problem(dynamic raw);
 
   @protected
   SignInAsk? dco_decode_opt_box_autoadd_sign_in_ask(dynamic raw);
@@ -370,6 +385,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
+  Problem sse_decode_box_autoadd_problem(SseDeserializer deserializer);
+
+  @protected
   SignInAsk sse_decode_box_autoadd_sign_in_ask(SseDeserializer deserializer);
 
   @protected
@@ -415,10 +433,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DecisionKind sse_decode_decision_kind(SseDeserializer deserializer);
 
   @protected
+  DeletedInfo sse_decode_deleted_info(SseDeserializer deserializer);
+
+  @protected
   DiffInfo sse_decode_diff_info(SseDeserializer deserializer);
 
   @protected
   DiffLine sse_decode_diff_line(SseDeserializer deserializer);
+
+  @protected
+  DoomedBranch sse_decode_doomed_branch(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -471,6 +495,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DiffLine> sse_decode_list_diff_line(SseDeserializer deserializer);
 
   @protected
+  List<DoomedBranch> sse_decode_list_doomed_branch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<FileInfo> sse_decode_list_file_info(SseDeserializer deserializer);
 
   @protected
@@ -505,6 +534,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  Problem? sse_decode_opt_box_autoadd_problem(SseDeserializer deserializer);
 
   @protected
   SignInAsk? sse_decode_opt_box_autoadd_sign_in_ask(
@@ -658,6 +690,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_problem(Problem self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_sign_in_ask(
     SignInAsk self,
     SseSerializer serializer,
@@ -709,10 +744,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_decision_kind(DecisionKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_deleted_info(DeletedInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_diff_info(DiffInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_diff_line(DiffLine self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_doomed_branch(DoomedBranch self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
@@ -778,6 +819,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_diff_line(List<DiffLine> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_doomed_branch(
+    List<DoomedBranch> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_file_info(List<FileInfo> self, SseSerializer serializer);
 
   @protected
@@ -825,6 +872,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_problem(
+    Problem? self,
     SseSerializer serializer,
   );
 

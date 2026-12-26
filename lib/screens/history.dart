@@ -15,7 +15,7 @@ import '../look/tap.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
-import 'find.dart';
+import 'branches.dart';
 
 /// The history of a repository as a river, with your duck on it.
 class HistoryScreen extends StatelessWidget {
@@ -85,23 +85,13 @@ class BranchPills extends StatelessWidget {
     textScaler: scaler,
   )..layout()).width.ceilToDouble();
 
-  static String _says(BranchInfo b, Desk desk) {
-    if (b.here) {
-      if (b.rewritten) return 'amended';
-      if (b.behind > 0) return '${b.behind} to pull';
-      if (b.ahead > 0) return '${b.ahead} to push';
-      return b.upstream != null ? 'in sync' : (desk.state.remote == null ? '' : 'not published');
-    }
-    return b.fresh > 0 ? '${grouped(b.fresh)} new' : 'merged';
-  }
-
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final scaler = MediaQuery.textScalerOf(context), room = box.maxWidth - 40;
       if (_widths.length > 2000) _widths.clear();
       double width(BranchInfo b) {
-        final note = _says(b, desk);
+        final note = branchNote(b, desk);
         return 12 + (b.here ? 33 : 10) + 9 + min(_longest, _wide(b.name, _name, scaler)) + (note.isEmpty ? 0 : 9 + _wide(note, _note, scaler)) + 15;
       }
 
@@ -130,7 +120,7 @@ class BranchPills extends StatelessWidget {
           Builder(
             builder: (context) => _Pill(
               name: b.name,
-              note: _says(b, desk),
+              note: branchNote(b, desk),
               here: b.here,
               color: Ink.lane(b.color),
               onTap: b.here ? _showHead : () => _menu(context, b),
@@ -145,7 +135,7 @@ class BranchPills extends StatelessWidget {
       if (rest > 0) {
         put(
           Tap(
-            onTap: () => showFind(context, shell, list, branches: true),
+            onTap: () => showBranches(context, shell, list),
             color: Ink.pill,
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 15),
@@ -153,6 +143,20 @@ class BranchPills extends StatelessWidget {
             child: Text('$rest more', style: _name),
           ),
           30 + _wide('$rest more', _name, scaler),
+        );
+      }
+      if (rest == 0 && branches.length > 1 && used + _gap + 32 + _wide('All', _name, scaler) + _gap + 44 <= room) {
+        put(
+          Tap(
+            onTap: () => showBranches(context, shell, list),
+            label: 'All branches',
+            tip: 'All branches (Ctrl+B)',
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            center: true,
+            child: Text('All', style: _name.copyWith(color: Ink.calm)),
+          ),
+          30 + _wide('All', _name, scaler),
         );
       }
       // there are other ways to start a branch, so it only shows up where it fits
@@ -206,29 +210,17 @@ class BranchPills extends StatelessWidget {
   }
 
   void _menu(BuildContext context, BranchInfo b, {Offset? at}) {
-    final here = desk.hereName, name = shortName(b);
     final edge = (list.currentContext?.findRenderObject() as RenderBox?)?.size.width;
-    showPaperMenu(context, at: at, rightEdge: edge == null ? null : edge - 20, [
-      if (!b.here) ...[
-        MenuEntry('Switch to $name', note: b.remoteOnly ? 'Makes your own copy of ${b.name}' : 'Your files change to match it', onTap: () => desk.switchTo(b)),
-        MenuEntry('Merge into $here', note: b.fresh > 0 ? 'Brings in ${plural(b.fresh, 'commit')}' : 'Nothing new to bring in', onTap: () => desk.merge(b)),
-      ],
-      if (b.row != null)
-        MenuEntry(
-          'Show it in the river',
-          note: 'Its newest commit is from ${ago(b.time)}',
-          onTap: () {
-            desk.select(b.id);
-            list.currentState?.reveal(b.id);
-          },
-        ),
-      if (!b.here && !b.remoteOnly && !b.main)
-        MenuEntry(
-          'Delete $name',
-          note: b.fresh > 0 ? '${plural(b.fresh, 'commit')} ${b.fresh == 1 ? 'isn\'t' : 'aren\'t'} in $here. You can undo this.' : 'Everything in it is in $here already',
-          onTap: () => desk.deleteBranch(b),
-        ),
-    ]);
+    final entries = branchMenu(
+      shell,
+      desk,
+      b,
+      onShow: (id) {
+        desk.select(id);
+        list.currentState?.reveal(id);
+      },
+    );
+    showPaperMenu(context, at: at, rightEdge: edge == null ? null : edge - 20, entries);
   }
 }
 
