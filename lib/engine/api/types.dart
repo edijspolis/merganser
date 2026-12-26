@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `of`, `of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BlameInfo {
@@ -296,6 +296,7 @@ class CommitInfo {
   final String email;
   final PlatformInt64 time;
   final bool you;
+  final SignKind? signed;
   final List<String> parents;
   final bool mine;
   final List<FileInfo> files;
@@ -309,6 +310,7 @@ class CommitInfo {
     required this.email,
     required this.time,
     required this.you,
+    this.signed,
     required this.parents,
     required this.mine,
     required this.files,
@@ -324,6 +326,7 @@ class CommitInfo {
       email.hashCode ^
       time.hashCode ^
       you.hashCode ^
+      signed.hashCode ^
       parents.hashCode ^
       mine.hashCode ^
       files.hashCode;
@@ -341,6 +344,7 @@ class CommitInfo {
           email == other.email &&
           time == other.time &&
           you == other.you &&
+          signed == other.signed &&
           parents == other.parents &&
           mine == other.mine &&
           files == other.files;
@@ -356,6 +360,9 @@ class CommitRow {
   final String email;
   final PlatformInt64 time;
   final bool you;
+
+  /// It carries a signature of this kind. That doesn't say that it holds.
+  final SignKind? signed;
   final int parents;
   final int lane;
   final int color;
@@ -376,6 +383,7 @@ class CommitRow {
     required this.email,
     required this.time,
     required this.you,
+    this.signed,
     required this.parents,
     required this.lane,
     required this.color,
@@ -394,6 +402,7 @@ class CommitRow {
       email.hashCode ^
       time.hashCode ^
       you.hashCode ^
+      signed.hashCode ^
       parents.hashCode ^
       lane.hashCode ^
       color.hashCode ^
@@ -414,6 +423,7 @@ class CommitRow {
           email == other.email &&
           time == other.time &&
           you == other.you &&
+          signed == other.signed &&
           parents == other.parents &&
           lane == other.lane &&
           color == other.color &&
@@ -1145,6 +1155,57 @@ class SignInAsk {
           wrong == other.wrong &&
           denied == other.denied &&
           canKeep == other.canKeep;
+}
+
+/// What came of checking the signature of a commit.
+class SignInfo {
+  final String id;
+  final SignState state;
+  final String signer;
+  final String key;
+
+  const SignInfo({
+    required this.id,
+    required this.state,
+    required this.signer,
+    required this.key,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ state.hashCode ^ signer.hashCode ^ key.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SignInfo &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          state == other.state &&
+          signer == other.signer &&
+          key == other.key;
+}
+
+enum SignKind { pgp, ssh, x509 }
+
+enum SignState {
+  /// It fits the commit, and you trust the key.
+  good,
+
+  /// It fits the commit, but nobody told git whose key that is.
+  untrusted,
+
+  /// It fits the commit, but the signature or its key has run out.
+  expired,
+
+  /// Whoever owns the key has taken it back.
+  revoked,
+
+  /// The commit isn't what was signed.
+  bad,
+
+  /// Git can't tell, mostly because the key isn't on this computer.
+  unknown,
 }
 
 /// Changes put aside for later.

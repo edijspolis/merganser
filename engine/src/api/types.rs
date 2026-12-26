@@ -1,6 +1,6 @@
 use flutter_rust_bridge::frb;
 
-use crate::git::{commit, conflict, diff, fault, files, history, keys, library, repo, stashes::Stash, status, tags};
+use crate::git::{commit, conflict, diff, fault, files, history, keys, library, repo, signs, stashes::Stash, status, tags};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -276,6 +276,46 @@ pub struct RefName {
     pub color: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignKind {
+    Pgp,
+    Ssh,
+    X509,
+}
+same_names!(signs::SignKind, SignKind, Pgp, Ssh, X509);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignState {
+    /// It fits the commit, and you trust the key.
+    Good,
+    /// It fits the commit, but nobody told git whose key that is.
+    Untrusted,
+    /// It fits the commit, but the signature or its key has run out.
+    Expired,
+    /// Whoever owns the key has taken it back.
+    Revoked,
+    /// The commit isn't what was signed.
+    Bad,
+    /// Git can't tell, mostly because the key isn't on this computer.
+    Unknown,
+}
+same_names!(signs::SignState, SignState, Good, Untrusted, Expired, Revoked, Bad, Unknown);
+
+/// What came of checking the signature of a commit.
+#[derive(Debug, Clone)]
+pub struct SignInfo {
+    pub id: String,
+    pub state: SignState,
+    pub signer: String,
+    pub key: String,
+}
+
+impl From<signs::Sign> for SignInfo {
+    fn from(s: signs::Sign) -> Self {
+        SignInfo { id: s.id.to_string(), state: s.state.into(), signer: s.signer, key: s.key }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CommitRow {
     pub id: String,
@@ -286,6 +326,8 @@ pub struct CommitRow {
     pub email: String,
     pub time: i64,
     pub you: bool,
+    /// It carries a signature of this kind. That doesn't say that it holds.
+    pub signed: Option<SignKind>,
     pub parents: u32,
     pub lane: u32,
     pub color: u32,
@@ -307,6 +349,7 @@ impl From<history::Row> for CommitRow {
             email: r.email,
             time: r.time,
             you: r.you,
+            signed: r.signed.map(Into::into),
             parents: r.parents,
             lane: r.lane.into(),
             color: r.color.into(),
@@ -358,6 +401,7 @@ pub struct CommitInfo {
     pub email: String,
     pub time: i64,
     pub you: bool,
+    pub signed: Option<SignKind>,
     pub parents: Vec<String>,
     pub mine: bool,
     pub files: Vec<FileInfo>,
@@ -374,6 +418,7 @@ impl From<diff::Detail> for CommitInfo {
             email: d.email,
             time: d.time,
             you: d.you,
+            signed: d.signed.map(Into::into),
             parents: d.parents.iter().map(|p| p.to_string()).collect(),
             mine: d.mine,
             files: d.files.into_iter().map(Into::into).collect(),

@@ -15,6 +15,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   Open it from a file in History or Changes, or find any file with Ctrl+K.
 - **Tags** (Ctrl+T): name a commit, with a message if you like, and find any tag again. Compare them with the server's, push
   yours, get the missing ones, and delete them here or there.
+- **Signatures**: a shield on every signed commit, with a tick when git can verify it and a cross when something is wrong.
+  Click the badge on a commit to see who signed it and what is missing.
 - **Stashes**: everything you put aside, from the button under the commit message. Look inside, bring any of them back,
   keep a copy, open one on a new branch, or delete it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it.

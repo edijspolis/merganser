@@ -12,6 +12,7 @@ import '../model/shell.dart';
 import '../model/words.dart';
 import 'file_sheet.dart';
 import 'pictures.dart';
+import 'signature.dart';
 import 'tags.dart';
 
 /// How large the headings on paper are.
@@ -62,7 +63,7 @@ class _CommitSheetState extends State<CommitSheet> {
     return SelectionArea(
       child: SidewaysArea(
         sideways: _sideways,
-        on: !_allFiles && diff?.note == null,
+        on: !_allFiles && diff != null && diff.note == null,
         child: CustomScrollView(
           controller: _scroll,
           slivers: [
@@ -211,13 +212,14 @@ class _CommitSheetState extends State<CommitSheet> {
             ),
           ],
         ),
-        if (tags.isNotEmpty) ...[
+        if (tags.isNotEmpty || info.signed != null) ...[
           const SizedBox(height: 14),
           SelectionOff(
             child: Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (info.signed case final kind?) SignPill(shell: widget.shell, kind: kind, sign: desk.signs[info.id]),
                 for (final t in tags.length > 9 ? tags.take(8) : tags)
                   Tap(
                     onTap: () => showTags(context, widget.shell, find: t),

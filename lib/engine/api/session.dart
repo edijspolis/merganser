@@ -57,6 +57,9 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<ChangesInfo> changes();
 
+  /// Checks the signatures of these commits, which takes a moment for each.
+  Future<List<SignInfo>> checkSignatures({required List<String> ids});
+
   Future<JoinResult> cherryPick({required String id});
 
   Future<ClashInfo> clash();

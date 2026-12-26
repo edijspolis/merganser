@@ -16,6 +16,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'branches.dart';
+import 'signature.dart';
 
 /// The history of a repository as a river, with your duck on it.
 class HistoryScreen extends StatelessWidget {
@@ -567,6 +568,7 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
                       ? _end()
                       : _Row(
                           desk.row(i),
+                          sign: desk.signs[desk.row(i).id]?.state,
                           lanes: _laneMove,
                           lanesNow: () => _lanes,
                           selected: i == selected,
@@ -616,8 +618,11 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
 }
 
 class _Row extends StatefulWidget {
-  const _Row(this.commit, {required this.lanes, required this.lanesNow, required this.selected, required this.ringed, required this.faded, required this.onTap});
+  const _Row(this.commit, {required this.sign, required this.lanes, required this.lanesNow, required this.selected, required this.ringed, required this.faded, required this.onTap});
   final CommitRow commit;
+
+  /// What came of checking its signature, if it has one and that is done.
+  final SignState? sign;
   final Listenable lanes;
   final Lanes Function() lanesNow;
   final bool selected, ringed, faded;
@@ -699,6 +704,7 @@ class _RowState extends State<_Row> {
       child: Row(
         children: [
           Expanded(child: text),
+          if (c.signed != null) ...[const SizedBox(width: 12), Tip(signWord(widget.sign), child: SignMark(widget.sign, onPaper: on))],
           if (MediaQuery.sizeOf(context).width > 1180) ...[const SizedBox(width: 16), Text(hash, style: Type.mono(13, color: dim))],
         ],
       ),
@@ -706,7 +712,7 @@ class _RowState extends State<_Row> {
     return Semantics(
       button: true,
       selected: on,
-      label: '${c.summary}, $who, $when${c.refs.isEmpty ? '' : ', ${c.refs.map((r) => r.name).join(', ')}'}',
+      label: '${c.summary}, $who, $when${c.signed == null ? '' : ', ${signWord(widget.sign)}'}${c.refs.isEmpty ? '' : ', ${c.refs.map((r) => r.name).join(', ')}'}',
       excludeSemantics: true,
       onTap: widget.onTap,
       child: MouseRegion(

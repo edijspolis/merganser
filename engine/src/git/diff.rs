@@ -10,6 +10,7 @@ use gix::ObjectId;
 use super::fault::unreadable;
 use super::history::History;
 use super::lex::{Lang, State};
+use super::signs::{self, SignKind};
 use super::Outcome;
 
 /// Unchanged lines shown around a change.
@@ -107,6 +108,7 @@ pub struct Detail {
     pub email: String,
     pub time: i64,
     pub you: bool,
+    pub signed: Option<SignKind>,
     pub parents: Vec<ObjectId>,
     /// The current branch contains it.
     pub mine: bool,
@@ -448,6 +450,7 @@ pub fn detail(repo: &gix::Repository, history: Option<&History>, id: ObjectId) -
         author: author.name.trim().to_str_lossy().into_owned(),
         you: history.is_some_and(|h| h.is_you(&email)),
         email,
+        signed: signs::kind(&commit),
         time: commit.time().map(|t| t.seconds).unwrap_or_default(),
         parents: commit.parent_ids().map(|p| p.detach()).collect(),
         mine: history.is_some_and(|h| h.contains(&id)),

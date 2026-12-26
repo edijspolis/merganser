@@ -233,7 +233,7 @@ class Desk extends ChangeNotifier {
     if (rows == null) {
       rows = _pages[n] = _look.rows(start: n * _page, count: _page);
       if (_pages.length > 24) _pages.remove(_pages.keys.first);
-      if (rows.any((r) => !r.known)) unawaited(_readPage(n));
+      rows.any((r) => !r.known) ? unawaited(_readPage(n)) : _checkPage(n);
     }
     return rows[i % _page];
   }
@@ -243,7 +243,67 @@ class Desk extends ChangeNotifier {
     final look = _look, rows = await look.readRows(start: n * _page, count: _page);
     if (_gone || !identical(look, _look) || !_pages.containsKey(n)) return;
     _pages[n] = rows;
+    _checkPage(n);
     _tell();
+  }
+
+  /// What came of checking the signatures of commits, by their ids.
+  final signs = <String, SignInfo>{};
+
+  /// Pages with signatures nobody has checked, and the commits that had their turn.
+  final _unchecked = <int>[], _asked = <String>{};
+  bool _checking = false;
+
+  void _checkPage(int n) {
+    _unchecked
+      ..remove(n)
+      ..add(n);
+    if (!_checking) unawaited(_checkSigns());
+  }
+
+  /// Checks a few signatures at a time, those that came on screen last first.
+  Future<void> _checkSigns() async {
+    _checking = true;
+    while (_unchecked.isNotEmpty && !_gone) {
+      final ids = [
+        for (final r in _pages[_unchecked.last] ?? const <CommitRow>[])
+          if (r.signed != null && !_asked.contains(r.id)) r.id,
+      ].take(16).toList();
+      if (ids.isEmpty) {
+        _unchecked.removeLast();
+        continue;
+      }
+      _asked.addAll(ids);
+      try {
+        final found = await session.checkSignatures(ids: ids);
+        if (_gone) return;
+        for (final s in found) {
+          signs[s.id] = s;
+        }
+        _tell();
+      } on Problem catch (_) {
+        // the badge goes on saying that there is a signature, and no more
+      }
+    }
+    _checking = false;
+  }
+
+  /// Checks the signature of the open commit again, as you may have got the key by now.
+  Future<void> _checkOpen(CommitInfo c) async {
+    try {
+      final now = (await session.checkSignatures(ids: [c.id])).firstOrNull, before = signs[c.id];
+      if (_gone || now == null) return;
+      if (before != null && before.state != now.state) {
+        // the same may go for all the others
+        signs.clear();
+        _asked.clear();
+        _pages.keys.toList().forEach(_checkPage);
+      }
+      signs[c.id] = now;
+      if (before == null || before.state != now.state || before.signer != now.signer) _tell();
+    } on Problem catch (_) {
+      // as above
+    }
   }
 
   /// How many commits came in on top with the last look, and a number that says it was a new one.
@@ -288,6 +348,7 @@ class Desk extends ChangeNotifier {
       if (_gone || selected != id) return;
       final same = info?.id == next.id && diff != null;
       info = next;
+      if (next.signed != null) unawaited(_checkOpen(next));
       if (same) return _tell();
       if (next.files.isEmpty) {
         diff = null;

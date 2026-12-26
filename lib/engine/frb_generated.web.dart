@@ -112,6 +112,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SignInAsk dco_decode_box_autoadd_sign_in_ask(dynamic raw);
 
   @protected
+  SignKind dco_decode_box_autoadd_sign_kind(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -256,6 +259,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Side> dco_decode_list_side(dynamic raw);
 
   @protected
+  List<SignInfo> dco_decode_list_sign_info(dynamic raw);
+
+  @protected
   List<StashInfo> dco_decode_list_stash_info(dynamic raw);
 
   @protected
@@ -281,6 +287,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SignInAsk? dco_decode_opt_box_autoadd_sign_in_ask(dynamic raw);
+
+  @protected
+  SignKind? dco_decode_opt_box_autoadd_sign_kind(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -326,6 +335,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SignInAsk dco_decode_sign_in_ask(dynamic raw);
+
+  @protected
+  SignInfo dco_decode_sign_info(dynamic raw);
+
+  @protected
+  SignKind dco_decode_sign_kind(dynamic raw);
+
+  @protected
+  SignState dco_decode_sign_state(dynamic raw);
 
   @protected
   StashInfo dco_decode_stash_info(dynamic raw);
@@ -428,6 +446,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SignInAsk sse_decode_box_autoadd_sign_in_ask(SseDeserializer deserializer);
+
+  @protected
+  SignKind sse_decode_box_autoadd_sign_kind(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -578,6 +599,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Side> sse_decode_list_side(SseDeserializer deserializer);
 
   @protected
+  List<SignInfo> sse_decode_list_sign_info(SseDeserializer deserializer);
+
+  @protected
   List<StashInfo> sse_decode_list_stash_info(SseDeserializer deserializer);
 
   @protected
@@ -605,6 +629,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SignInAsk? sse_decode_opt_box_autoadd_sign_in_ask(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SignKind? sse_decode_opt_box_autoadd_sign_kind(SseDeserializer deserializer);
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
@@ -650,6 +677,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SignInAsk sse_decode_sign_in_ask(SseDeserializer deserializer);
+
+  @protected
+  SignInfo sse_decode_sign_info(SseDeserializer deserializer);
+
+  @protected
+  SignKind sse_decode_sign_kind(SseDeserializer deserializer);
+
+  @protected
+  SignState sse_decode_sign_state(SseDeserializer deserializer);
 
   @protected
   StashInfo sse_decode_stash_info(SseDeserializer deserializer);
@@ -768,6 +804,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_sign_in_ask(
     SignInAsk self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_sign_kind(
+    SignKind self,
     SseSerializer serializer,
   );
 
@@ -952,6 +994,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_side(List<Side> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_sign_info(List<SignInfo> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_stash_info(
     List<StashInfo> self,
     SseSerializer serializer,
@@ -990,6 +1035,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_sign_in_ask(
     SignInAsk? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_sign_kind(
+    SignKind? self,
     SseSerializer serializer,
   );
 
@@ -1046,6 +1097,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sign_in_ask(SignInAsk self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_info(SignInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_kind(SignKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sign_state(SignState self, SseSerializer serializer);
 
   @protected
   void sse_encode_stash_info(StashInfo self, SseSerializer serializer);

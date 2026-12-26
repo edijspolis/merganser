@@ -14,6 +14,7 @@ pub mod lines;
 pub mod ops;
 pub mod repo;
 pub mod sample;
+pub mod signs;
 pub mod stashes;
 pub mod status;
 pub mod tags;

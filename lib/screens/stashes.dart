@@ -253,7 +253,7 @@ class _StashesState extends State<_Stashes> {
       },
       child: SidewaysArea(
         sideways: _sideways,
-        on: !_allFiles && diff?.note == null,
+        on: !_allFiles && diff != null && diff.note == null,
         child: CustomScrollView(
           controller: _scroll,
           slivers: [

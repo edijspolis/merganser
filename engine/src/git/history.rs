@@ -8,6 +8,7 @@ use gix::ObjectId;
 
 use super::fault::unreadable;
 use super::graph::{Bits, Graph};
+use super::signs::{self, SignKind};
 use super::Outcome;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +35,8 @@ pub struct Row {
     pub author: String,
     pub email: String,
     pub time: i64,
+    /// It carries a signature, which nobody has checked yet.
+    pub signed: Option<SignKind>,
     /// The commit's author is the person at this computer.
     pub you: bool,
     pub parents: u32,
@@ -54,6 +57,7 @@ pub struct Words {
     summary: String,
     author: String,
     email: String,
+    signed: Option<SignKind>,
 }
 
 /// The texts read so far. Commits never change, so one look can hand them on to the next.
@@ -116,6 +120,7 @@ impl History {
         Row {
             id: g.ids[r],
             known: words.is_some(),
+            signed: words.and_then(|w| w.signed),
             you: self.is_you(&email),
             summary: text(|w| &w.summary),
             author: text(|w| &w.author),
@@ -186,5 +191,5 @@ fn words(repo: &gix::Repository, id: ObjectId) -> Words {
     let summary = commit.message().map(|m| m.summary().to_str_lossy().into_owned()).unwrap_or_default();
     let summary = if summary.trim().is_empty() { "No message".into() } else { summary };
     let (author, email) = commit.author().map(|a| (a.name.trim().to_str_lossy().into_owned(), a.email.trim().to_str_lossy().into_owned())).unwrap_or_default();
-    Words { summary, author, email }
+    Words { summary, author, email, signed: signs::kind(&commit) }
 }

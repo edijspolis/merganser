@@ -7,7 +7,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, lines, ops, repo::Repo, repo::Snapshot, stashes, status, tags, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, lines, ops, repo::Repo, repo::Snapshot, signs, stashes, status, tags, Fault};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -108,6 +108,12 @@ impl Session {
 
     pub fn commit_info(&self, look: &Look, id: String) -> Result<CommitInfo, Problem> {
         Ok(diff::detail(&self.repo.gix()?, Some(&look.history), id_of(&id)?)?.into())
+    }
+
+    /// Checks the signatures of these commits, which takes a moment for each.
+    pub fn check_signatures(&self, ids: Vec<String>) -> Result<Vec<SignInfo>, Problem> {
+        let ids = ids.iter().map(|id| id_of(id)).collect::<Result<Vec<_>, _>>()?;
+        Ok(signs::check(&self.repo, &ids)?.into_iter().map(Into::into).collect())
     }
 
     /// The diff of one file in a commit. Long ones are cut unless you ask for all of it.
