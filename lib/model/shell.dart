@@ -440,6 +440,106 @@ class Shell extends ChangeNotifier {
     );
   }
 
+  /// Goes on when you are signed in where this is, and asks for that first.
+  void _known(Topic t, VoidCallback go) => forges.accounts.containsKey(t.place.server) ? go() : askToken(t.place.kind, server: t.place.server, then: go);
+
+  Future<String?> _tryIt(Future<void> Function() work, VoidCallback then) async {
+    try {
+      await work();
+    } on ForgeTrouble catch (t) {
+      return t.message;
+    }
+    then();
+    return null;
+  }
+
+  /// Asks for a comment on a pull request or an issue: on all of it, on a line, or as an answer.
+  void askComment(Topic t, {Line? on, String head = '', Standing? now, Talk? to, required VoidCallback then}) => _known(
+    t,
+    () => ask?.call(
+      Question(
+        title: to != null
+            ? (to.remarks.first.who == forges.accounts[t.place.server]?.name ? 'Add to your comment' : 'Answer ${to.remarks.first.who}')
+            : (on == null ? 'Comment on ${t.name}' : 'Comment on ${on.spot.old ? 'old ' : ''}line ${on.spot.line}'),
+        note: '${on == null ? '' : '${on.path}. '}Everyone who can see ${t.place.path} can read this.',
+        fields: const [('What you want to say', '')],
+        long: true,
+        button: 'Send',
+        onDone: (answers, _) async {
+          final text = answers.single.trim();
+          if (text.isEmpty) return 'Write something first.';
+          final a = forges.to(t.place);
+          return _tryIt(() => to != null ? answer(a, t, to, text) : comment(a, t, text, spot: on, head: head, now: now), then);
+        },
+      ),
+    ),
+  );
+
+  /// Asks whether to approve a pull request, or what should change.
+  void askReview(Topic t, {required bool approve, required VoidCallback then}) => _known(
+    t,
+    () => ask?.call(
+      Question(
+        title: approve ? 'Approve ${t.name}' : 'Ask for changes to ${t.name}',
+        note: 'Everyone who can see ${t.place.path} can read this. It counts for the version you opened, ${t.request!.head.substring(0, 7)}.',
+        fields: [(approve ? 'A comment, if you like' : 'What should change', '')],
+        long: true,
+        button: approve ? 'Approve' : 'Ask for changes',
+        onDone: (answers, _) async {
+          final text = answers.single.trim();
+          if (!approve && text.isEmpty) return 'Write what should change first.';
+          return _tryIt(() => review(forges.to(t.place), t, approve: approve, text: text), () {
+            say(Message(approve ? 'Approved ${t.name}' : 'Asked for changes to ${t.name}'));
+            then();
+          });
+        },
+      ),
+    ),
+  );
+
+  /// Asks whether to merge a pull request on its server.
+  void askMerge(Standing now, MergeWay way, {required VoidCallback then}) {
+    final t = now.topic, r = t.request!, title = t.place.kind.title;
+    ask?.call(
+      Question(
+        title: 'Merge ${t.name}',
+        note: [
+          'Merges ${r.from} into ${r.into} of ${t.place.path} on $title. ${switch (way) {
+            MergeWay.merge => 'Its commits stay as they are.',
+            MergeWay.squash => 'Everything in it becomes a single commit.',
+            MergeWay.rebase => 'Its commits go on top of ${r.into}, without a merge commit.',
+          }} Merganser can\'t undo that.',
+          if (now.against.isNotEmpty) '${now.against.join(' and ')} asked for changes.',
+          if (now.hint.isNotEmpty) now.hint,
+        ].join('\n\n'),
+        fields: const [],
+        check: now.leaves == null ? null : 'Delete the branch ${r.from} on $title afterwards',
+        checked: now.leaves == false,
+        button: 'Merge',
+        onDone: (_, drop) async {
+          final d = desk;
+          final String left;
+          try {
+            left = await mergeRequest(forges.to(t.place), t, way, dropBranch: now.leaves != null && drop);
+          } on ForgeTrouble catch (e) {
+            return e.message;
+          }
+          then();
+          final news = left.isEmpty ? Message('Merged ${t.name} into ${r.into}') : Message('Merged ${t.name}, but ${r.from} is still there', detail: left, trouble: true);
+          final at = forges.places.where((p) => p.same(t.place)).firstOrNull?.remote;
+          d != null && desk == d ? unawaited(d.hear(at, news)) : say(news);
+          return null;
+        },
+      ),
+    );
+  }
+
+  /// Where a server keeps the commits of a pull request.
+  static String _kept(Topic t) => t.place.kind == ForgeKind.gitHub ? 'refs/pull/${t.number}/head' : 'refs/merge-requests/${t.number}/head';
+
+  /// Gets the commits of a pull request, only to look at them.
+  Future<Ends> peek(Topic t) => desk!.session.peekRequest(from: forges.source(t.place), theirs: _kept(t), into: t.request!.into, base: t.request!.base);
+
   /// Switches to the branch of a pull request, and gets it first.
   Future<void> checkOut(Topic t) async {
     final d = desk!, r = t.request!;
@@ -451,12 +551,11 @@ class Shell extends ChangeNotifier {
       final b = d.state.branches.where((b) => !b.remoteOnly && b.upstream == full).firstOrNull ?? d.state.branches.where((b) => b.remoteOnly && b.name == full).firstOrNull;
       if (b != null) return b.here ? say(Message('You\'re on ${b.name} already')) : d.switchTo(b);
     }
-    final theirs = t.place.kind == ForgeKind.gitHub ? 'refs/pull/${t.number}/head' : 'refs/merge-requests/${t.number}/head';
     // its name may be that of a branch of yours, such as main
-    await d.takeRequest(from: forges.source(t.place), theirs: theirs, name: '${r.from}-${t.number}');
+    await d.takeRequest(from: forges.source(t.place), theirs: _kept(t), name: '${r.from}-${t.number}');
   }
 
-  /// Opens a page in the browser.
+  /// Opens something in another program.
   Future<void> _open(String name, String kind, Future<Program?> Function() which, Future<void> Function(Program) go) async {
     final p = await which();
     if (p == null) return say(Message('There is no $kind that Merganser knows. Settings has a place for the command of yours.', trouble: true));

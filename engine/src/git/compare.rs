@@ -56,7 +56,7 @@ fn joined<T>(work: std::thread::ScopedJoinHandle<'_, Outcome<T>>) -> Outcome<T> 
     work.join().unwrap_or_else(|_| Err(Fault::other("Comparing these didn't work.")))
 }
 
-fn base(repo: &Repo, left: ObjectId, right: ObjectId) -> Outcome<Option<ObjectId>> {
+pub(super) fn base(repo: &Repo, left: ObjectId, right: ObjectId) -> Outcome<Option<ObjectId>> {
     let ran = cli::run(look(&repo.root).args(["merge-base", &left.to_string(), &right.to_string()]), None)?;
     match (ran.code, ran.out.lines().next()) {
         (0, Some(hex)) => ObjectId::from_hex(hex.trim()).map(Some).map_err(unreadable),

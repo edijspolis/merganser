@@ -338,6 +338,13 @@ pub struct BareCommit {
     pub time: i64,
 }
 
+/// Two commits, and the changes that lead from one to the other.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Ends {
+    pub from: String,
+    pub to: String,
+}
+
 /// How two commits are related.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Meeting {

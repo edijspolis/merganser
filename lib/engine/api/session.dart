@@ -280,6 +280,14 @@ abstract class Session implements RustOpaqueInterface {
 
   String path();
 
+  /// Gets the commits of a pull request to look at, and says from where to where its changes go. No branch changes.
+  Future<Ends> peekRequest({
+    required String from,
+    required String theirs,
+    required String into,
+    required String base,
+  });
+
   /// Who else wrote commits here, those from the latest ones first.
   Future<List<Person>> people();
 

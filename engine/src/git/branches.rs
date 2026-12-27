@@ -6,7 +6,8 @@ use gix::ObjectId;
 use super::cli::{self, git, look, Stop};
 use super::ops::{self, Joined, Undo};
 use super::repo::Repo;
-use super::{keys, remotes, stashes, trees, Fault, FaultKind, Outcome};
+use super::fault::unreadable;
+use super::{compare, keys, remotes, stashes, trees, Fault, FaultKind, Outcome};
 
 /// A branch that has to go.
 #[derive(Clone, Debug)]
@@ -175,16 +176,50 @@ pub struct Taken {
     pub made: bool,
 }
 
-/// Gets what someone proposes from a fork and switches to it. `from` is a remote or an address, `theirs` is where that
-/// server keeps it, such as `refs/pull/12/head`, and `name` is what the branch should be called here. A branch you got
-/// earlier is brought up to date, unless one of you went another way since.
-pub fn take(repo: &Repo, from: &str, theirs: &str, name: &str, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<Taken> {
-    repo.nothing_under_way()?;
+fn request_number<'a>(from: &str, theirs: &'a str) -> Outcome<&'a str> {
     let number = ["refs/pull/", "refs/merge-requests/"].iter().find_map(|p| theirs.strip_prefix(p)?.strip_suffix("/head"));
     let number = number.filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).ok_or_else(|| Fault::other("That isn't a pull request."))?;
     if from.is_empty() || from.starts_with('-') {
         return Err(Fault::other("That doesn't look like the address of a repository."));
     }
+    Ok(number)
+}
+
+/// Gets the commits someone proposes, without a branch or anything else to show for it, and says from where to where
+/// their changes go. `into` is the branch they are for, and `base` where that was once, which matters after merging.
+pub fn peek(repo: &Repo, from: &str, theirs: &str, into: &str, base: &str, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<(ObjectId, ObjectId)> {
+    request_number(from, theirs)?;
+    // a server names these, and a colon in there could write to a branch of yours
+    check_name(repo, into)?;
+    let base = ObjectId::from_hex(base.as_bytes()).ok();
+    let mut get = |second: &str| -> Outcome<(ObjectId, ObjectId)> {
+        let args = ["fetch", "--progress", "--no-tags", "--", from, theirs, second];
+        keys::talk(&repo.root, &args, stop, |s| step(ops::progress(s).unwrap_or(0.0))).map_err(ops::no_repository)?;
+        let got = std::fs::read(repo.git_dir.join("FETCH_HEAD")).map_err(unreadable)?;
+        let mut ids = got.lines().filter_map(|l| ObjectId::from_hex(l.split(|b| *b == b'\t').next()?).ok());
+        ids.next().zip(ids.next()).ok_or_else(|| Fault::other("The server didn't send anything."))
+    };
+    let (head, tip) = match (get(&format!("refs/heads/{into}")), base) {
+        // the branch it was for may be gone by now
+        (Err(f), Some(base)) if !matches!(f.kind, FaultKind::Stopped | FaultKind::SignIn) => get(&base.to_string()).map_err(|_| f)?,
+        (got, _) => got?,
+    };
+    let start = compare::base(repo, tip, head)?;
+    let known = |id: &ObjectId| cli::run(look(&repo.root).args(["cat-file", "-e", &format!("{id}^{{commit}}")]), None).is_ok_and(|r| r.ok());
+    let start = match base.filter(|b| start == Some(head) && known(b)) {
+        // everything is in there already, so it has to be as it was before
+        Some(old) => compare::base(repo, old, head)?,
+        None => start,
+    };
+    Ok((start.unwrap_or(tip), head))
+}
+
+/// Gets what someone proposes from a fork and switches to it. `from` is a remote or an address, `theirs` is where that
+/// server keeps it, such as `refs/pull/12/head`, and `name` is what the branch should be called here. A branch you got
+/// earlier is brought up to date, unless one of you went another way since.
+pub fn take(repo: &Repo, from: &str, theirs: &str, name: &str, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<Taken> {
+    repo.nothing_under_way()?;
+    let number = request_number(from, theirs)?;
     // whoever proposed it chose the name, and git may not like it
     let name = if check_name(repo, name).is_ok() { name.to_string() } else { format!("request-{number}") };
     let args = ["fetch", "--progress", "--no-tags", "--", from, theirs];

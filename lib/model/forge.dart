@@ -9,6 +9,8 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
+part 'review.dart';
+
 enum ForgeKind {
   gitHub('GitHub', 'pull request', '#'),
   gitLab('GitLab', 'merge request', '!');
@@ -168,8 +170,11 @@ class Topic {
 }
 
 class Proposal {
-  const Proposal({required this.from, required this.into, required this.head, required this.home});
+  const Proposal({required this.from, required this.into, required this.head, required this.home, this.base = ''});
   final String from, into, head;
+
+  /// Where the branch it is for was, if that is said.
+  final String base;
 
   /// The repository its branch is in, such as `mara/tidewatch`. Nothing, when that is gone or isn't said, as for forks on GitLab.
   final String? home;
@@ -284,7 +289,9 @@ Topic _gitHubTopic(Project place, Map<String, dynamic> t, {required bool issues}
     url: _text(t['html_url']),
     labels: [for (final l in t['labels'] is List ? t['labels'] as List : const []) l is Map ? _text(l['name']) : '$l'],
     comments: t['comments'] is int ? t['comments'] as int : null,
-    request: issues ? null : Proposal(from: _text(head['ref']), into: _text(base['ref']), head: _text(head['sha']), home: head['repo'] == null ? null : _text(_map(head['repo'])['full_name'])),
+    request: issues
+        ? null
+        : Proposal(from: _text(head['ref']), into: _text(base['ref']), head: _text(head['sha']), base: _text(base['sha']), home: head['repo'] == null ? null : _text(_map(head['repo'])['full_name'])),
   );
 }
 
@@ -306,34 +313,14 @@ Topic _gitLabTopic(Project place, Map<String, dynamic> t, {required bool issues}
   comments: t['user_notes_count'] is int ? t['user_notes_count'] as int : null,
   request: issues
       ? null
-      : Proposal(from: _text(t['source_branch']), into: _text(t['target_branch']), head: _text(t['sha']), home: t['source_project_id'] == t['target_project_id'] ? place.path : null),
+      : Proposal(
+          from: _text(t['source_branch']),
+          into: _text(t['target_branch']),
+          head: _text(t['sha']),
+          base: _text(_map(t['diff_refs'])['base_sha']),
+          home: t['source_project_id'] == t['target_project_id'] ? place.path : null,
+        ),
 );
-
-/// What people wrote about it, oldest first.
-Future<List<Remark>> remarks(Access a, Topic t) => _talk(a, (line) async {
-  final at = line.at(t.place.path), all = <Remark>[];
-  if (a.kind == ForgeKind.gitHub) {
-    for (final c in _list(await line.get('$at/issues/${t.number}/comments', {'per_page': '100'}))) {
-      all.add(Remark(_text(_map(c['user'])['login'], 'someone'), _text(c['body']), _time(c['created_at'])));
-    }
-    if (t.request != null) {
-      for (final r in _list(await line.get('$at/pulls/${t.number}/reviews', {'per_page': '100'}))) {
-        final verdict = switch (_text(r['state'])) {
-          'APPROVED' => 'approved it',
-          'CHANGES_REQUESTED' => 'wants changes',
-          _ => '',
-        };
-        if (verdict.isEmpty && _text(r['body']).isEmpty) continue;
-        all.add(Remark(_text(_map(r['user'])['login'], 'someone'), _text(r['body']), _time(r['submitted_at']), verdict: verdict));
-      }
-    }
-  } else {
-    for (final n in _list(await line.get('$at/${t.request == null ? 'issues' : 'merge_requests'}/${t.number}/notes', {'sort': 'asc', 'per_page': '100'}))) {
-      if (n['system'] != true) all.add(Remark(_text(_map(n['author'])['username'], 'someone'), _text(n['body']), _time(n['created_at'])));
-    }
-  }
-  return all..sort((x, y) => x.time - y.time);
-});
 
 /// What was tried with a commit.
 Future<Checks> checksOf(Access a, String path, String commit) => _talk(a, (line) async {
@@ -473,6 +460,8 @@ class _Line {
       _send('GET', Uri.parse('${a.api}$path${ask.isEmpty ? '' : '?${ask.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}'}'), null, 0);
 
   Future<Object?> post(String path, Map<String, Object?> what) => _send('POST', Uri.parse('${a.api}$path'), what, 0);
+  Future<Object?> put(String path, Map<String, Object?> what) => _send('PUT', Uri.parse('${a.api}$path'), what, 0);
+  Future<Object?> delete(String path) => _send('DELETE', Uri.parse('${a.api}$path'), null, 0);
 
   Future<Object?> _send(String how, Uri to, Map<String, Object?>? what, int hops) async {
     final int status;
@@ -518,10 +507,10 @@ class _Line {
         throw ForgeTrouble(ForgeProblem.other, '${a.host} answered with something other than expected. Is it really ${a.kind.title}?');
       }
     }
-    throw _refused(status, heads, text);
+    throw _refused(how, status, heads, text);
   }
 
-  ForgeTrouble _refused(int status, HttpHeaders heads, String text) {
+  ForgeTrouble _refused(String how, int status, HttpHeaders heads, String text) {
     final says = _says(text), name = a.host;
     final left = heads.value('x-ratelimit-remaining') ?? heads.value('ratelimit-remaining'), wait = int.tryParse(heads.value('retry-after') ?? '');
     if (status == 429 || (status == 403 && (left == '0' || wait != null))) {
@@ -537,6 +526,8 @@ class _Line {
         ForgeProblem.denied,
         a.token == null ? '$name only shows this to people who are signed in.' : 'Your token isn\'t allowed to do that on $name.${says.isEmpty ? '' : ' It says: $says'}',
       ),
+      405 when how == 'PUT' => ForgeTrouble(ForgeProblem.other, says.isEmpty || says.contains('Method Not Allowed') ? '$name won\'t merge it the way it is now.' : says),
+      409 when how == 'PUT' => const ForgeTrouble(ForgeProblem.other, 'It has changed since you looked at it. Go back to the list and open it again.'),
       404 when says.contains('Commit Not Found') => const ForgeTrouble(ForgeProblem.missing, 'No commit found.'),
       404 => ForgeTrouble(
         ForgeProblem.missing,

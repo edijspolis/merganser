@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:merganser/model/desk.dart';
 import 'package:merganser/model/forge.dart';
-import 'package:merganser/screens/requests.dart' show readable;
+import 'package:merganser/screens/inside.dart';
+import 'package:merganser/screens/request.dart' show readable;
 
 import 'lab.dart';
 import 'sign_in_test.dart' show answerGit;
@@ -30,7 +32,14 @@ class Hub {
 
   /// What the tests of each commit are up to.
   var status = 'completed', conclusion = 'failure';
-  String head = '';
+  String head = '', base = '';
+
+  /// Comments on lines, reviews and whether it is merged. New ones join them.
+  final lines = <Map<String, Object?>>[], reviews = <Map<String, Object?>>[];
+  bool merged = false, draft = false;
+
+  /// Answers that are different this time.
+  final odd = <String, int>{};
 
   String get address => 'http://127.0.0.1:${_server.port}';
 
@@ -49,9 +58,11 @@ class Hub {
     }
     final what = '${ask.method} ${Uri.decodeComponent(path.substring(7))}';
     asked.add(what);
-    if (ask.method == 'POST') sent[what] = jsonDecode(utf8.decode(body));
+    if (body.isNotEmpty) sent[what] = jsonDecode(utf8.decode(body));
     final known = who == 'Bearer $token';
-    final Object? say = who != null && !known || (what == 'GET /user' && !known) ? 401 : (private && !known ? 404 : _say(what, ask.uri.queryParameters));
+    final Object? say = who != null && !known || (what == 'GET /user' && !known)
+        ? 401
+        : (private && !known ? 404 : odd.remove(what) ?? _write(what, sent[what]) ?? _say(what, ask.uri.queryParameters));
     if (say is int) to.statusCode = say;
     to.headers.contentType = ContentType.json;
     to.write(jsonEncode(say is int ? {'message': 'No.'} : say));
@@ -59,6 +70,51 @@ class Hub {
   }
 
   static const _when = '2026-12-20T10:00:00Z';
+
+  static const _me = {'login': 'me', 'username': 'me'};
+
+  /// Does what someone asks for, and forgets nothing of it.
+  Object? _write(String what, Object? said) {
+    final it = said is Map ? said : const {};
+    Map<String, Object?> note(String text) => {'author': _me, 'body': text, 'created_at': _when, 'system': false, 'resolvable': true, 'resolved': false};
+    void merge() {
+      merged = true;
+      Process.runSync('git', ['update-ref', 'refs/heads/main', head], workingDirectory: '$folder/harbour/tidewatch.git');
+    }
+
+    const hub = '/repos/harbour/tidewatch', lab = '/projects/harbour/tidewatch/merge_requests/7';
+    switch (what) {
+      case 'POST $hub/pulls/7/comments':
+        lines.add({'id': 50 + lines.length, 'user': _me, 'created_at': '2026-12-22T09:00:00Z', ...it.cast()});
+      case 'POST $hub/pulls/7/comments/40/replies':
+        lines.add({'id': 50 + lines.length, 'user': _me, 'created_at': '2026-12-22T09:00:00Z', 'in_reply_to_id': 40, 'body': it['body']});
+      case 'POST $hub/pulls/7/reviews':
+        reviews.add({'user': _me, 'state': it['event'] == 'APPROVE' ? 'APPROVED' : 'CHANGES_REQUESTED', 'body': it['body'], 'submitted_at': '2026-12-22T10:00:00Z'});
+      case 'PUT $hub/pulls/7/merge' || 'PUT $lab/merge':
+        if (it['sha'] != head) return 409;
+        merge();
+      case 'DELETE /repos/mara/tidewatch/git/refs/heads/moon':
+        return 403;
+      case 'POST $lab/discussions':
+        lines.add({
+          'id': 'd${lines.length}',
+          'notes': [
+            {...note('${it['body']}'), 'position': it['position']},
+          ],
+        });
+      case 'POST $lab/discussions/d0/notes':
+        (lines.first['notes']! as List).add(note('${it['body']}'));
+      case 'PUT $lab/discussions/d0':
+        ((lines.first['notes']! as List).first as Map)['resolved'] = it['resolved'];
+      case 'POST $lab/approve':
+        reviews.add({'user': _me});
+      case 'POST $hub/issues/7/comments' || 'POST $lab/notes':
+        break;
+      default:
+        return null;
+    }
+    return {'id': 1};
+  }
 
   Object? _say(String what, Map<String, String> how) {
     final closed = how['state'] != 'open' && how['state'] != 'opened';
@@ -80,7 +136,7 @@ class Hub {
         'sha': head,
         'repo': {'full_name': 'mara/tidewatch'},
       },
-      'base': {'ref': 'main'},
+      'base': {'ref': 'main', 'sha': base},
     };
     Map<String, Object?> listed(String path) => {
       'id': 5,
@@ -96,6 +152,26 @@ class Hub {
       'pushed_at': _when,
       'last_activity_at': _when,
       'default_branch': 'main',
+      'permissions': {'push': true},
+      'allow_rebase_merge': false,
+      'squash_option': 'default_off',
+    };
+    final mr = {
+      'iid': 7,
+      'title': 'Show the moon',
+      'description': 'The moon.',
+      'author': {'username': 'mara'},
+      'state': merged ? 'merged' : 'opened',
+      'created_at': _when,
+      'updated_at': _when,
+      'web_url': '$address/x',
+      'labels': ['idea'],
+      'user_notes_count': 1,
+      'source_branch': 'moon',
+      'target_branch': 'main',
+      'source_project_id': 9,
+      'target_project_id': 5,
+      'sha': head,
     };
     final commit = RegExp(r'commits/([0-9a-f]{40})').firstMatch(what)?[1];
     return switch (what) {
@@ -115,7 +191,44 @@ class Hub {
           'created_at': _when,
         },
       ],
+      'GET /repos/harbour/tidewatch/pulls/7' => {
+        ...pull(7, 'Show the moon', 'moon', draft: draft),
+        'mergeable': true,
+        'mergeable_state': 'blocked',
+        if (merged) ...{'state': 'closed', 'merged_at': _when},
+      },
+      'GET /repos/harbour/tidewatch/pulls/7/comments' => [
+        {
+          'id': 40,
+          'user': {'login': 'priya'},
+          'path': 'src/moon_light.ts',
+          'line': 2,
+          'side': 'RIGHT',
+          'body': 'Is it that bright?',
+          'created_at': '2026-12-21T09:00:00Z',
+        },
+        {
+          'id': 41,
+          'user': {'login': 'owen'},
+          'path': 'src/moon_light.ts',
+          'line': null,
+          'original_line': 9,
+          'side': 'RIGHT',
+          'body': 'Too long.',
+          'created_at': '2026-12-21T09:30:00Z',
+        },
+        ...lines,
+      ],
+      'GET /projects/harbour/tidewatch/merge_requests/7' => {
+        ...mr,
+        'detailed_merge_status': 'mergeable',
+        'user': {'can_merge': true},
+        'force_remove_source_branch': true,
+        'diff_refs': {'base_sha': base, 'start_sha': base, 'head_sha': head},
+      },
+      'GET /projects/harbour/tidewatch/merge_requests/7/approvals' => {'approved_by': reviews, 'user_can_approve': true, 'user_has_approved': reviews.isNotEmpty},
       'GET /repos/harbour/tidewatch/pulls/7/reviews' => [
+        ...reviews,
         {
           'user': {'login': 'priya'},
           'state': 'CHANGES_REQUESTED',
@@ -128,31 +241,28 @@ class Hub {
         how['state'] == 'closed'
             ? []
             : [
-                {
-                  'iid': 7,
-                  'title': closed ? 'Older moon' : 'Show the moon',
-                  'description': 'The moon.',
-                  'author': {'username': 'mara'},
-                  'state': how['state'],
-                  'created_at': _when,
-                  'updated_at': _when,
-                  'web_url': '$address/x',
-                  'labels': ['idea'],
-                  'user_notes_count': 1,
-                  'source_branch': 'moon',
-                  'target_branch': 'main',
-                  'source_project_id': 9,
-                  'target_project_id': 5,
-                  'sha': head,
-                },
+                {...mr, 'title': closed ? 'Older moon' : 'Show the moon', 'state': how['state']},
               ],
-      'GET /projects/harbour/tidewatch/merge_requests/7/notes' => [
+      'GET /projects/harbour/tidewatch/merge_requests/7/discussions' => [
         {
-          'author': {'username': 'owen'},
-          'body': 'Lovely.',
-          'created_at': _when,
+          'id': 'a',
+          'individual_note': true,
+          'notes': [
+            {
+              'author': {'username': 'owen'},
+              'body': 'Lovely.',
+              'created_at': _when,
+            },
+          ],
         },
-        {'system': true, 'body': 'changed the title', 'created_at': _when},
+        {
+          'id': 'b',
+          'individual_note': true,
+          'notes': [
+            {'system': true, 'body': 'changed the title', 'created_at': _when},
+          ],
+        },
+        ...lines,
       ],
       'GET /projects/harbour/tidewatch/pipelines/4/jobs' => [
         {'name': 'lint', 'status': 'failed', 'allow_failure': true, 'stage': 'test'},
@@ -246,7 +356,11 @@ void main() {
     await lab.git(['clone', '-q', '--bare', server, project]);
     final mara = '${lab.folder.path}/mara';
     await lab.git(['clone', '-q', project, mara]);
-    await lab.git(['-c', 'user.name=Mara', '-c', 'user.email=mara@example.com', 'commit', '-q', '--allow-empty', '-m', 'The moon'], at: mara);
+    hub.base = await lab.git(['rev-parse', 'HEAD'], at: mara);
+    File('$mara/src/moon_light.ts').writeAsStringSync('// how bright the moon is\nexport const light = 40;\n\nexport const dark = 2;\n');
+    File('$mara/package.json').writeAsStringSync(File('$mara/package.json').readAsStringSync().replaceFirst('{', '{\n  "moon": true,'));
+    await lab.git(['add', '-A'], at: mara);
+    await lab.git(['-c', 'user.name=Mara', '-c', 'user.email=mara@example.com', 'commit', '-q', '-m', 'The moon'], at: mara);
     await lab.git(['push', '-q', 'origin', 'HEAD:refs/pull/7/head', 'HEAD:refs/merge-requests/7/head'], at: mara);
     hub.head = await lab.git(['rev-parse', 'HEAD'], at: mara);
     lab.shell.settings
@@ -325,6 +439,104 @@ void main() {
     await lab.shot('forge-on-it');
     await lab.tap('Undo');
     expect((lab.desk.state.branch, await lab.git(['branch', '--list', 'moon-7'])), ('storm-alerts', ''));
+    await lab.close();
+  });
+
+  /// Types into the question on screen, and answers it.
+  Future<void> reply(Lab lab, String text, String button) async {
+    await lab.t.enterText(find.byType(EditableText).last, text);
+    await lab.tap(find.text(button).last);
+    await lab.shot('review-reply');
+    await lab.until(() => find.text('Cancel').evaluate().isEmpty, 'the question to be answered');
+    await lab.rest();
+  }
+
+  testWidgets('shows what a pull request changes, reviews and merges it', (t) async {
+    final (lab, hub) = await open(t);
+    final branches = await lab.git(['for-each-ref', '--format=%(refname) %(objectname)']);
+    await requests(lab);
+    await see(lab, 'Show the moon');
+    await lab.tap('Show the moon');
+    await see(lab, 'What about clouds?');
+    // whoever isn't signed in can look, but not decide
+    expect((find.text('Merge').evaluate().length, find.text('Review').evaluate().length), (0, 0));
+    await lab.tap('Sign in to review it');
+    await signIn(lab);
+    await see(lab, 'aren\'t met yet');
+    expect(find.text('Changes wanted by priya'), findsOneWidget);
+    expect(find.text('src/moon_light.ts, line 9 of an earlier version'), findsOneWidget);
+    await lab.shot('review-whole');
+
+    await lab.tap('src/moon_light.ts, line 2');
+    await see(lab, 'Is it that bright?');
+    expect((find.text('moon_light.ts').evaluate().length, find.text('package.json').evaluate().length), (1, 1));
+    expect(find.textContaining('On an earlier version, line 9'), findsOneWidget);
+    // under its line, and above the next one
+    double top(String text) => lab.t.getTopLeft(find.textContaining(text, findRichText: true).last).dy;
+    expect([top('light = 40'), top('Is it that bright?'), top('dark = 2')], isA<List<double>>().having((l) => l[0] < l[1] && l[1] < l[2], 'in order', true));
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(t.getCenter(find.bySemanticsLabel('Write about line 4')));
+    await lab.rest();
+    await lab.shot('review-changes');
+    await mouse.removePointer();
+    await lab.tap(find.bySemanticsLabel('Write about line 4'));
+    await lab.shot('review-comment');
+    await lab.tap('Send');
+    expect(find.text('Write something first.'), findsOneWidget);
+    await reply(lab, 'Not dark at all.', 'Send');
+    await see(lab, 'Not dark at all.');
+    expect(hub.sent['POST /repos/harbour/tidewatch/pulls/7/comments'], {'body': 'Not dark at all.', 'commit_id': hub.head, 'path': 'src/moon_light.ts', 'line': 4, 'side': 'RIGHT'});
+    lab.shell.showDiffs(sideBySide: true);
+    await lab.rest();
+    expect(find.text('Not dark at all.'), findsOneWidget);
+    await lab.shot('review-split');
+    lab.shell.showDiffs(sideBySide: false);
+    await lab.rest();
+    await escape(lab);
+    await lab.tap(find.text('Answer').first);
+    await reply(lab, 'Yes.', 'Send');
+    await see(lab, 'Yes.');
+    await lab.tap('Comment');
+    await reply(lab, 'Nice.', 'Send');
+    expect(hub.sent['POST /repos/harbour/tidewatch/issues/7/comments'], {'body': 'Nice.'});
+
+    await lab.tap('Review');
+    await lab.tap('Ask for changes');
+    await lab.tap(find.text('Ask for changes').last);
+    expect(find.text('Write what should change first.'), findsOneWidget);
+    await lab.tap('Cancel');
+    await lab.tap('Review');
+    await lab.tap('Approve');
+    await lab.tap(find.text('Approve').last);
+    await see(lab, 'Approved by me');
+    expect(hub.sent['POST /repos/harbour/tidewatch/pulls/7/reviews'], {'event': 'APPROVE', 'commit_id': hub.head});
+
+    await lab.tap('Merge');
+    await lab.shot('review-ways');
+    expect(find.text('Without a merge commit'), findsNothing);
+    await lab.tap('Squashed into one commit');
+    await lab.shot('review-merge');
+    // someone was faster
+    hub.odd['PUT /repos/harbour/tidewatch/pulls/7/merge'] = 409;
+    await lab.tap(find.text('Merge').last);
+    await see(lab, 'It has changed since you looked at it');
+    expect(hub.merged, false);
+    await lab.tap(find.text('Merge').last);
+    await lab.until(() => hub.merged, 'the merge');
+    await see(lab, 'Merged, #7');
+    expect(hub.sent['PUT /repos/harbour/tidewatch/pulls/7/merge'], {'merge_method': 'squash', 'sha': hub.head});
+    expect(hub.asked.where((a) => a.startsWith('DELETE')), isEmpty, reason: 'someone else\'s branch');
+    expect(find.text('Merge'), findsNothing);
+    // it still shows what it changed
+    await lab.tap('See the changes');
+    await see(lab, 'moon": true');
+    // a branch that has to go but can't is worth a word
+    final here = lab.shell.forges.home!, to = lab.shell.forges.to(here);
+    final it = (await t.runAsync(() => topics(to, here, issues: false, open: true, page: 1)))!.all.first;
+    expect(await t.runAsync(() => mergeRequest(to, it, MergeWay.merge, dropBranch: true)), contains('isn\'t allowed'));
+    expect(hub.asked.last, 'DELETE /repos/mara/tidewatch/git/refs/heads/moon');
+    expect(await lab.git(['for-each-ref', '--format=%(refname) %(objectname)']), branches);
     await lab.close();
   });
 
@@ -433,6 +645,60 @@ void main() {
     await lab.rest();
     await lab.shot('forge-gitlab-one');
     await t.runAsync(() => lab.shell.forges.signIn(ForgeKind.gitLab, hub.address, Hub.token, git: false));
+    await escape(lab);
+    await lab.tap('Show the moon');
+    await see(lab, 'Lovely.');
+    await lab.until(() => find.text('Approve').evaluate().isNotEmpty, 'what can be done');
+    await lab.tap('See the changes');
+    // the token was only for looking, so git has to ask for itself
+    await lab.until(() => find.text('Try again').evaluate().isNotEmpty, 'git to be turned away');
+    await lab.rest();
+    await lab.shot('review-sign-in');
+    await lab.tap('Sign in');
+    final fields = find.byType(EditableText);
+    await t.enterText(fields.at(t.widgetList(fields).length - 2), 'me');
+    await reply(lab, Hub.token, 'Sign in');
+    await see(lab, 'What moon changes in main');
+    await lab.shot('review-gitlab-small');
+    await t.drag(find.byType(Inside), const Offset(0, -260));
+    await see(lab, 'moon": true');
+    await lab.shot('review-gitlab-lines');
+    await lab.tap(find.bySemanticsLabel('Write about line 3'));
+    await reply(lab, 'Why?', 'Send');
+    await see(lab, 'Why?');
+    final said = hub.sent['POST /projects/harbour/tidewatch/merge_requests/7/discussions']! as Map;
+    expect(said['position'], {
+      'position_type': 'text',
+      'base_sha': hub.base,
+      'start_sha': hub.base,
+      'head_sha': hub.head,
+      'old_path': 'package.json',
+      'new_path': 'package.json',
+      'old_line': 2,
+      'new_line': 3,
+    });
+    await t.ensureVisible(find.text('Resolve'));
+    await lab.rest();
+    await lab.tap('Resolve');
+    await see(lab, 'resolved');
+    await lab.tap('Answer');
+    await reply(lab, 'Because.', 'Send');
+    await see(lab, 'Because.');
+    await escape(lab);
+    await lab.tap('Approve');
+    await lab.tap(find.text('Approve').last);
+    await see(lab, 'Approved by me');
+    expect(hub.sent['POST /projects/harbour/tidewatch/merge_requests/7/approve'], {'sha': hub.head});
+    await lab.shot('review-gitlab-one');
+    await lab.tap('Merge');
+    await lab.tap('With a merge commit');
+    await lab.shot('review-gitlab-merge');
+    await lab.tap(find.text('Merge').last);
+    await see(lab, 'Merged, !7');
+    expect(hub.sent['PUT /projects/harbour/tidewatch/merge_requests/7/merge'], {'squash': false, 'should_remove_source_branch': true, 'sha': hub.head});
+    await lab.until(() => lab.shell.message?.text == 'Merged !7 into main', 'the news');
+    expect(await lab.git(['rev-parse', 'origin/main']), hub.head);
+    hub.sent.clear();
     final here = lab.shell.forges.home!, to = lab.shell.forges.to(here);
     await t.runAsync(() => propose(to, from: here, branch: 'a', into: here, base: 'main', title: 'A', body: 'b', draft: true));
     expect(hub.sent.values.single, {'source_branch': 'a', 'target_branch': 'main', 'target_project_id': 5, 'title': 'Draft: A', 'description': 'b'});

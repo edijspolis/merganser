@@ -197,6 +197,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DoomedBranch dco_decode_doomed_branch(dynamic raw);
 
   @protected
+  Ends dco_decode_ends(dynamic raw);
+
+  @protected
   double dco_decode_f_64(dynamic raw);
 
   @protected
@@ -675,6 +678,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DoomedBranch sse_decode_doomed_branch(SseDeserializer deserializer);
+
+  @protected
+  Ends sse_decode_ends(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_64(SseDeserializer deserializer);
@@ -1190,6 +1196,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_doomed_branch(DoomedBranch self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ends(Ends self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_64(double self, SseSerializer serializer);

@@ -58,6 +58,7 @@ calls! {
         rename_branch(name: String, to: String) -> u32;
         pull_branch(name: String) -> Option<u32>;
         push_branch(name: String) -> String;
+        peek_request(from: String, theirs: String, into: String, base: String) -> Ends;
         take_request(from: String, theirs: String, name: String) -> TakenInfo;
         rebase(name: String, remote_only: bool, stash_first: bool) -> JoinResult;
         span(id: String) -> SpanInfo;

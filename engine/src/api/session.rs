@@ -411,6 +411,18 @@ impl Session {
         Ok(DeletedInfo { undo: self.remember(gone.undo), names: gone.names, trouble: gone.trouble.map(Into::into) })
     }
 
+    /// Gets the commits of a pull request to look at, and says from where to where its changes go. No branch changes.
+    pub fn peek_request(&self, from: String, theirs: String, into: String, base: String) -> Result<Ends, Problem> {
+        if let Some(far) = &self.far {
+            return far.peek_request(from, theirs, into, base);
+        }
+        let _turn = self.turn();
+        self.make_way();
+        let stop = self.fresh_stop();
+        let (from, to) = branches::peek(&self.repo, &from, &theirs, &into, &base, &stop, |p| self.step(p))?;
+        Ok(Ends { from: from.to_string(), to: to.to_string() })
+    }
+
     /// Gets a pull request from someone's fork and switches to it.
     pub fn take_request(&self, from: String, theirs: String, name: String) -> Result<TakenInfo, Problem> {
         if let Some(far) = &self.far {

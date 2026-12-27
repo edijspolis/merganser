@@ -61,6 +61,9 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
 - **Pull requests and issues** (Ctrl+R) of GitHub and GitLab, also on a server of your own: read them with their checks and
   comments, switch to the branch of one, also when it comes from someone's fork, and create new ones. When yours is a fork,
   you see those of the original.
+- **Reviews**: see what a pull request changes, with the comments under the lines they are about. Click the number of a line to
+  write about it, answer others, approve or ask for changes (GitHub only), and merge it, squashed or not. Merganser only merges
+  the version you looked at. Merging can't be undone from here.
 - **Checks (CI)**: a sign on every branch and commit that passed, failed or is still running, and a word when they fail on the
   branch you are on. Click it to see all of them.
 - **Your repositories online**: a list of everything you have on GitHub and GitLab, to clone with a click.

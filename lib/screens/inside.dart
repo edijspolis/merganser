@@ -28,6 +28,8 @@ class Inside extends StatefulWidget {
     required this.diff,
     required this.pictures,
     this.nothing = 'There are no changed files in it.',
+    this.notes,
+    this.first,
   });
 
   final Shell shell;
@@ -46,6 +48,12 @@ class Inside extends StatefulWidget {
 
   /// What to say when there are no files.
   final String nothing;
+
+  /// What people wrote about the lines of a file.
+  final LineNotes Function(DiffInfo diff)? notes;
+
+  /// The path of the file to begin with.
+  final String? first;
 
   @override
   State<Inside> createState() => _InsideState();
@@ -91,7 +99,7 @@ class _InsideState extends State<Inside> {
       final files = await widget.files!();
       if (!mounted) return;
       setState(() => _files = files);
-      if (files.isNotEmpty) await _show(files.first.path);
+      if (files.isNotEmpty) await _show((files.where((f) => f.path == widget.first).firstOrNull ?? files.first).path);
     } on Problem catch (p) {
       if (mounted) setState(() => _trouble = p.message);
     }
@@ -228,7 +236,7 @@ class _InsideState extends State<Inside> {
                     ),
                   ),
                 ),
-                DiffLines(diff: diff, sideways: _sideways, split: split, onAll: () => _show(diff.path, all: true), pictures: () => widget.pictures(diff.path)),
+                DiffLines(diff: diff, sideways: _sideways, split: split, onAll: () => _show(diff.path, all: true), pictures: () => widget.pictures(diff.path), notes: widget.notes?.call(diff)),
               ],
             ],
             const SliverPadding(padding: EdgeInsets.only(bottom: 32)),

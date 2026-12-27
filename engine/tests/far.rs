@@ -427,6 +427,7 @@ fn has_several_folders_there() {
     std::fs::write(far.there("tidewatch-other/new.txt"), "x").unwrap();
     let path = all[1].path.clone();
     assert_eq!(s.tree_stake(path.clone()).unwrap().changed, ["new.txt"]);
+    assert_eq!(s.peek_request("origin".into(), "refs/heads/x".into(), "main".into(), String::new()).unwrap_err().message, "That isn't a pull request.");
     assert!(s.remove_tree(path, true, false).unwrap());
     assert!(!far.there("tidewatch-other").exists());
 }

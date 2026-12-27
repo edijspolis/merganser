@@ -332,3 +332,39 @@ fn takes_what_a_fork_proposes() {
         assert!(branches::take(&a.repo, from, theirs, "x", &Stop::default(), quiet).is_err());
     }
 }
+
+#[test]
+fn looks_at_what_a_fork_proposes() {
+    let lab = Lab::new();
+    let (a, mara) = two(&lab);
+    let main = mara.git(&["rev-parse", "origin/main"]);
+    mara.git(&["switch", "-q", "-c", "idea", "origin/main"]);
+    mara.write("idea.txt", "one\n");
+    mara.save("Idea");
+    mara.git(&["push", "-q", "origin", "idea:refs/pull/7/head"]);
+    let idea = mara.git(&["rev-parse", "idea"]);
+    let peek = |theirs: &str, into: &str, base: &str| branches::peek(&a.repo, "origin", theirs, into, base, &Stop::default(), quiet).map(|(from, to)| (from.to_string(), to.to_string()));
+    let mine = || (a.git(&["for-each-ref", "refs/heads", "refs/tags"]), a.git(&["branch", "--show-current"]), a.git(&["status", "--porcelain"]));
+    let (before, wanted) = (mine(), (main.clone(), idea.clone()));
+
+    assert_eq!(peek("refs/pull/7/head", "main", "").unwrap(), wanted);
+    // main went on, which is no part of the proposal
+    mara.git(&["switch", "-q", "--detach", "origin/main"]);
+    mara.write("later.txt", "x\n");
+    mara.save("Later");
+    mara.git(&["push", "-q", "origin", "HEAD:main"]);
+    assert_eq!(peek("refs/pull/7/head", "main", "").unwrap(), wanted);
+    // once it is merged, what counts is where main was before
+    let old = mara.git(&["rev-parse", "HEAD"]);
+    mara.git(&["merge", "-q", "--no-edit", "idea"]);
+    mara.git(&["push", "-q", "origin", "HEAD:main"]);
+    assert_eq!(peek("refs/pull/7/head", "main", &old).unwrap(), wanted);
+    // the branch it was for is gone
+    assert_eq!(peek("refs/pull/7/head", "older", &main).unwrap(), wanted);
+    assert!(peek("refs/pull/7/head", "older", "").is_err());
+    assert!(peek("refs/pull/8/head", "main", &main).is_err());
+    assert_eq!(mine(), before);
+    for (theirs, into) in [("refs/pull/7/head", "main:refs/heads/main"), ("refs/pull/7/head", "-x"), ("refs/heads/main", "main")] {
+        assert!(peek(theirs, into, &main).is_err());
+    }
+}

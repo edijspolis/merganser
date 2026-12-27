@@ -1732,6 +1732,16 @@ class Desk extends ChangeNotifier {
     say(Message('Fetched from $name'));
   });
 
+  /// Fetches because something changed over there, and says what that was.
+  Future<void> hear(String? remote, Message news) async {
+    if (remote == null || busy != null) return say(news);
+    await _run('Fetching', () async {
+      await session.fetchRemote(name: remote);
+      await refresh();
+      say(news);
+    }, instead: (_) => news);
+  }
+
   /// Fetches, and forgets the branches that were deleted over there.
   Future<void> pruneRemote(String name) => _run('Fetching', () async {
     final gone = await session.pruneRemote(name: name), n = gone.names.length;

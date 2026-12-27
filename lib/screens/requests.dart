@@ -6,17 +6,15 @@ import 'package:material_ui/material_ui.dart' hide Ink;
 import '../look/field.dart';
 import '../look/ink.dart';
 import '../look/menu.dart';
-import '../look/code.dart';
-import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
-import '../model/desk.dart';
 import '../model/forge.dart';
 import '../model/forges.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'checks.dart';
 import 'commit_sheet.dart';
+import 'request.dart';
 
 /// Shows the pull requests or the issues of the open repository.
 Future<void> showRequests(BuildContext context, Shell shell, {bool issues = false}) =>
@@ -196,7 +194,7 @@ class _RequestsState extends State<_Requests> {
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: (_, e) => _key(fitting, e),
-        child: _shown == null ? _list(p, fitting) : _One(shell: shell, topic: _shown!, onBack: () => _show(null), close: _close),
+        child: _shown == null ? _list(p, fitting) : OneRequest(shell: shell, topic: _shown!, onBack: () => _show(null), onChanged: _load, close: _close),
       );
     },
   );
@@ -385,7 +383,7 @@ class _RequestsState extends State<_Requests> {
   }
 
   Widget _line(Topic t, int i) {
-    final on = i == _at, checks = t.request == null ? null : forges.checks(t.request!.head), here = _isHere(shell.desk!, t);
+    final on = i == _at, checks = t.request == null ? null : forges.checks(t.request!.head), here = isHere(shell.desk!, t);
     final about = [if (here) 'You are on it', t.name, 'by ${t.who}', ago(t.changed), if (t.request case final r?) '${r.from} into ${r.into}', ...t.labels.take(3)].join(', ');
     return MouseRegion(
       onEnter: (_) => setState(() => _at = i),
@@ -434,213 +432,3 @@ class _RequestsState extends State<_Requests> {
     );
   }
 }
-
-bool _isHere(Desk desk, Topic t) => t.request != null && desk.state.head == t.request!.head;
-
-/// Whether it is open, a draft, merged or closed.
-class TopicMark extends StatelessWidget {
-  const TopicMark(this.topic, {super.key});
-  final Topic topic;
-
-  @override
-  Widget build(BuildContext context) => MarkIcon(
-    topic.request != null
-        ? Mark.proposal
-        : topic.state == TopicState.closed
-        ? Mark.circleTick
-        : Mark.circleDot,
-    size: 18,
-    width: 1.7,
-    color: switch (topic.state) {
-      TopicState.open => Ink.plus,
-      TopicState.draft => Ink.dim,
-      TopicState.merged => const Color(0xff6a3fc0),
-      TopicState.closed => topic.request == null ? const Color(0xff6a3fc0) : Ink.minus,
-    },
-  );
-}
-
-/// One pull request or issue, with everything people wrote about it.
-class _One extends StatefulWidget {
-  const _One({required this.shell, required this.topic, required this.onBack, required this.close});
-  final Shell shell;
-  final Topic topic;
-  final VoidCallback onBack;
-
-  /// Closes the dialog, then does something.
-  final void Function(VoidCallback then) close;
-
-  @override
-  State<_One> createState() => _OneState();
-}
-
-class _OneState extends State<_One> {
-  List<Remark>? _remarks;
-  String? _trouble;
-  bool _allChecks = false;
-
-  Shell get shell => widget.shell;
-  Topic get t => widget.topic;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_read());
-    if (t.request case final r?) unawaited(shell.forges.read(r.head).then((_) {}, onError: (_) {}));
-  }
-
-  Future<void> _read() async {
-    try {
-      final all = await remarks(shell.forges.to(t.place), t);
-      if (mounted) setState(() => _remarks = all);
-    } on ForgeTrouble catch (e) {
-      if (mounted) setState(() => _trouble = e.message);
-    }
-  }
-
-  static String _state(TopicState s) => switch (s) {
-    TopicState.open => 'Open',
-    TopicState.draft => 'Draft',
-    TopicState.merged => 'Merged',
-    TopicState.closed => 'Closed',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final r = t.request, desk = shell.desk!, checks = r == null ? null : shell.forges.checks(r.head), here = _isHere(desk, t);
-    final dim = Type.ui(size: 15, color: Ink.dim);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 28, 0),
-          child: Row(
-            children: [
-              Tap(
-                onTap: widget.onBack,
-                label: 'Back to the list',
-                autofocus: true,
-                height: 44,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                center: true,
-                child: const MarkIcon(Mark.back, color: Ink.ink),
-              ),
-              const SizedBox(width: 4),
-              TopicMark(t),
-              const SizedBox(width: 8),
-              Text('${_state(t.state)}, ${t.name}', style: dim),
-            ],
-          ),
-        ),
-        Flexible(
-          child: SelectionArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(28, 8, 28, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(t.title, style: Type.display(28, height: 1.15, color: Ink.ink)),
-                  const SizedBox(height: 8),
-                  Text('${t.who}, ${ago(t.made)}', style: dim),
-                  if (r != null) Text('Wants to merge ${r.home != null && r.home != t.place.path ? '${r.home}:' : ''}${r.from} into ${r.into}', style: dim),
-                  if (t.labels.isNotEmpty) Text(t.labels.join(', '), style: dim),
-                  if (checks?.state != null)
-                    SelectionOff(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Tap(
-                              onTap: () => setState(() => _allChecks = !_allChecks),
-                              color: checks!.state == CheckState.failed ? Ink.removed : Ink.soft,
-                              radius: 10,
-                              height: 32,
-                              padding: const EdgeInsets.only(left: 9, right: 12),
-                              center: true,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 7,
-                                children: [
-                                  CheckMark(checks.state!, onPaper: true),
-                                  Text(
-                                    checks.words,
-                                    style: Type.ui(size: 14, weight: FontWeight.w600, color: Ink.ink),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (_allChecks) CheckLines(shell: shell, checks: checks),
-                          ],
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 18),
-                  Text(readable(t.body).isEmpty ? 'Without a description.' : readable(t.body), style: Type.ui(height: 1.5, color: readable(t.body).isEmpty ? Ink.dim : Ink.ink)),
-                  if (_remarks == null && _trouble == null) const Padding(padding: EdgeInsets.only(top: 22), child: Reading('Asking for the comments')),
-                  if (_trouble != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 22),
-                      child: Text('The comments aren\'t here. $_trouble', style: dim),
-                    ),
-                  for (final c in _remarks ?? const <Remark>[]) _remark(c),
-                ],
-              ),
-            ),
-          ),
-        ),
-        Container(height: 1.5, color: Ink.hairline),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (r != null) PaperButton(here ? 'You are on it' : 'Switch to it', solid: !here, onTap: here || desk.busy != null ? null : () => widget.close(() => shell.checkOut(t))),
-              PaperButton('Open on ${t.place.kind.title}', onTap: () => shell.browse(t.url)),
-              PaperButton(
-                'Copy the address',
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: t.url));
-                  shell.say(const Message('Copied the address'));
-                },
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _remark(Remark c) => Padding(
-    padding: const EdgeInsets.only(top: 22),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(height: 1.5, color: Ink.hairline),
-        const SizedBox(height: 14),
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: c.who,
-                style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.ink),
-              ),
-              TextSpan(text: '${c.verdict.isEmpty ? '' : ' ${c.verdict}'}, ${ago(c.time)}'),
-            ],
-          ),
-          style: Type.ui(size: 15, color: Ink.dim),
-        ),
-        if (readable(c.text).isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(readable(c.text), style: Type.ui(height: 1.5, color: Ink.ink)),
-          ),
-      ],
-    ),
-  );
-}
-
-/// What people wrote, without the notes that forms leave in it for whoever fills them in.
-String readable(String text) => text.replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
