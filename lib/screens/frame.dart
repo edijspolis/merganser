@@ -40,6 +40,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
 
   Shell get shell => widget.shell;
   late Screen _screen = shell.screen;
+  late bool _large = shell.large;
   Desk? _desk;
 
   /// The share of the window the sheet had when it started to move, and the one it has now.
@@ -84,8 +85,9 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       _desk = shell.desk;
       _filter.text = _desk?.filter ?? '';
     }
-    if (shell.screen != _screen) {
+    if (shell.screen != _screen || shell.large != _large) {
       _screen = shell.screen;
+      _large = shell.large;
       _from = _share;
       _slide.duration = MotionScope.time(context, 320);
       _slide.forward(from: 0);
@@ -103,6 +105,10 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       return true;
     }
     if (e.logicalKey == LogicalKeyboardKey.escape) {
+      if (_large) {
+        shell.enlarge(false);
+        return true;
+      }
       if (_filterFocus.hasFocus || (_screen == Screen.history && _filter.text.isNotEmpty)) {
         _filter.clear();
         shell.desk?.search('');
@@ -121,11 +127,13 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       case LogicalKeyboardKey.keyK || LogicalKeyboardKey.keyP:
         showFind(context, shell, _list);
       case LogicalKeyboardKey.keyF:
-        _screen == Screen.history && desk!.count > 0 ? _filterFocus.requestFocus() : showFind(context, shell, _list);
+        _screen == Screen.history && !_large && desk!.count > 0 ? _filterFocus.requestFocus() : showFind(context, shell, _list);
       case LogicalKeyboardKey.keyB when desk != null && desk.state.branches.isNotEmpty:
         showBranches(context, shell, _list);
       case LogicalKeyboardKey.keyT when desk?.state.head != null:
         showTags(context, shell);
+      case LogicalKeyboardKey.keyE when _large || shell.canEnlarge:
+        shell.enlarge(!_large);
       case LogicalKeyboardKey.keyO:
         shell.chooseFolder();
       case LogicalKeyboardKey.digit1 when desk != null:
@@ -137,7 +145,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       case LogicalKeyboardKey.digit0:
         shell.showLibrary();
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _screen == Screen.changes:
-        desk!.commit();
+        // what is ticked and the message are next to the details
+        _large ? shell.enlarge(false) : desk!.commit();
       default:
         return false;
     }
@@ -147,7 +156,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final size = box.biggest, sheet = _wide(_screen, size.width), desk = shell.desk, narrow = size.width <= narrowWindow;
+      final size = box.biggest, side = _wide(_screen, size.width), sheet = _large ? size.width : side, desk = shell.desk, narrow = size.width <= narrowWindow;
       Widget? filter;
       if (desk != null && _screen == Screen.history && desk.count > 0) {
         filter = FilterField(desk: desk, controller: _filter, focus: _filterFocus, onNext: () => _list.currentState?.nextHit(), height: narrow ? 44 : 48);
@@ -159,8 +168,10 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
             left: 0,
             top: 0,
             bottom: 0,
-            width: size.width - sheet + 1,
-            child: FocusTraversalGroup(
+            // large details only cover it, so that everything is in its place afterwards
+            width: size.width - side + 1,
+            child: _Covered(
+              covered: _large,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -228,6 +239,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
                                   Screen.repositories => const SizedBox(),
                                 },
                                 const _Veil(),
+                                if (_large || shell.canEnlarge) Positioned(left: 40, top: 20, child: _Size(shell)),
                               ],
                             ),
                     ),
@@ -250,6 +262,60 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         ],
       );
     },
+  );
+}
+
+/// Gives the details the whole window, and takes it back.
+class _Size extends StatelessWidget {
+  const _Size(this.shell);
+  final Shell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    final large = shell.large;
+    return Tap(
+      onTap: () => shell.enlarge(!large),
+      label: large ? 'Back' : 'Open it large',
+      tip: large ? 'Back (Esc)' : 'Open it large (Ctrl+E)',
+      line: Ink.ink,
+      hover: Ink.ink.withValues(alpha: .1),
+      radius: 99,
+      height: 48,
+      padding: large ? const EdgeInsets.only(left: 16, right: 20) : EdgeInsets.zero,
+      center: true,
+      child: large
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 9,
+              children: [
+                const MarkIcon(Mark.back, color: Ink.ink),
+                Text(
+                  'Back',
+                  style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+                ),
+              ],
+            )
+          : const SizedBox(
+              width: 48,
+              child: Center(child: MarkIcon(Mark.expand, color: Ink.ink)),
+            ),
+    );
+  }
+}
+
+/// Keeps what lies under large details out of reach.
+class _Covered extends StatelessWidget {
+  const _Covered({required this.covered, required this.child});
+  final bool covered;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    excluding: covered,
+    child: ExcludeFocus(
+      excluding: covered,
+      child: FocusTraversalGroup(child: child),
+    ),
   );
 }
 

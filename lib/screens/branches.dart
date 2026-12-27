@@ -51,7 +51,24 @@ List<MenuEntry> branchMenu(Shell shell, Desk desk, BranchInfo b, {required void 
           onTap: () => desk.rebaseOnto(b),
         ),
     ],
-    if (b.row != null) MenuEntry('Show it in the river', note: 'Its newest commit is from ${ago(b.time)}', onTap: () => onShow(b.id)),
+    if (b.row != null) ...[
+      MenuEntry(
+        'Show it in the river',
+        note: 'Its newest commit is from ${ago(b.time)}',
+        onTap: () {
+          shell.enlarge(false);
+          onShow(b.id);
+        },
+      ),
+      MenuEntry(
+        'Open it large',
+        note: 'Its newest commit, over the whole window',
+        onTap: () {
+          onShow(b.id);
+          shell.enlarge(true);
+        },
+      ),
+    ],
     if (!b.remoteOnly) MenuEntry('Rename $name', onTap: () => shell.askRename(b)),
     if (!b.here && !b.main)
       MenuEntry(

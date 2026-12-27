@@ -65,6 +65,7 @@ merganser` takes it off again; your settings stay in `~/.local/share/merganser`.
 | Ctrl+1, 2, 3 | History, Changes, Merge |
 | Ctrl+0 | Repositories |
 | Ctrl+O | Open a folder |
+| Ctrl+E | Open the details large, over the whole window, Esc goes back |
 | Ctrl+Enter | Commit |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
 | F5 | Look again (it also notices by itself) |

@@ -153,6 +153,8 @@ class _FindState extends State<_Find> {
     all.addAll([
       _Item('Open another repository', 'Action', shell.showLibrary),
       _Item('Open a folder', 'Action', shell.chooseFolder),
+      if (words.isNotEmpty && (shell.large || shell.canEnlarge))
+        _Item(shell.large ? 'Make the details small again' : 'Open the details large', 'Action', () => shell.enlarge(!shell.large), also: 'branch commit info bigger full window expand'),
       if (d != null && words.isNotEmpty) ...[
         _Item(shell.settings.sideBySide ? 'Show changes unified' : 'Show changes side by side', 'Action', () => shell.showDiffs(sideBySide: !shell.settings.sideBySide), also: 'diff split view'),
         _Item(

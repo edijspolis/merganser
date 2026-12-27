@@ -55,6 +55,25 @@ class Shell extends ChangeNotifier {
           Place.merge => Screen.merge,
         };
 
+  bool _large = false;
+
+  /// Whether the details of a commit or a changed file take the whole window.
+  bool get large => _large && (screen == Screen.history || screen == Screen.changes);
+
+  /// Whether there are such details on screen.
+  bool get canEnlarge => switch (screen) {
+    Screen.history => desk!.info != null,
+    Screen.changes => desk!.opened != null,
+    _ => false,
+  };
+
+  /// Gives them the whole window, or their own side of it.
+  void enlarge(bool on) {
+    if (on == _large) return;
+    _large = on;
+    _tell();
+  }
+
   /// Chooses how diffs are shown, everywhere and from now on.
   void showDiffs({bool? sideBySide, bool? ignoreSpaces}) {
     settings
@@ -82,12 +101,14 @@ class Shell extends ChangeNotifier {
 
   void showLibrary() {
     _library = true;
+    _large = false;
     _tell();
     unawaited(peekAll());
   }
 
   void goTo(Place place) {
     _library = false;
+    if (place == Place.merge) _large = false;
     desk?.goTo(place);
     _tell();
   }
