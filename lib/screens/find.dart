@@ -149,6 +149,10 @@ class _FindState extends State<_Find> {
         if (d.here case final here? when !here.main && !d.merging)
           for (final b in others)
             if (b.fresh > 0) _Item('Rebase ${here.name} onto ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.rebaseOnto(b)),
+        if (d.hereVersion case final now? when words.isNotEmpty) ...[
+          _Item('Compare ${d.hereName} with something', 'Action', () => shell.compare?.call(null, now), also: 'diff difference between two branches commits tags'),
+          for (final b in others) _Item('Compare ${shortName(b)} with ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => shell.compare?.call(now, Version.branch(b)), also: 'diff difference'),
+        ],
         if (words.isNotEmpty) _Item('Find lost commits', 'Action', () => showRecover(context, shell), also: 'recover restore undo reflog deleted branch stash back missing'),
         if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
         if (d.state.head != null) _Item('Tag the last commit', 'Action', shell.askTag, also: 'new create version release'),

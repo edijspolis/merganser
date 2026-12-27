@@ -8,7 +8,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, files, gone, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, Fault, FaultKind};
+use crate::git::{branches, cli::Stop, commit, compare, conflict, diff, files, gone, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -25,6 +25,8 @@ pub struct Session {
     /// Held for as long as that takes.
     fetching: Mutex<()>,
     done: AtomicU32,
+    /// The two commits that were compared last.
+    between: Mutex<Option<Arc<compare::Between>>>,
 }
 
 /// One look at the branches and the history. It doesn't change; ask for a new one instead.
@@ -38,7 +40,7 @@ pub struct Look {
 
 pub fn open_session(path: String) -> Result<Session, Problem> {
     let repo = Repo::open(Path::new(&path))?;
-    Ok(Session { repo, turn: Mutex::default(), undos: Mutex::default(), stop: Mutex::default(), reading: Mutex::default(), quiet: Mutex::default(), fetching: Mutex::default(), done: AtomicU32::new(0) })
+    Ok(Session { repo, turn: Mutex::default(), undos: Mutex::default(), stop: Mutex::default(), reading: Mutex::default(), quiet: Mutex::default(), fetching: Mutex::default(), done: AtomicU32::new(0), between: Mutex::default() })
 }
 
 fn id_of(hex: &str) -> Result<ObjectId, Problem> {
@@ -108,6 +110,12 @@ impl Session {
     /// Changes when a branch, the checked out commit or the index does.
     pub fn pulse(&self) -> i64 {
         self.repo.pulse() as i64
+    }
+
+    /// The branch and the commit you're on. Much quicker than a look at everything.
+    pub fn here(&self) -> Result<(Option<String>, Option<String>), Problem> {
+        let head = self.repo.head(&self.repo.gix()?)?;
+        Ok((head.branch, head.id.map(|id| id.to_string())))
     }
 
     /// Looks at branches and history. `limit` 0 means all of it.
@@ -286,9 +294,43 @@ impl Session {
         Ok(MovedInfo { undo: self.remember(undo), stashed: stashed.is_some() })
     }
 
+    /// How two commits are related, and what only one of them has.
+    pub fn compare(&self, look: &Look, left: String, right: String) -> Result<Meeting, Problem> {
+        let m = compare::meet(&self.repo, id_of(&left)?, id_of(&right)?)?;
+        let list = |o: &compare::Only| {
+            let bare = |c: &compare::Commit| BareCommit { id: c.id.to_string(), title: c.title.clone(), author: c.author.clone(), you: look.history.is_you(&c.email), time: c.time };
+            o.commits.iter().map(bare).collect()
+        };
+        Ok(Meeting { base: m.base.map(|id| id.to_string()), left: list(&m.left), right: list(&m.right), left_count: m.left.count, right_count: m.right.count })
+    }
+
+    fn between(&self, from: &str, to: &str) -> Result<Arc<compare::Between>, Problem> {
+        let (from, to) = (id_of(from)?, id_of(to)?);
+        let last = self.between.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(known) = last.filter(|b| b.is(from, to)) {
+            return Ok(known);
+        }
+        let read = Arc::new(compare::Between::read(&self.repo.gix()?, from, to)?);
+        *self.between.lock().unwrap_or_else(|e| e.into_inner()) = Some(read.clone());
+        Ok(read)
+    }
+
+    /// The files that differ between two commits.
+    pub fn files_between(&self, from: String, to: String) -> Result<Vec<FileInfo>, Problem> {
+        Ok(self.between(&from, &to)?.files().into_iter().map(Into::into).collect())
+    }
+
+    pub fn diff_between(&self, from: String, to: String, path: String, all: bool, loose: bool) -> Result<DiffInfo, Problem> {
+        Ok(self.between(&from, &to)?.file(&self.repo.gix()?, &path, all, loose)?.into())
+    }
+
+    pub fn pictures_between(&self, from: String, to: String, path: String) -> Result<Pictures, Problem> {
+        Ok(self.between(&from, &to)?.versions(&self.repo.gix()?, &path)?.into())
+    }
+
     /// Commits that no branch, tag or server has any more, the latest first. With `deep`, git goes through all it has.
     pub fn gone(&self, look: &Look, deep: bool) -> Result<Vec<GoneLine>, Problem> {
-        let commit = |c: gone::Gone| GoneCommit { id: c.id.to_string(), you: look.history.is_you(&c.email), title: c.title, author: c.author, time: c.time };
+        let commit = |c: gone::Gone| BareCommit { id: c.id.to_string(), you: look.history.is_you(&c.email), title: c.title, author: c.author, time: c.time };
         let line = |l: gone::Line| GoneLine { why: l.why.into(), branch: l.branch, left: l.left, commits: l.commits.into_iter().map(commit).collect(), count: l.count };
         Ok(gone::find(&self.repo, deep)?.into_iter().map(line).collect())
     }

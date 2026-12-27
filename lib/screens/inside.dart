@@ -10,6 +10,7 @@ import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
 import '../model/shell.dart';
+import '../model/words.dart';
 import 'commit_sheet.dart';
 
 /// What is in a stash or a lost commit, in place of the list it was picked from. Needs a key that tells them apart.
@@ -26,6 +27,7 @@ class Inside extends StatefulWidget {
     required this.files,
     required this.diff,
     required this.pictures,
+    this.nothing = 'There are no changed files in it.',
   });
 
   final Shell shell;
@@ -36,9 +38,14 @@ class Inside extends StatefulWidget {
   final String title, about;
   final Widget? more;
   final List<Widget> buttons;
-  final Future<List<FileInfo>> Function() files;
+
+  /// Without this, what it needs is still being read. Needs another key once it is there.
+  final Future<List<FileInfo>> Function()? files;
   final Future<DiffInfo> Function(String path, {required bool all, required bool loose}) diff;
   final Future<Pictures> Function(String path) pictures;
+
+  /// What to say when there are no files.
+  final String nothing;
 
   @override
   State<Inside> createState() => _InsideState();
@@ -79,8 +86,9 @@ class _InsideState extends State<Inside> {
   }
 
   Future<void> _look() async {
+    if (widget.files == null) return;
     try {
-      final files = await widget.files();
+      final files = await widget.files!();
       if (!mounted) return;
       setState(() => _files = files);
       if (files.isNotEmpty) await _show(files.first.path);
@@ -165,10 +173,10 @@ class _InsideState extends State<Inside> {
                     const SizedBox(height: 6),
                     Text(widget.about, style: Type.ui(size: 15, color: Ink.dim)),
                     const SizedBox(height: 18),
-                    Wrap(spacing: 8, runSpacing: 8, children: widget.buttons),
+                    Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: widget.buttons),
                     const SizedBox(height: 18),
                     if (widget.more case final more?) ...[more, const SizedBox(height: 18)],
-                    if (files != null) FileTabs(files: files, open: _opening ?? diff?.path, all: _allFiles, onOpen: _show, onAll: () => setState(() => _allFiles = !_allFiles)),
+                    if (files != null && files.isNotEmpty) FileTabs(files: files, open: _opening ?? diff?.path, all: _allFiles, onOpen: _show, onAll: () => setState(() => _allFiles = !_allFiles)),
                   ],
                 ),
               ),
@@ -189,7 +197,7 @@ class _InsideState extends State<Inside> {
                   child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),
                 ),
               ),
-              if (_trouble ?? (files != null && files.isEmpty ? 'There are no changed files in it.' : null) case final text?)
+              if (_trouble ?? (files != null && files.isEmpty ? widget.nothing : null) case final text?)
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(40, 12, 40, 0),
                   sliver: SliverToBoxAdapter(
@@ -226,6 +234,48 @@ class _InsideState extends State<Inside> {
             const SliverPadding(padding: EdgeInsets.only(bottom: 32)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A commit in one line.
+class CommitLine extends StatelessWidget {
+  const CommitLine(this.commit, {super.key, required this.onTap, this.on = false, this.who = false});
+  final BareCommit commit;
+  final VoidCallback? onTap;
+
+  /// It is the one on screen.
+  final bool on;
+
+  /// Says who made it, too.
+  final bool who;
+
+  @override
+  Widget build(BuildContext context) {
+    final about = '${who ? '${commit.you ? 'You' : commit.author}, ' : ''}${ago(commit.time)}';
+    return Tap(
+      onTap: onTap,
+      label: '${commit.title}, $about',
+      selected: on,
+      color: on ? Ink.blank : null,
+      hover: Ink.soft,
+      radius: 12,
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              commit.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Type.ui(size: 15, weight: on ? FontWeight.w600 : FontWeight.w400, color: Ink.ink),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Text(about, style: Type.ui(size: 14, color: Ink.dim)),
+        ],
       ),
     );
   }

@@ -36,7 +36,7 @@ class _RecoverState extends State<_Recover> {
   GoneLine? _open;
 
   /// The one of its commits that you're looking at.
-  GoneCommit? _at;
+  BareCommit? _at;
   CommitInfo? _info;
 
   Shell get shell => widget.shell;
@@ -65,7 +65,7 @@ class _RecoverState extends State<_Recover> {
     if (mounted) setState(() => _searching = false);
   }
 
-  void _look(GoneLine line, GoneCommit commit) => setState(() {
+  void _look(GoneLine line, BareCommit commit) => setState(() {
     if (_open != line) _every = false;
     _open = line;
     _at = commit;
@@ -209,7 +209,7 @@ class _RecoverState extends State<_Recover> {
     );
   }
 
-  Widget _inside(Desk desk, GoneLine l, GoneCommit c) {
+  Widget _inside(Desk desk, GoneLine l, BareCommit c) {
     final able = desk.busy == null && !desk.merging, info = _info, stash = l.why == GoneWhy.stash;
     void copy() {
       Clipboard.setData(ClipboardData(text: c.id));
@@ -252,7 +252,7 @@ class _RecoverState extends State<_Recover> {
   }
 
   /// The commits that got lost together. Taking an older one leaves out those above it.
-  Widget _commits(GoneLine l, GoneCommit at) {
+  Widget _commits(GoneLine l, BareCommit at) {
     // the one you look at is always there
     final n = _every ? l.commits.length : min(l.commits.length, max(_few, l.commits.indexOf(at) + 1));
     return Transform.translate(
@@ -260,31 +260,7 @@ class _RecoverState extends State<_Recover> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final c in l.commits.take(n))
-            Tap(
-              onTap: c == at ? null : () => _look(l, c),
-              label: '${c.title}, ${ago(c.time)}',
-              selected: c == at,
-              color: c == at ? Ink.blank : null,
-              hover: Ink.soft,
-              radius: 12,
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      c.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Type.ui(size: 15, weight: c == at ? FontWeight.w600 : FontWeight.w400, color: Ink.ink),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Text(ago(c.time), style: Type.ui(size: 14, color: Ink.dim)),
-                ],
-              ),
-            ),
+          for (final c in l.commits.take(n)) CommitLine(c, on: c == at, onTap: c == at ? null : () => _look(l, c)),
           if (n < l.commits.length)
             Align(
               alignment: Alignment.centerLeft,

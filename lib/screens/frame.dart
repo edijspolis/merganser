@@ -14,6 +14,7 @@ import '../model/shell.dart';
 import 'branches.dart';
 import 'change_sheet.dart';
 import 'changes.dart';
+import 'compare.dart';
 import 'commit_sheet.dart';
 import 'find.dart';
 import 'header.dart';
@@ -61,6 +62,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     shell
       ..addListener(_changed)
       ..ask = ((q) => showQuestion(context, q))
+      ..compare = ((from, to) => showCompare(context, shell, from: from, to: to))
       ..showCommit = (id) {
         shell.goTo(Place.history);
         shell.desk!.select(id);
@@ -258,7 +260,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
           ),
           Align(
             alignment: Alignment.topCenter,
-            child: FlowLine(on: shell.doing != null || (desk?.looking ?? false)),
+            child: FlowLine(on: shell.doing != null || (desk?.looking ?? false) || (desk?.settling ?? false)),
           ),
           Positioned(
             top: 20,

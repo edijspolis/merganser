@@ -94,6 +94,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  BareCommit dco_decode_bare_commit(dynamic raw);
+
+  @protected
   BlameInfo dco_decode_blame_info(dynamic raw);
 
   @protected
@@ -181,9 +184,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileStep dco_decode_file_step(dynamic raw);
 
   @protected
-  GoneCommit dco_decode_gone_commit(dynamic raw);
-
-  @protected
   GoneLine dco_decode_gone_line(dynamic raw);
 
   @protected
@@ -214,6 +214,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<BareCommit> dco_decode_list_bare_commit(dynamic raw);
+
+  @protected
   List<BranchInfo> dco_decode_list_branch_info(dynamic raw);
 
   @protected
@@ -242,9 +245,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileStep> dco_decode_list_file_step(dynamic raw);
-
-  @protected
-  List<GoneCommit> dco_decode_list_gone_commit(dynamic raw);
 
   @protected
   List<GoneLine> dco_decode_list_gone_line(dynamic raw);
@@ -307,6 +307,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LostInfo dco_decode_lost_info(dynamic raw);
 
   @protected
+  Meeting dco_decode_meeting(dynamic raw);
+
+  @protected
   MovedInfo dco_decode_moved_info(dynamic raw);
 
   @protected
@@ -347,6 +350,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProblemKind dco_decode_problem_kind(dynamic raw);
+
+  @protected
+  (String?, String?) dco_decode_record_opt_string_opt_string(dynamic raw);
 
   @protected
   RefKind dco_decode_ref_kind(dynamic raw);
@@ -472,6 +478,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  BareCommit sse_decode_bare_commit(SseDeserializer deserializer);
+
+  @protected
   BlameInfo sse_decode_blame_info(SseDeserializer deserializer);
 
   @protected
@@ -559,9 +568,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileStep sse_decode_file_step(SseDeserializer deserializer);
 
   @protected
-  GoneCommit sse_decode_gone_commit(SseDeserializer deserializer);
-
-  @protected
   GoneLine sse_decode_gone_line(SseDeserializer deserializer);
 
   @protected
@@ -590,6 +596,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<BareCommit> sse_decode_list_bare_commit(SseDeserializer deserializer);
 
   @protected
   List<BranchInfo> sse_decode_list_branch_info(SseDeserializer deserializer);
@@ -624,9 +633,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileStep> sse_decode_list_file_step(SseDeserializer deserializer);
-
-  @protected
-  List<GoneCommit> sse_decode_list_gone_commit(SseDeserializer deserializer);
 
   @protected
   List<GoneLine> sse_decode_list_gone_line(SseDeserializer deserializer);
@@ -689,6 +695,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LostInfo sse_decode_lost_info(SseDeserializer deserializer);
 
   @protected
+  Meeting sse_decode_meeting(SseDeserializer deserializer);
+
+  @protected
   MovedInfo sse_decode_moved_info(SseDeserializer deserializer);
 
   @protected
@@ -731,6 +740,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProblemKind sse_decode_problem_kind(SseDeserializer deserializer);
+
+  @protected
+  (String?, String?) sse_decode_record_opt_string_opt_string(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RefKind sse_decode_ref_kind(SseDeserializer deserializer);
@@ -865,6 +879,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bare_commit(BareCommit self, SseSerializer serializer);
+
+  @protected
   void sse_encode_blame_info(BlameInfo self, SseSerializer serializer);
 
   @protected
@@ -964,9 +981,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_file_step(FileStep self, SseSerializer serializer);
 
   @protected
-  void sse_encode_gone_commit(GoneCommit self, SseSerializer serializer);
-
-  @protected
   void sse_encode_gone_line(GoneLine self, SseSerializer serializer);
 
   @protected
@@ -995,6 +1009,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bare_commit(
+    List<BareCommit> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_branch_info(
@@ -1043,12 +1063,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_file_step(List<FileStep> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_gone_commit(
-    List<GoneCommit> self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_list_gone_line(List<GoneLine> self, SseSerializer serializer);
@@ -1141,6 +1155,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_lost_info(LostInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_meeting(Meeting self, SseSerializer serializer);
+
+  @protected
   void sse_encode_moved_info(MovedInfo self, SseSerializer serializer);
 
   @protected
@@ -1202,6 +1219,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_problem_kind(ProblemKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_opt_string_opt_string(
+    (String?, String?) self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_ref_kind(RefKind self, SseSerializer serializer);

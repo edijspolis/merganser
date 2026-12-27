@@ -93,6 +93,12 @@ class _TagsState extends State<_Tags> {
         note: 'Starts a branch at this version',
         onTap: () => _close(() => shell.askBranch(at: t.commit, from: t.name)),
       ),
+      if (d.hereVersion case final now?)
+        MenuEntry(
+          'Compare with ${d.hereName}',
+          note: 'What changed since this version',
+          onTap: () => _close(() => shell.compare?.call(Version(t.name, t.commit, about: t.summary), now)),
+        ),
       if (remote != null && !(there?.containsKey(t.name) ?? false)) MenuEntry('Push it to $remote', note: 'Pushing a branch leaves tags behind', onTap: () => _close(() => d.pushTags([t.name]))),
       MenuEntry('Delete ${t.name}', note: 'The commit stays. You can undo this.', onTap: () => _close(() => shell.askDeleteTag(t))),
     ]);

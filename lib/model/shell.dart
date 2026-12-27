@@ -210,6 +210,9 @@ class Shell extends ChangeNotifier {
   /// Shows a commit in the history; set by the window.
   void Function(String id)? showCommit;
 
+  /// Shows two versions next to each other, and asks for the first one if there is none; set by the window.
+  void Function(Version? from, Version to)? compare;
+
   /// Shows a dialog; set by the window.
   void Function(Question)? ask;
 

@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `fresh_stop`, `id_of`, `joined`, `make_way`, `remember`, `start_reading`, `step`, `turn`
+// These functions are ignored because they are not marked as `pub`: `between`, `fresh_stop`, `id_of`, `joined`, `make_way`, `remember`, `start_reading`, `step`, `turn`
 
 Future<Session> openSession({required String path}) =>
     RustLib.instance.api.crateApiSessionOpenSession(path: path);
@@ -89,6 +89,13 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<Pictures> commitPictures({required String id, required String path});
 
+  /// How two commits are related, and what only one of them has.
+  Future<Meeting> compare({
+    required Look look,
+    required String left,
+    required String right,
+  });
+
   Future<int> deleteBranch({required String name});
 
   /// Deletes branches here and on the server.
@@ -101,6 +108,14 @@ abstract class Session implements RustOpaqueInterface {
     required String name,
     required String id,
     String? server,
+  });
+
+  Future<DiffInfo> diffBetween({
+    required String from,
+    required String to,
+    required String path,
+    required bool all,
+    required bool loose,
   });
 
   /// Throws the changes to these files away.
@@ -141,6 +156,12 @@ abstract class Session implements RustOpaqueInterface {
     required int most,
   });
 
+  /// The files that differ between two commits.
+  Future<List<FileInfo>> filesBetween({
+    required String from,
+    required String to,
+  });
+
   /// Files whose path has all of these words in it.
   Future<List<String>> findFiles({required String text, required int most});
 
@@ -149,6 +170,9 @@ abstract class Session implements RustOpaqueInterface {
 
   /// Commits that no branch, tag or server has any more, the latest first. With `deep`, git goes through all it has.
   Future<List<GoneLine>> gone({required Look look, required bool deep});
+
+  /// The branch and the commit you're on. Much quicker than a look at everything.
+  Future<(String?, String?)> here();
 
   /// Looks at branches and history. `limit` 0 means all of it.
   Future<Look> look({required int limit});
@@ -185,6 +209,12 @@ abstract class Session implements RustOpaqueInterface {
   });
 
   String path();
+
+  Future<Pictures> picturesBetween({
+    required String from,
+    required String to,
+    required String path,
+  });
 
   /// How far the running fetch, pull or push is, from 0 to 1.
   double progress();

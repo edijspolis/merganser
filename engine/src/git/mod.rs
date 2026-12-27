@@ -1,6 +1,7 @@
 pub mod branches;
 pub mod cli;
 pub mod commit;
+pub mod compare;
 pub mod conflict;
 pub mod diff;
 pub mod fault;

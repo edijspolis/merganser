@@ -8,8 +8,44 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `of`, `of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
+
+/// A commit as one line of a list.
+class BareCommit {
+  final String id;
+  final String title;
+  final String author;
+  final bool you;
+  final PlatformInt64 time;
+
+  const BareCommit({
+    required this.id,
+    required this.title,
+    required this.author,
+    required this.you,
+    required this.time,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      title.hashCode ^
+      author.hashCode ^
+      you.hashCode ^
+      time.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BareCommit &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          author == other.author &&
+          you == other.you &&
+          time == other.time;
+}
 
 class BlameInfo {
   final List<LineOrigin> origins;
@@ -742,41 +778,6 @@ class FileStep {
           oldPath == other.oldPath;
 }
 
-class GoneCommit {
-  final String id;
-  final String title;
-  final String author;
-  final bool you;
-  final PlatformInt64 time;
-
-  const GoneCommit({
-    required this.id,
-    required this.title,
-    required this.author,
-    required this.you,
-    required this.time,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      title.hashCode ^
-      author.hashCode ^
-      you.hashCode ^
-      time.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is GoneCommit &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          title == other.title &&
-          author == other.author &&
-          you == other.you &&
-          time == other.time;
-}
-
 /// Lost commits that hang together.
 class GoneLine {
   final GoneWhy why;
@@ -788,7 +789,7 @@ class GoneLine {
   final PlatformInt64 left;
 
   /// What is lost, newest first. Of many, these are only the first ones.
-  final List<GoneCommit> commits;
+  final List<BareCommit> commits;
   final int count;
 
   const GoneLine({
@@ -1042,6 +1043,45 @@ class LostInfo {
           tip == other.tip &&
           count == other.count &&
           some == other.some;
+}
+
+/// How two commits are related.
+class Meeting {
+  /// The last commit both have, unless they have nothing in common.
+  final String? base;
+
+  /// What only one of them has, newest first. Of many, only the first are listed.
+  final List<BareCommit> left;
+  final List<BareCommit> right;
+  final int leftCount;
+  final int rightCount;
+
+  const Meeting({
+    this.base,
+    required this.left,
+    required this.right,
+    required this.leftCount,
+    required this.rightCount,
+  });
+
+  @override
+  int get hashCode =>
+      base.hashCode ^
+      left.hashCode ^
+      right.hashCode ^
+      leftCount.hashCode ^
+      rightCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Meeting &&
+          runtimeType == other.runtimeType &&
+          base == other.base &&
+          left == other.left &&
+          right == other.right &&
+          leftCount == other.leftCount &&
+          rightCount == other.rightCount;
 }
 
 class MovedInfo {

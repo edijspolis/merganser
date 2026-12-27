@@ -452,8 +452,8 @@ pub fn size(bytes: usize) -> String {
 pub type Versions = (Option<Vec<u8>>, Option<Vec<u8>>);
 
 /// One changed file between two trees, with the blobs to compare.
-struct Pair {
-    sum: FileSum,
+pub struct Pair {
+    pub sum: FileSum,
     old: Option<ObjectId>,
     new: Option<ObjectId>,
 }
@@ -463,7 +463,12 @@ fn pairs(repo: &gix::Repository, id: ObjectId) -> Outcome<Vec<Pair>> {
     let tree = commit.tree().map_err(unreadable)?;
     // a parent that a shallow clone left out counts as nothing before
     let parent = commit.parent_ids().next().and_then(|p| repo.find_commit(p).ok()).and_then(|c| c.tree().ok());
-    let changes = repo.diff_tree_to_tree(parent.as_ref(), Some(&tree), None).map_err(unreadable)?;
+    between(repo, parent.as_ref(), &tree)
+}
+
+/// The files that differ between two trees, without their numbers of lines.
+pub fn between(repo: &gix::Repository, old: Option<&gix::Tree>, new: &gix::Tree) -> Outcome<Vec<Pair>> {
+    let changes = repo.diff_tree_to_tree(old, Some(new), None).map_err(unreadable)?;
     let text = |b: &gix::bstr::BString| b.to_str_lossy().into_owned();
     let mut out = Vec::new();
     for c in changes {
@@ -492,18 +497,8 @@ fn blob(repo: &gix::Repository, id: Option<ObjectId>) -> Outcome<Option<Vec<u8>>
     id.map(|id| repo.find_blob(id).map(|mut b| b.take_data()).map_err(unreadable)).transpose()
 }
 
-/// The files a commit changes.
-pub fn paths(repo: &gix::Repository, id: ObjectId) -> Outcome<Vec<String>> {
-    Ok(pairs(repo, id)?.into_iter().map(|p| p.sum.path).collect())
-}
-
-/// Everything about a commit except the content of its diffs.
-pub fn detail(repo: &gix::Repository, history: Option<&History>, id: ObjectId) -> Outcome<Detail> {
-    let commit = repo.find_commit(id).map_err(unreadable)?;
-    let message = commit.message().map_err(unreadable)?;
-    let author = commit.author().map_err(unreadable)?;
-    let email = author.email.trim().to_str_lossy().into_owned();
-    let mut files = pairs(repo, id)?;
+/// Counts the lines that came and went.
+pub fn tally(repo: &gix::Repository, files: &mut [Pair]) {
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
     let share = files.len().div_ceil(threads).max(8);
     let shared = repo.clone().into_sync();
@@ -524,6 +519,21 @@ pub fn detail(repo: &gix::Repository, history: Option<&History>, id: ObjectId) -
             });
         }
     });
+}
+
+/// The files a commit changes.
+pub fn paths(repo: &gix::Repository, id: ObjectId) -> Outcome<Vec<String>> {
+    Ok(pairs(repo, id)?.into_iter().map(|p| p.sum.path).collect())
+}
+
+/// Everything about a commit except the content of its diffs.
+pub fn detail(repo: &gix::Repository, history: Option<&History>, id: ObjectId) -> Outcome<Detail> {
+    let commit = repo.find_commit(id).map_err(unreadable)?;
+    let message = commit.message().map_err(unreadable)?;
+    let author = commit.author().map_err(unreadable)?;
+    let email = author.email.trim().to_str_lossy().into_owned();
+    let mut files = pairs(repo, id)?;
+    tally(repo, &mut files);
     Ok(Detail {
         id,
         short: commit.id().shorten_or_id().to_string(),
@@ -543,7 +553,12 @@ pub fn detail(repo: &gix::Repository, history: Option<&History>, id: ObjectId) -
 /// The diff of one file in a commit, against its first parent.
 pub fn in_commit(repo: &gix::Repository, id: ObjectId, path: &str, all: bool, loose: bool) -> Outcome<FileDiff> {
     let pair = pairs(repo, id)?.into_iter().find(|p| p.sum.path == path).ok_or_else(|| super::Fault::other("This commit doesn't change that file."))?;
-    let FileSum { path, old_path, kind, .. } = pair.sum;
+    of_pair(repo, &pair, all, loose)
+}
+
+/// The lines of one changed file.
+pub fn of_pair(repo: &gix::Repository, pair: &Pair, all: bool, loose: bool) -> Outcome<FileDiff> {
+    let FileSum { path, old_path, kind, .. } = pair.sum.clone();
     if kind == ChangeKind::Submodule {
         let short = |id: Option<ObjectId>| id.map_or("nothing".to_string(), |i| i.to_hex_with_len(7).to_string());
         let note = format!("Points to another repository, from {} to {}.", short(pair.old), short(pair.new));
@@ -555,6 +570,10 @@ pub fn in_commit(repo: &gix::Repository, id: ObjectId, path: &str, all: bool, lo
 /// A file before and after a commit.
 pub fn versions(repo: &gix::Repository, id: ObjectId, path: &str) -> Outcome<Versions> {
     let pair = pairs(repo, id)?.into_iter().find(|p| p.sum.path == path).ok_or_else(|| super::Fault::other("This commit doesn't change that file."))?;
+    both(repo, &pair)
+}
+
+pub fn both(repo: &gix::Repository, pair: &Pair) -> Outcome<Versions> {
     Ok((blob(repo, pair.old)?, blob(repo, pair.new)?))
 }
 

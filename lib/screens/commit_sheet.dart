@@ -286,6 +286,14 @@ class _CommitSheetState extends State<CommitSheet> {
               ),
               if (desk.state.branch != null && desk.state.head != null && info.id != desk.state.head && !desk.merging)
                 PaperButton('Move ${desk.hereName} here', onTap: desk.busy != null ? null : () => widget.shell.askMove(info)),
+              if (desk.hereVersion case final now?)
+                PaperButton(
+                  'Compare',
+                  onTap: () {
+                    final it = Version.commit(info.id, info.title);
+                    info.id == now.id ? widget.shell.compare?.call(null, now) : (info.mine ? widget.shell.compare?.call(it, now) : widget.shell.compare?.call(now, it));
+                  },
+                ),
               PaperButton(
                 'Tag it',
                 onTap: desk.busy != null ? null : () => widget.shell.askTag(at: info.id, from: info.title),

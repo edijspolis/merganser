@@ -5,8 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:merganser/engine/api/library.dart';
+import 'package:merganser/engine/api/types.dart';
 import 'package:merganser/look/working.dart';
 import 'package:merganser/model/desk.dart';
+import 'package:merganser/screens/branches.dart';
 
 import 'lab.dart';
 
@@ -38,6 +40,55 @@ void main() {
     await lab.rest();
     expect(find.text('Switching to main'), findsNothing);
     expect((lab.desk.state.branch, flows(t), find.byType(Dots).evaluate().length), ('main', false, 0));
+    await lab.close();
+  });
+
+  testWidgets('shows the branch before the rest is read', (t) async {
+    final lab = await Lab.open(t);
+    final seen = <String?>[];
+    lab.desk.addListener(() {
+      if (seen.lastOrNull != lab.desk.state.branch) seen.add(lab.desk.state.branch);
+    });
+    BranchInfo named(String name) => lab.desk.state.branches.firstWhere((b) => b.name == name);
+
+    // one look is on its way already, and still tells about the old branch
+    unawaited(lab.desk.refresh());
+    unawaited(lab.desk.switchTo(named('main'), stashFirst: true));
+    await lab.until(() => lab.desk.busy == null, 'the switch');
+    final d = lab.desk;
+    expect((d.settling, d.state.branch, d.state.head, d.selected), (true, 'main', named('main').id, named('main').id));
+    expect((d.state.branches.first.name, d.changes, d.state.headRow), ('main', null, d.rowOf(named('main').id)));
+    expect(lab.shell.message!.text, 'Now on main, your changes are stashed');
+    // nothing old is said about the others
+    expect(branchNote(named('offline-tables'), d), '');
+    await wait(t);
+    expect(flows(t), true);
+    await lab.shot('working-arrived');
+
+    // something else waits until it knows where it is
+    unawaited(d.newBranch('next'));
+    await t.pump();
+    expect((d.busy, d.settling), ('Starting next', true));
+    await lab.rest();
+    expect((d.state.branch, d.changes!.length, flows(t)), ('next', 0, false));
+    expect(branchNote(named('offline-tables'), d), endsWith('new'));
+    expect(seen.skipWhile((b) => b == 'storm-alerts'), ['main', 'next']);
+
+    // the guess is what the look then finds, also for a copy of a server's branch and on the way back
+    String told() => [for (final b in d.state.branches) (b.name, b.remoteOnly, b.here, b.upstream, b.color, b.id)].join('\n');
+    await lab.git(['push', '-q', 'origin', 'main:refs/heads/theirs']);
+    await lab.git(['fetch', '-q']);
+    await lab.refresh();
+    for (final go in [() => d.switchTo(named('origin/theirs')), () async => lab.shell.message!.onAction!(), () => d.switchTo(named('storm-alerts'))]) {
+      unawaited(go());
+      await t.pump();
+      await lab.until(() => d.busy == null, 'the switch');
+      expect(d.settling, true);
+      final guess = told(), at = (d.state.branch, d.state.head, d.state.headRow);
+      await lab.rest();
+      expect(guess, told());
+      expect(at, (d.state.branch, d.state.head, d.state.headRow));
+    }
     await lab.close();
   });
 

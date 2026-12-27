@@ -39,7 +39,7 @@ class HistoryScreen extends StatelessWidget {
         // the newest commits are there at once, and the rest of the river follows
         FlowLine(on: !desk.state.complete, height: 3),
         Expanded(
-          child: RiverList(key: list, desk: desk),
+          child: RiverList(key: list, desk: desk, onBoth: (older, newer) => shell.compare?.call(older, newer)),
         ),
       ],
     );
@@ -94,14 +94,15 @@ class BranchPills extends StatelessWidget {
     builder: (context, box) {
       final scaler = MediaQuery.textScalerOf(context), room = box.maxWidth - 40;
       if (_widths.length > 2000) _widths.clear();
+      bool going(BranchInfo b) => desk.busy == 'Switching to ${shortName(b)}';
       double width(BranchInfo b) {
         final note = branchNote(b, desk);
-        return 12 + (b.here ? 33 : 10) + 9 + min(_longest, _wide(b.name, _name, scaler)) + (note.isEmpty ? 0 : 9 + _wide(note, _note, scaler)) + 15;
+        return (b.here ? 15 : 12 + (going(b) ? 20 : 10) + 9) + min(_longest, _wide(b.name, _name, scaler)) + (note.isEmpty ? 0 : 9 + _wide(note, _note, scaler)) + 15;
       }
 
       // without a branch, the commit you're on takes the place of its pill
       final loose = desk.state.branch == null && desk.state.head != null;
-      final first = loose ? 12 + 33 + 9 + _wide(desk.hereName, _name, scaler) + 9 + _wide('no branch', _note, scaler) + 15 : 0.0;
+      final first = loose ? 15 + _wide(desk.hereName, _name, scaler) + 9 + _wide('no branch', _note, scaler) + 15 : 0.0;
       final branches = desk.state.branches, lines = <List<Widget>>[[]];
       var used = 0.0, shown = 0;
       void put(Widget pill, double wide) {
@@ -114,6 +115,7 @@ class BranchPills extends StatelessWidget {
       }
 
       if (loose) put(_Pill(name: desk.hereName, note: 'no branch', here: true, color: Ink.accent, onTap: _showHead), first);
+      // the buttons have keys, or one would take over the padding of another and be too wide for a moment
       const tail = 44.0 + _gap + 96;
       for (final b in branches) {
         final wide = width(b), more = shown < branches.length - 1;
@@ -122,11 +124,12 @@ class BranchPills extends StatelessWidget {
         if (lines.length == 2 && (!fits || (more && used + _gap + wide + _gap + tail > room))) break;
         put(
           Builder(
+            key: ValueKey((b.name, b.here)),
             builder: (context) => _Pill(
               name: b.name,
               note: branchNote(b, desk),
               here: b.here,
-              going: desk.busy == 'Switching to ${shortName(b)}',
+              going: going(b),
               color: Ink.lane(b.color),
               onTap: b.here ? _showHead : () => _menu(context, b),
               onRightTap: (at) => _menu(context, b, at: at),
@@ -140,6 +143,7 @@ class BranchPills extends StatelessWidget {
       if (rest > 0) {
         put(
           Tap(
+            key: const ValueKey('more'),
             onTap: () => showBranches(context, shell, list),
             color: Ink.pill,
             height: 44,
@@ -153,6 +157,7 @@ class BranchPills extends StatelessWidget {
       if (rest == 0 && branches.length > 1 && used + _gap + 32 + _wide('All', _name, scaler) + _gap + 44 <= room) {
         put(
           Tap(
+            key: const ValueKey('all'),
             onTap: () => showBranches(context, shell, list),
             label: 'All branches',
             tip: 'All branches (Ctrl+B)',
@@ -168,6 +173,7 @@ class BranchPills extends StatelessWidget {
       if (desk.state.head != null && used + _gap + 44 <= room) {
         put(
           Tap(
+            key: const ValueKey('new'),
             onTap: shell.askBranch,
             label: 'New branch',
             tip: 'New branch',
@@ -246,17 +252,15 @@ class _Pill extends StatelessWidget {
     onRightTap: onRightTap,
     color: here ? Ink.accent : Ink.pill,
     height: 44,
-    padding: const EdgeInsets.only(left: 12, right: 15),
+    padding: EdgeInsets.only(left: here ? 15 : 12, right: 15),
     label: here ? '$name, the branch you are on, $note' : '$name, $note',
     child: Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 9,
       children: [
-        if (here)
-          const Duck(33)
-        else if (going)
+        if (going)
           Dots(color: color, size: 4)
-        else
+        else if (!here)
           Container(
             width: 10,
             height: 22,
@@ -281,8 +285,11 @@ class _Pill extends StatelessWidget {
 
 /// The commits, newest on top, next to the river they float in.
 class RiverList extends StatefulWidget {
-  const RiverList({super.key, required this.desk});
+  const RiverList({super.key, required this.desk, required this.onBoth});
   final Desk desk;
+
+  /// Two commits were picked, to be compared.
+  final void Function(Version older, Version newer) onBoth;
 
   @override
   State<RiverList> createState() => RiverListState();
@@ -586,6 +593,14 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
                           onTap: () {
                             _byKeys = false;
                             _focus.requestFocus();
+                            final keys = HardwareKeyboard.instance;
+                            if (selected != null && selected != i && (keys.isControlPressed || keys.isMetaPressed || keys.isShiftPressed)) {
+                              // newer ones are further up
+                              final [older, newer] = [
+                                for (final r in [max(i, selected), min(i, selected)]) Version.commit(desk.row(r).id, desk.row(r).summary),
+                              ];
+                              return widget.onBoth(older, newer);
+                            }
                             desk.select(desk.row(i).id);
                           },
                         ),

@@ -312,13 +312,26 @@ pub enum GoneWhy {
 }
 same_names!(gone::Why, GoneWhy, Amended, Rewritten, Moved, Deleted, Loose, Replaced, Stash, Unknown);
 
+/// A commit as one line of a list.
 #[derive(Debug, Clone)]
-pub struct GoneCommit {
+pub struct BareCommit {
     pub id: String,
     pub title: String,
     pub author: String,
     pub you: bool,
     pub time: i64,
+}
+
+/// How two commits are related.
+#[derive(Debug, Clone)]
+pub struct Meeting {
+    /// The last commit both have, unless they have nothing in common.
+    pub base: Option<String>,
+    /// What only one of them has, newest first. Of many, only the first are listed.
+    pub left: Vec<BareCommit>,
+    pub right: Vec<BareCommit>,
+    pub left_count: u32,
+    pub right_count: u32,
 }
 
 /// Lost commits that hang together.
@@ -330,7 +343,7 @@ pub struct GoneLine {
     /// When they got lost, as far as anyone knows.
     pub left: i64,
     /// What is lost, newest first. Of many, these are only the first ones.
-    pub commits: Vec<GoneCommit>,
+    pub commits: Vec<BareCommit>,
     pub count: u32,
 }
 

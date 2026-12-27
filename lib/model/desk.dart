@@ -90,6 +90,18 @@ class Decision {
   WhoSaid? ours, theirs;
 }
 
+/// Something that can be compared: a branch or a tag as it is now, or a commit.
+class Version {
+  const Version(this.name, this.id, {this.about, this.commit = false});
+  Version.branch(BranchInfo b) : this(b.name, b.id);
+  Version.commit(String id, String title) : this(id.substring(0, 7), id, about: title, commit: true);
+  final String name, id;
+
+  /// What the commit says.
+  final String? about;
+  final bool commit;
+}
+
 /// An open repository and everything the screens show of it.
 class Desk extends ChangeNotifier {
   Desk._(this.session, this._look, this.say, this.noSpaces) : state = _look.state(), path = session.path(), name = session.name() {
@@ -195,22 +207,121 @@ class Desk extends ChangeNotifier {
 
   Future<void> refreshChanges() => _looking ?? _begin(_readChanges);
 
-  Future<void> _begin(Future<void> Function() look) => _looking = () async {
+  Future<void> _begin(Future<void> Function() look) {
+    late final Future<void> mine;
+    mine =
+        () async {
+          try {
+            if (!_gone) await look();
+          } on Problem catch (p) {
+            _report(p);
+          }
+        }().whenComplete(() {
+          if (identical(_looking, mine)) _looking = null;
+        });
+    return _looking = mine;
+  }
+
+  /// Goes up when you arrive on another branch. What was read before that tells how it was, and isn't wanted any more.
+  int _arrivals = 0;
+
+  Future<void>? _settling;
+
+  /// You are on another branch already, and its history and changes are still being read.
+  bool get settling => _settling != null;
+
+  /// Shows where you are now that git has switched branches, and leaves the rest for afterwards, which can take long.
+  /// [copied] is the branch of a server that you may have got your own copy of. With [stashed], your changes went away
+  /// or came back.
+  Future<void> _arrive({BranchInfo? copied, bool stashed = false}) async {
+    _arrivals++;
+    final String? branch, head;
     try {
-      if (!_gone) await look();
-    } on Problem catch (p) {
-      _report(p);
+      (branch, head) = await session.here();
+    } on Problem catch (_) {
+      // the long way says what is wrong
+      return refresh();
     }
-  }().whenComplete(() => _looking = null);
+    if (_gone) return;
+    state = _stateAt(branch, head, copied);
+    place = Place.history;
+    if (stashed) {
+      changes = null;
+      openChange = null;
+      changeDiff = changeLoose = null;
+    }
+    if (amending != null && amending != head) stopAmending();
+    unawaited(_select(head));
+    // no need to wait for a look that began before
+    late final Future<void> mine;
+    mine = _begin(_lookAtAll).whenComplete(() {
+      if (!identical(_settling, mine)) return;
+      _settling = null;
+      _tell();
+    });
+    _settling = mine;
+    _tell();
+  }
+
+  /// What is known already when you are on another branch. Nothing is claimed about how the others compare to it.
+  RepoState _stateAt(String? branch, String? head, BranchInfo? copied) {
+    final s = state, known = s.branches.any((b) => !b.remoteOnly && b.name == branch);
+    BranchInfo at(BranchInfo b) {
+      final copy = !known && b.name == copied?.name, here = copy || (!b.remoteOnly && b.name == branch);
+      return BranchInfo(
+        name: copy ? branch! : b.name,
+        short: copy ? branch! : b.short,
+        remoteOnly: b.remoteOnly && !copy,
+        here: here,
+        main: b.main,
+        id: b.id,
+        row: b.row,
+        time: b.time,
+        color: b.color,
+        upstream: copy ? b.name : b.upstream,
+        ahead: b.ahead,
+        behind: b.behind,
+        rewritten: b.rewritten,
+        fresh: 0,
+        merged: b.merged,
+        hidden: !here,
+        server: copy ? null : b.server,
+      );
+    }
+
+    int rank(BranchInfo b) => b.here ? 0 : (b.remoteOnly ? 3 : (b.main ? 1 : 2));
+    final branches = [for (final b in s.branches) at(b)]..sort((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : b.time.compareTo(a.time));
+    return RepoState(
+      branch: branch,
+      head: head,
+      headRow: head == null ? null : _look.rowOf(id: head),
+      branches: branches,
+      remote: s.remote,
+      remotes: s.remotes,
+      loose: const [],
+      underway: s.underway,
+      stashes: s.stashes,
+      tags: s.tags,
+      hidden: s.hidden,
+      commits: s.commits,
+      complete: s.complete,
+      widest: s.widest,
+    );
+  }
 
   Future<void> _lookAtAll() async {
+    final arrivals = _arrivals;
     try {
-      _pulse = await session.pulse();
+      final pulse = await session.pulse();
+      if (arrivals != _arrivals) return;
+      _pulse = pulse;
       // if both fail, one of them says enough
       final changes = _readChanges()..ignore();
-      _take(await session.look(limit: 0));
+      final next = await session.look(limit: 0);
+      if (_gone || arrivals != _arrivals) return next.dispose();
+      _take(next);
       await changes;
-      if (_gone) return;
+      if (_gone || arrivals != _arrivals) return;
       if (_joins.contains(state.underway) || clashes.isNotEmpty) {
         await _readClash();
       } else if (clash != null) {
@@ -500,11 +611,11 @@ class Desk extends ChangeNotifier {
   int get ticked => changes?.where((c) => ticksOf(c).on).length ?? 0;
 
   Future<void> _readChanges() async {
-    final clock = Stopwatch()..start();
+    final clock = Stopwatch()..start(), arrivals = _arrivals;
     final next = await session.changes();
     _cost = clock.elapsedMilliseconds;
     _lookedAt = DateTime.now();
-    if (_gone) return;
+    if (_gone || arrivals != _arrivals) return;
     final before = {for (final c in changes ?? <ChangeInfo>[]) c.file.path: c};
     final anyStaged = next.changes.any((c) => c.staged);
     for (final c in next.changes) {
@@ -534,7 +645,7 @@ class Desk extends ChangeNotifier {
   bool get readingChange => _changesRead > 0 && opened != null && changeDiff?.path != openChange;
 
   Future<void> _readChangeDiff({bool all = false}) async {
-    final c = opened, how = noSpaces;
+    final c = opened, how = noSpaces, arrivals = _arrivals;
     if (c == null) {
       changeDiff = changeLoose = null;
       return;
@@ -544,7 +655,7 @@ class Desk extends ChangeNotifier {
       final whole = all || (changeDiff?.path == c.file.path && changeDiff!.hidden == 0 && changeDiff!.lines.length > 4000);
       final next = await session.changeDiff(file: c.file, all: whole, loose: false);
       final other = how ? await session.changeDiff(file: c.file, all: whole, loose: true) : null;
-      if (_gone || openChange != c.file.path || noSpaces != how) return;
+      if (_gone || arrivals != _arrivals || openChange != c.file.path || noSpaces != how) return;
       changeLoose = other;
       // counting lines needs all of them
       if (next.hidden == 0) _ticksFor(c).follow(next);
@@ -740,14 +851,28 @@ class Desk extends ChangeNotifier {
 
   Future<void> switchTo(BranchInfo b, {bool stashFirst = false}) async {
     if (_stuck()) return;
-    await _run('Switching to ${shortName(b)}', () async {
-      final step = await session.switchBranch(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
-      selected = b.id;
-      place = Place.history;
-      await refresh();
-      say(Message(stashFirst ? 'Now on $hereName, your changes are stashed' : 'Now on $hereName', action: 'Undo', onAction: () => undo(step)));
-    }, instead: (p) => p.kind != ProblemKind.localChanges ? null : Message(p.message, action: 'Stash and switch', onAction: () => switchTo(b, stashFirst: true), trouble: true));
+    await _run(
+      'Switching to ${shortName(b)}',
+      () async {
+        final step = await session.switchBranch(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
+        await _arrive(copied: b.remoteOnly ? b : null, stashed: stashFirst);
+        say(
+          Message(
+            stashFirst ? 'Now on $hereName, your changes are stashed' : 'Now on $hereName',
+            action: 'Undo',
+            onAction: () => _switchBack(step, stashed: stashFirst),
+          ),
+        );
+      },
+      settled: false,
+      instead: (p) => p.kind != ProblemKind.localChanges ? null : Message(p.message, action: 'Stash and switch', onAction: () => switchTo(b, stashFirst: true), trouble: true),
+    );
   }
+
+  Future<void> _switchBack(int step, {required bool stashed}) => _run('Undoing it', () async {
+    await session.undo(step: step);
+    await _arrive(stashed: stashed);
+  }, settled: false);
 
   Future<bool> newBranch(String name, {String? at}) async {
     if (_stuck()) return false;
@@ -874,6 +999,12 @@ class Desk extends ChangeNotifier {
 
   /// Commits that no branch, tag or server has any more. Going [deep] finds more, and can take a while.
   Future<List<GoneLine>> gone({bool deep = false}) => session.gone(look: _look, deep: deep);
+
+  /// Where you are, unless there is no commit yet.
+  Version? get hereVersion => state.head == null ? null : (state.branch == null ? Version(hereName, state.head!, commit: true) : Version(state.branch!, state.head!));
+
+  /// How two commits are related, and what only one of them has.
+  Future<Meeting> compare(String left, String right) => session.compare(look: _look, left: left, right: right);
 
   Future<CommitInfo> commitInfo(String id) => session.commitInfo(look: _look, id: id);
 
@@ -1355,17 +1486,20 @@ class Desk extends ChangeNotifier {
     return true;
   }
 
-  Future<bool> _run(String word, Future<void> Function() work, {Message? Function(Problem)? instead}) async {
+  Future<bool> _run(String word, Future<void> Function() work, {Message? Function(Problem)? instead, bool settled = true}) async {
     if (busy != null) return false;
     busy = word;
     _tell();
     try {
+      // what this works with may still be about the branch you came from
+      if (settled) await _settling;
+      if (_gone) return false;
       await work();
       if (const {'Fetching', 'Pulling', 'Pushing'}.contains(word)) fetchTrouble = null;
       return true;
     } on Problem catch (p) {
       if (_gone || p.kind == ProblemKind.stopped) return false;
-      void again() => unawaited(_run(word, work, instead: instead));
+      void again() => unawaited(_run(word, work, instead: instead, settled: settled));
       if (p.kind == ProblemKind.noIdentity && onNoIdentity != null) {
         onNoIdentity!(again);
       } else if (!(onSignIn?.call(p, again) ?? false)) {

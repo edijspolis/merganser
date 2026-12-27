@@ -12,6 +12,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   uncommitted work is never overwritten.
 - **Lost commits**: find commits that are on no branch any more, after a reset, an amend or a deleted branch, look at them
   and bring them back. Deleted stashes, too.
+- **Compare** any two branches, tags or commits: which commits only one of them has, and which files differ. It is in the menu
+  of a branch or tag, on every commit, and in Ctrl+K. Or select a commit and click another one while holding Ctrl.
 - **Diffs** mark the words that changed within a line, in one column or side by side, and can ignore spaces.
 - **Changes**: tick files, or click single lines to leave them out, then commit.
   Or amend the last commit: change its message, or add the ticked files to it.
@@ -75,6 +77,7 @@ merganser` takes it off again; your settings stay in `~/.local/share/merganser`.
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
 | Ctrl+Enter | Commit |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
+| Ctrl+click on a commit | Compare it with the selected one |
 | F5 | Look again (it also notices by itself) |
 
 On macOS it is Cmd in place of Ctrl.

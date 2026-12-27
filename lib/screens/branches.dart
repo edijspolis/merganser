@@ -22,6 +22,7 @@ String branchNote(BranchInfo b, Desk desk) {
   if (b.behind > 0) return '${grouped(b.behind)} to pull';
   if (b.ahead > 0) return '${grouped(b.ahead)} to push';
   if (b.here) return b.upstream != null ? 'in sync' : (desk.state.remote == null ? '' : 'not published');
+  if (desk.settling) return '';
   if (b.hidden) return 'old';
   return b.fresh > 0 ? '${grouped(b.fresh)} new' : 'merged';
 }
@@ -51,6 +52,10 @@ List<MenuEntry> branchMenu(Shell shell, Desk desk, BranchInfo b, {required void 
           onTap: () => desk.rebaseOnto(b),
         ),
     ],
+    if (desk.hereVersion case final now?)
+      b.here
+          ? MenuEntry('Compare $name', note: 'With another branch, a tag or a commit', onTap: () => shell.compare?.call(null, now))
+          : MenuEntry('Compare with $here', note: 'Which commits and files differ', onTap: () => shell.compare?.call(now, Version.branch(b))),
     if (b.row != null) ...[
       MenuEntry(
         'Show it in the river',
