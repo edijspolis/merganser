@@ -431,6 +431,34 @@ class Shell extends ChangeNotifier {
     );
   }
 
+  /// Says what moving the branch to a commit means, and does it after a yes.
+  Future<void> askMove(CommitInfo c) async {
+    final d = desk!, head = d.state.head, span = await d.span(c.id);
+    if (head == null || span == null || _gone || desk != d || d.state.head != head) return;
+    final n = span.leaves, up = d.here?.upstream, one = n == 1;
+    ask?.call(
+      Question(
+        title: 'Move ${d.hereName} here?',
+        note: [
+          '"${c.title}" becomes its newest commit.',
+          if (n > 0) '${plural(n, 'commit')} ${one ? 'leaves' : 'leave'} the branch.',
+          if (span.only > 0)
+            span.only == n ? 'No other branch, tag or server has ${one ? 'it' : 'them'}.' : '${grouped(span.only)} of them ${span.only == 1 ? 'is' : 'are'} on no other branch, tag or server.',
+          if (span.joins > 0) '${plural(span.joins, 'commit')} ${span.joins == 1 ? 'comes' : 'come'} in.',
+          if (up != null && n > d.ahead) '$up keeps the old version. Pull to get that back, or find "Force push" with Ctrl+K to replace it.',
+          'You can undo this right after.',
+        ].join(' '),
+        fields: const [],
+        check: c.mine ? 'Keep ${one ? 'its' : 'their'} changes, as uncommitted files' : null,
+        button: 'Move it',
+        onDone: (_, keep) async {
+          unawaited(d.moveTo(c, head: head, keep: c.mine && keep));
+          return null;
+        },
+      ),
+    );
+  }
+
   /// Says what the server would lose, and replaces its version of the branch after a yes.
   Future<void> askReplace() async {
     final d = desk!, lost = await d.lost();

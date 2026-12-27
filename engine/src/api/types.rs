@@ -266,6 +266,24 @@ impl From<remotes::Remote> for RemoteInfo {
     }
 }
 
+/// What it would mean for the current branch to end at another commit.
+#[derive(Debug, Clone, Copy)]
+pub struct SpanInfo {
+    /// Commits that leave the branch.
+    pub leaves: u32,
+    /// Those of them that no other branch, tag or server has.
+    pub only: u32,
+    /// Commits that come in.
+    pub joins: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MovedInfo {
+    pub undo: u32,
+    /// Your changes were put aside, and are still there.
+    pub stashed: bool,
+}
+
 /// A commit that no server has.
 #[derive(Debug, Clone)]
 pub struct LooseCommit {

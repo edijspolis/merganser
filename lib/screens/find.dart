@@ -114,7 +114,8 @@ class _FindState extends State<_Find> {
       all.addAll([
         _Item(changed > 0 ? 'Commit ${plural(changed, 'changed file')}' : 'Look at changes', 'Action', () => shell.goTo(Place.changes)),
         if (d.merging) _Item('Go on with the ${underwayWord(d.state.underway)}', 'Action', () => shell.goTo(Place.merge)),
-        if (d.ahead > 0 && d.behind > 0) _Item('Force push ${d.hereName}', 'Action', shell.askReplace, also: 'replace overwrite'),
+        // without commits of your own this is rare, but it is how a server learns that a branch was moved back
+        if (d.behind > 0 && (d.ahead > 0 || words.isNotEmpty)) _Item('Force push ${d.hereName}', 'Action', shell.askReplace, also: 'replace overwrite'),
         if (d.behind > 0) _Item('Pull ${plural(d.behind, 'commit')}', 'Action', d.pull),
         if (d.ahead > 0 && !d.rewritten) _Item('Push ${plural(d.ahead, 'commit')}', 'Action', d.push) else if (d.unpublished) _Item('Publish ${d.hereName} on ${d.state.remote}', 'Action', d.push),
         if (d.state.remote != null && (d.ahead == 0 || words.isNotEmpty))
@@ -124,6 +125,8 @@ class _FindState extends State<_Find> {
         for (final b in others) _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b)),
         for (final b in others) _Item('Merge ${shortName(b)} into ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => d.merge(b)),
         if (d.state.head != null && !d.merging) _Item('Amend the last commit', 'Action', d.startAmending, also: 'edit change message'),
+        if (d.info case final c? when words.isNotEmpty && d.state.branch != null && c.id != d.state.head && !d.merging)
+          _Item('Move ${d.hereName} to ${c.short}', c.title, () => shell.askMove(c), also: 'reset hard soft branch back'),
         if (d.state.loose.isNotEmpty && !d.merging)
           _Item('Clean up commits before you push', 'Action', () => showTidy(context, shell), also: 'squash fixup reorder reword drop edit message order interactive rebase'),
         if (others.isNotEmpty) _Item('Look at all branches', 'Action', () => showBranches(context, shell, widget.list), also: 'list'),

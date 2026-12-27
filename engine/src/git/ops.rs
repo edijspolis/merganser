@@ -197,6 +197,60 @@ pub fn joined(repo: &Repo, before: Option<ObjectId>, ran: cli::Ran) -> Outcome<J
     }
 }
 
+/// What it would mean for the current branch to end at another commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    /// Commits that leave the branch.
+    pub leaves: u32,
+    /// Those of them that no other branch, tag or server has.
+    pub only: u32,
+    /// Commits that come in.
+    pub joins: u32,
+}
+
+pub fn span(repo: &Repo, to: ObjectId) -> Outcome<Span> {
+    let (branch, to) = (repo.here()?, to.to_string());
+    let count = |args: &[&str]| -> Outcome<u32> { Ok(cli::done(look(&repo.root).args(["rev-list", "--count"]).args(args), None)?.text().trim().parse().unwrap_or(0)) };
+    Ok(Span {
+        leaves: count(&["HEAD", "--not", &to])?,
+        only: count(&["HEAD", "--not", &to, &format!("--exclude={branch}"), "--branches", "--remotes", "--tags"])?,
+        joins: count(&[&to, "--not", "HEAD"])?,
+    })
+}
+
+/// Moves the current branch, which has to be at `head`, to another commit. With `keep`, the files stay as they are,
+/// so whatever the commits after it did is there to be committed again. Without it, the files go along, and your own
+/// uncommitted changes stay, or are put aside first when they are in the way. Also says what was put aside.
+pub fn move_to(repo: &Repo, head: ObjectId, to: ObjectId, keep: bool, stash_first: bool) -> Outcome<(Undo, Option<ObjectId>)> {
+    repo.nothing_under_way()?;
+    repo.here()?;
+    repo.expect_head(head).map_err(|f| Fault { message: "The branch has moved on in the meantime. Look at it again.".into(), ..f })?;
+    let (made, target) = (Made { id: to, before: Some(head) }, to.to_string());
+    if keep {
+        if !cli::run(look(&repo.root).args(["merge-base", "--is-ancestor", &target, "HEAD"]), None)?.ok() {
+            return Err(Fault::other("That commit isn't part of this branch, so there are no changes to keep."));
+        }
+        cli::done(git(&repo.root).args(["reset", "--quiet", "--soft", &target]), None)?;
+        return Ok((Undo::Commit(made), None));
+    }
+    let stashed = if stash_first { stash(repo, "Before moving the branch")? } else { None };
+    if let Err(fault) = cli::done(git(&repo.root).args(["reset", "--quiet", "--keep", &target]), None) {
+        if let Some(id) = stashed {
+            stashes::bring_back(repo, id, false)?;
+        }
+        return Err(if fault.detail.contains("not uptodate") || fault.detail.contains("would be overwritten") {
+            Fault { kind: FaultKind::LocalChanges, message: "Your uncommitted changes are in the way. Commit or stash them first.".into(), ..fault }
+        } else {
+            fault
+        });
+    }
+    let back = Undo::Move(made);
+    Ok(match stashed {
+        Some(id) => (Undo::All(vec![back, Undo::Unstash(id)]), stashed),
+        None => (back, None),
+    })
+}
+
 /// Puts every change aside, new files included. Nothing comes back when there was nothing to put aside.
 pub fn stash(repo: &Repo, message: &str) -> Outcome<Option<ObjectId>> {
     after_the_first(repo)?;

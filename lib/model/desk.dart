@@ -758,6 +758,48 @@ class Desk extends ChangeNotifier {
     }, instead: (p) => p.kind != ProblemKind.localChanges ? null : Message(p.message, action: 'Stash and rebase', onAction: () => rebaseOnto(b, stashFirst: true), trouble: true));
   }
 
+  /// Moves the branch you're on from [head] to another commit. With [keep], your files stay as they are.
+  Future<void> moveTo(CommitInfo c, {required String head, required bool keep, bool stashFirst = false}) async {
+    if (_stuck()) return;
+    await _run(
+      'Working',
+      () async {
+        final done = await session.moveBranch(head: head, to: c.id, keep: keep, stashFirst: stashFirst);
+        if (keep) ticks.clear();
+        stopAmending();
+        selected = c.id;
+        place = Place.history;
+        await refresh();
+        final says = [
+          'Moved $hereName to ${c.short}',
+          if (keep) 'The changes are uncommitted now',
+          if (done.stashed) 'Your own changes are stashed',
+          if (behind > 0) 'The old version is still on ${here!.upstream}',
+        ];
+        say(Message(says.join('. '), action: 'Undo', onAction: () => undo(done.undo)));
+      },
+      instead: (p) => p.kind != ProblemKind.localChanges
+          ? null
+          : Message(
+              p.message,
+              detail: p.detail,
+              action: 'Stash and move',
+              onAction: () => moveTo(c, head: head, keep: keep, stashFirst: true),
+              trouble: true,
+            ),
+    );
+  }
+
+  /// What moving the branch to a commit would mean, or nothing when that can't be found out.
+  Future<SpanInfo?> span(String id) async {
+    try {
+      return await session.span(id: id);
+    } on Problem catch (p) {
+      _report(p);
+      return null;
+    }
+  }
+
   /// The newest commits of this branch that no server has, newest first.
   Future<List<LooseCommit>> loose() => session.looseCommits(look: _look);
 

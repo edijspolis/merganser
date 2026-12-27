@@ -150,6 +150,14 @@ abstract class Session implements RustOpaqueInterface {
   /// The whole message of a commit.
   Future<String> messageOf({required String id});
 
+  /// Moves the current branch from `head` to another commit. With `keep`, your files stay as they are.
+  Future<MovedInfo> moveBranch({
+    required String head,
+    required String to,
+    required bool keep,
+    required bool stashFirst,
+  });
+
   String name();
 
   /// Starts a branch at `at`, or where you are, and switches to it.
@@ -217,6 +225,9 @@ abstract class Session implements RustOpaqueInterface {
     required String email,
     required bool everywhere,
   });
+
+  /// What would change if the current branch ended at this commit.
+  Future<SpanInfo> span({required String id});
 
   /// Puts all changes aside. Nothing comes back when there were none.
   Future<int?> stash({required String message});

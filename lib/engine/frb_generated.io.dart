@@ -287,6 +287,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LostInfo dco_decode_lost_info(dynamic raw);
 
   @protected
+  MovedInfo dco_decode_moved_info(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -357,6 +360,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SignState dco_decode_sign_state(dynamic raw);
+
+  @protected
+  SpanInfo dco_decode_span_info(dynamic raw);
 
   @protected
   StashInfo dco_decode_stash_info(dynamic raw);
@@ -645,6 +651,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LostInfo sse_decode_lost_info(SseDeserializer deserializer);
 
   @protected
+  MovedInfo sse_decode_moved_info(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -717,6 +726,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SignState sse_decode_sign_state(SseDeserializer deserializer);
+
+  @protected
+  SpanInfo sse_decode_span_info(SseDeserializer deserializer);
 
   @protected
   StashInfo sse_decode_stash_info(SseDeserializer deserializer);
@@ -1070,6 +1082,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_lost_info(LostInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_moved_info(MovedInfo self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -1161,6 +1176,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sign_state(SignState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_span_info(SpanInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_stash_info(StashInfo self, SseSerializer serializer);

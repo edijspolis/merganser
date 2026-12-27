@@ -274,6 +274,8 @@ class _CommitSheetState extends State<CommitSheet> {
                 'Branch from here',
                 onTap: desk.busy != null ? null : () => widget.shell.askBranch(at: info.id, from: info.title),
               ),
+              if (desk.state.branch != null && desk.state.head != null && info.id != desk.state.head && !desk.merging)
+                PaperButton('Move ${desk.hereName} here', onTap: desk.busy != null ? null : () => widget.shell.askMove(info)),
               PaperButton(
                 'Tag it',
                 onTap: desk.busy != null ? null : () => widget.shell.askTag(at: info.id, from: info.title),

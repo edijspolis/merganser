@@ -262,6 +262,19 @@ impl Session {
         Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(undo)) })
     }
 
+    /// What would change if the current branch ended at this commit.
+    pub fn span(&self, id: String) -> Result<SpanInfo, Problem> {
+        let s = ops::span(&self.repo, id_of(&id)?)?;
+        Ok(SpanInfo { leaves: s.leaves, only: s.only, joins: s.joins })
+    }
+
+    /// Moves the current branch from `head` to another commit. With `keep`, your files stay as they are.
+    pub fn move_branch(&self, head: String, to: String, keep: bool, stash_first: bool) -> Result<MovedInfo, Problem> {
+        let _turn = self.turn();
+        let (undo, stashed) = ops::move_to(&self.repo, id_of(&head)?, id_of(&to)?, keep, stash_first)?;
+        Ok(MovedInfo { undo: self.remember(undo), stashed: stashed.is_some() })
+    }
+
     /// The newest commits of this branch that no server has, newest first.
     pub fn loose_commits(&self, look: &Look) -> Result<Vec<LooseCommit>, Problem> {
         let all = tidy::loose(&self.repo)?.into_iter();

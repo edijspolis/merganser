@@ -8,6 +8,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   what is merged, and pull or push a branch without switching to it.
 - **Clean up commits**: before you push, put commits in another order, squash them into one, change their messages or drop
   them. The button is on every commit that no server has yet.
+- **Move a branch** to any commit (reset). What the commits after it changed can stay as uncommitted files, and your own
+  uncommitted work is never overwritten.
 - **Changes**: tick files, or click single lines to leave them out, then commit.
   Or amend the last commit: change its message, or add the ticked files to it.
 - **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.
