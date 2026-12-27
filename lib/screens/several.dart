@@ -61,7 +61,7 @@ class SeveralSheet extends StatelessWidget {
             ),
           ),
         ),
-        const SliverToBoxAdapter(
+        SliverToBoxAdapter(
           child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),
         ),
         SliverPadding(
@@ -111,7 +111,7 @@ class SeveralSheet extends StatelessWidget {
         radius: 14,
         height: 44,
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: const Center(widthFactor: 1, child: MarkIcon(Mark.close, size: 14, color: Ink.dim)),
+        child: Center(widthFactor: 1, child: MarkIcon(Mark.close, size: 14, color: Ink.dim)),
       ),
     ],
   );

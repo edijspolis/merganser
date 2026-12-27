@@ -52,6 +52,7 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   one SSH connection, with your key. Settings switches it off again, which deletes the program.
 - **Signs of work**: whatever takes longer than a moment shows it, with a line along the edge of the view that is waiting, dots
   in the field that searches, or a word in the corner.
+- **Dark look**: follows your system, or is chosen in Settings or from Ctrl+K. The water is dark either way.
 - **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
 - **Signatures**: a shield on every signed commit, with a tick when git can verify it and a cross when something is wrong.
   Click the badge on a commit to see who signed it and what is missing.

@@ -192,7 +192,7 @@ class _TreesState extends State<_Trees> {
               ),
             ),
             const SizedBox(width: 16),
-            const MarkIcon(Mark.chevron, size: 14, color: Ink.dim),
+            MarkIcon(Mark.chevron, size: 14, color: Ink.dim),
           ],
         ),
       ),

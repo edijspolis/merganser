@@ -11,6 +11,9 @@ class Known {
   int opened;
 }
 
+/// When the paper is light.
+enum Light { day, night, system }
+
 /// What the app remembers between runs, in one small file of its own.
 class Settings {
   Settings(this.folder);
@@ -33,6 +36,7 @@ class Settings {
   /// The repository that was open last, to start with next time.
   String? last;
   String? cloneInto;
+  Light light = Light.system;
   bool sideBySide = false, ignoreSpaces = false, stillWater = false;
 
   /// Minutes between two fetches that nobody asked for, or 0 for none.
@@ -62,6 +66,7 @@ class Settings {
       repositories.addAll([for (final r in all['repositories'] as List? ?? []) Known(r['path'] as String, r['opened'] as int? ?? 0)]);
       last = all['last'] as String?;
       cloneInto = all['cloneInto'] as String?;
+      light = Light.values.where((l) => l.name == all['light']).firstOrNull ?? Light.system;
       sideBySide = all['sideBySide'] == true;
       ignoreSpaces = all['ignoreSpaces'] == true;
       stillWater = all['stillWater'] == true;
@@ -94,6 +99,7 @@ class Settings {
     ],
     'last': last,
     'cloneInto': cloneInto,
+    'light': light.name,
     'sideBySide': sideBySide,
     'ignoreSpaces': ignoreSpaces,
     'stillWater': stillWater,

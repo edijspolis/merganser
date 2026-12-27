@@ -72,7 +72,7 @@ class SplitRow extends StatelessWidget {
 Color lineTint(LineState s) => switch (s) {
   LineState.added => Ink.added,
   LineState.removed => Ink.removed,
-  _ => const Color(0x00f6f8f4),
+  _ => Ink.paper.withValues(alpha: 0),
 };
 
 /// One side of a line that is shown next to the other. Long lines go on below.

@@ -1,8 +1,8 @@
 import 'package:flutter/widgets.dart';
 
-import '../look/duck.dart';
 import '../look/field.dart';
 import '../look/ink.dart';
+import '../look/logo.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
@@ -90,7 +90,7 @@ class Header extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const DuckTile(),
+          const Logo(),
           if (showName) ...[
             const SizedBox(width: 12),
             Flexible(
@@ -144,7 +144,7 @@ class Header extends StatelessWidget {
   static String _title(String word) => word[0].toUpperCase() + word.substring(1);
 
   Widget _tab(String text, Place place, {int count = 0}) {
-    final on = shell.desk!.place == place, color = on ? Ink.ink : const Color(0xffd5e7e0);
+    final on = shell.desk!.place == place, color = on ? Ink.night : const Color(0xffd5e7e0);
     return Tap(
       onTap: () => shell.goTo(place),
       selected: on,

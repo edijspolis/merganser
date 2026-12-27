@@ -207,7 +207,7 @@ class _Checks extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.clipRect(Offset.zero & size);
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xffffffff));
+    canvas.drawRect(Offset.zero & size, Paint()..color = Ink.chosen);
     final path = Path();
     for (var y = 0; y * _side < size.height; y++) {
       for (var x = y % 2; x * _side < size.width; x += 2) {

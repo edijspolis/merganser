@@ -13,7 +13,7 @@ const codeWidth = .6;
 
 /// A line of code in its colours. With [marks], the words that changed stand out.
 TextSpan codeSpan(DiffLine line, TextStyle style, {bool marks = true}) {
-  const colors = Ink.code;
+  final colors = Ink.code;
   final text = line.text, marked = marks ? line.marks : const <int>[], behind = line.state == LineState.added ? Ink.addedWord : Ink.removedWord;
   final parts = <TextSpan>[];
   var at = 0, mark = 0;

@@ -162,7 +162,7 @@ class _InsideState extends State<Inside> {
                           mainAxisSize: MainAxisSize.min,
                           spacing: 10,
                           children: [
-                            const MarkIcon(Mark.back, size: 15, color: Ink.dim),
+                            MarkIcon(Mark.back, size: 15, color: Ink.dim),
                             Text(
                               widget.back,
                               style: Type.ui(weight: FontWeight.w600, color: Ink.dim),
@@ -199,7 +199,7 @@ class _InsideState extends State<Inside> {
                 ),
               )
             else ...[
-              const SliverPadding(
+              SliverPadding(
                 padding: EdgeInsets.only(top: 14, bottom: 6),
                 sliver: SliverToBoxAdapter(
                   child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),

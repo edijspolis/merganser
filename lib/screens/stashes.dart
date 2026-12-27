@@ -187,7 +187,7 @@ class _StashesState extends State<_Stashes> {
             hover: Ink.soft,
             radius: 12,
             height: 44,
-            child: const SizedBox(
+            child: SizedBox(
               width: 44,
               child: Center(child: MarkIcon(Mark.chevron, size: 14, color: Ink.dim)),
             ),

@@ -21,7 +21,7 @@ class _WaterPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final all = Offset.zero & size;
     canvas.clipRect(all);
-    const sky = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Ink.waterTop, Ink.deep, Ink.waterEnd], stops: [0, .48, 1]);
+    final sky = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Ink.waterTop, Ink.deep, Ink.waterEnd], stops: const [0, .48, 1]);
     canvas.drawRect(all, Paint()..shader = sky.createShader(all));
     final waves = Path();
     for (var y = 0.0; y < size.height; y += 24) {

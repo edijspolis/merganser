@@ -99,7 +99,7 @@ class _CommitSheetState extends State<CommitSheet> {
                 ),
               )
             else ...[
-              const SliverPadding(
+              SliverPadding(
                 padding: EdgeInsets.only(top: 14, bottom: 6),
                 sliver: SliverToBoxAdapter(
                   child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),
@@ -203,10 +203,10 @@ class _CommitSheetState extends State<CommitSheet> {
                 width: 44,
                 height: 44,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(color: Ink.ink, shape: BoxShape.circle),
+                decoration: BoxDecoration(color: Ink.solid, shape: BoxShape.circle),
                 child: Text(
                   initials(info.author, you: info.you),
-                  style: Type.ui(weight: FontWeight.w700, height: 1, color: Ink.foam),
+                  style: Type.ui(weight: FontWeight.w700, height: 1, color: Ink.onSolid),
                 ),
               ),
             ),
@@ -520,7 +520,7 @@ class PaperButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tap(
     onTap: onTap,
-    color: accent ? Ink.accent : (solid ? Ink.ink : null),
+    color: accent ? Ink.accent : (solid ? Ink.solid : null),
     hover: accent || solid ? null : Ink.soft,
     line: solid || accent ? null : Ink.outline,
     padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -533,7 +533,7 @@ class PaperButton extends StatelessWidget {
           text,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: Type.ui(weight: accent ? FontWeight.w700 : FontWeight.w600, color: accent ? Ink.onAccent : (solid ? Ink.foam : Ink.ink)),
+          style: Type.ui(weight: accent ? FontWeight.w700 : FontWeight.w600, color: accent ? Ink.onAccent : (solid ? Ink.onSolid : Ink.ink)),
         ),
       ),
     ),
@@ -609,7 +609,7 @@ class _WritableState extends State<_Writable> {
                             height: 21,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(color: Ink.accent, borderRadius: BorderRadius.circular(7)),
-                            child: const MarkIcon(Mark.plus, size: 11, color: Ink.ink),
+                            child: const MarkIcon(Mark.plus, size: 11, color: Ink.onAccent),
                           )
                         : null,
                   ),

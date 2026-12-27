@@ -254,7 +254,7 @@ class _FileStoryState extends State<_FileStory> {
     onTap: () => _side(blaming),
     selected: _blaming == blaming,
     tip: tip,
-    color: _blaming == blaming ? const Color(0xffffffff) : null,
+    color: _blaming == blaming ? Ink.chosen : null,
     radius: 13,
     height: 40,
     center: true,
@@ -412,7 +412,7 @@ class _FileStoryState extends State<_FileStory> {
                 ),
               ),
             ),
-            const SliverPadding(
+            SliverPadding(
               padding: EdgeInsets.only(bottom: 6),
               sliver: SliverToBoxAdapter(
                 child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),
@@ -569,7 +569,7 @@ class _BlameLine extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: picked ? Ink.open.withValues(alpha: .45) : null,
-        border: first ? const Border(top: BorderSide(color: Ink.hairline)) : null,
+        border: first ? Border(top: BorderSide(color: Ink.hairline)) : null,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -235,7 +235,7 @@ class _Steps extends StatelessWidget {
                     name(i),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Type.ui(weight: FontWeight.w600, color: i == at ? Ink.ink : Ink.foam),
+                    style: Type.ui(weight: FontWeight.w600, color: i == at ? Ink.night : Ink.foam),
                   ),
                 ),
               ),
@@ -269,7 +269,7 @@ class _Steps extends StatelessWidget {
               'Decision ${at + 1} of ${all.length}, $done settled',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+              style: Type.ui(weight: FontWeight.w600, color: Ink.night),
             ),
           ),
         ),
@@ -635,7 +635,7 @@ class _MergeSheetState extends State<MergeSheet> {
               ),
             ),
           ),
-          const SliverPadding(
+          SliverPadding(
             padding: EdgeInsets.only(bottom: 10),
             sliver: SliverToBoxAdapter(
               child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),

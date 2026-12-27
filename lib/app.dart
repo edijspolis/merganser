@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart' hide Ink;
 
+import 'look/dusk.dart';
 import 'look/ink.dart';
 import 'look/motion.dart';
 import 'model/shell.dart';
@@ -11,10 +12,14 @@ class MerganserApp extends StatelessWidget {
   final Motion motion;
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => Dusk(shell: shell, builder: _app);
+
+  Widget _app(BuildContext context) => MaterialApp(
     title: 'Merganser',
     debugShowCheckedModeBanner: false,
+    // for the little menu to copy and paste
     theme: ThemeData(
+      brightness: Ink.dark ? Brightness.dark : Brightness.light,
       fontFamily: 'Funnel Sans',
       splashFactory: NoSplash.splashFactory,
       textSelectionTheme: const TextSelectionThemeData(selectionColor: Color(0x6627c2ae), cursorColor: Ink.ringOnWater, selectionHandleColor: Ink.accent),
@@ -32,6 +37,7 @@ class MerganserApp extends StatelessWidget {
         ),
       ),
     ),
+    themeAnimationDuration: Duration.zero,
     home: Frame(shell: shell),
   );
 }

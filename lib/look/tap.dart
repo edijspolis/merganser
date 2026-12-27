@@ -171,7 +171,7 @@ class _TipState extends State<Tip> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                 decoration: BoxDecoration(
-                  color: Ink.ink,
+                  color: Ink.night,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: Ink.fieldLine),
                 ),
@@ -253,7 +253,7 @@ class Choices<T> extends StatelessWidget {
           Tap(
             onTap: () => onPick(what),
             selected: what == value,
-            color: what == value ? const Color(0xffffffff) : null,
+            color: what == value ? Ink.chosen : null,
             radius: 13,
             height: 44,
             center: true,

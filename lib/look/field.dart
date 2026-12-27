@@ -62,7 +62,7 @@ class Field extends StatelessWidget {
           contentPadding: padding,
           border: InputBorder.none,
           hintText: hint,
-          hintStyle: base.copyWith(color: hintColor ?? (paper ? const Color(0xff587069) : Ink.haze)),
+          hintStyle: base.copyWith(color: hintColor ?? (paper ? Ink.hint : Ink.haze)),
         ),
       ),
     );

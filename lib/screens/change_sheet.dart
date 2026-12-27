@@ -120,7 +120,7 @@ class _ChangeSheetState extends State<ChangeSheet> {
             padding: const EdgeInsets.fromLTRB(40, 96, 40, 26),
             sliver: SliverToBoxAdapter(child: _about(context, change, diff, split, loose: loose != null)),
           ),
-          const SliverPadding(
+          SliverPadding(
             padding: EdgeInsets.only(bottom: 6),
             sliver: SliverToBoxAdapter(
               child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),

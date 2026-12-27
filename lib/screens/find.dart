@@ -12,6 +12,7 @@ import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
 import '../model/desk.dart';
+import '../model/settings.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'been.dart';
@@ -205,6 +206,7 @@ class _FindState extends State<_Find> {
           _Item('Open ${d.name} in your editor', 'Action', () => shell.edit(null), also: 'code ide external program'),
           _Item('Open a terminal here', 'Action', shell.openTerminal, also: 'shell console command line'),
           _Item('Show ${d.name} in the file manager', 'Action', () => shell.showFolder(null), also: 'explorer finder folder reveal'),
+          _Item(Ink.dark ? 'Use the light look' : 'Use the dark look', 'Action', () => shell.setLight(Ink.dark ? Light.day : Light.night), also: 'dark mode light mode night day theme colours colors'),
           _Item('Add a co-author', 'Action', () => showPartners(context, shell), also: 'pair with partner'),
         ],
         if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
@@ -300,7 +302,7 @@ class _FindState extends State<_Find> {
                   ),
                 ),
                 if (_looking)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(right: 28),
                     child: Dots(color: Ink.dim, size: 6),
                   ),
@@ -475,7 +477,7 @@ class _AskState extends State<_Ask> {
               PaperButton(q.button, accent: true, height: 48, onTap: _busy ? null : _done),
               PaperButton('Cancel', height: 48, onTap: () => Navigator.of(context).pop()),
               if (_busy)
-                const SizedBox(
+                SizedBox(
                   height: 48,
                   width: 50,
                   child: Center(child: Dots(color: Ink.dim, size: 6)),

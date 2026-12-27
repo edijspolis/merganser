@@ -249,7 +249,7 @@ class _Panel extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         // the list fades out as it goes under
-        const Positioned(
+        Positioned(
           top: -26,
           left: 0,
           right: 0,
@@ -257,13 +257,13 @@ class _Panel extends StatelessWidget {
           child: IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00051e1a), Color(0xff051e1a)]),
+                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Ink.depth.withValues(alpha: 0), Ink.depth]),
               ),
             ),
           ),
         ),
         Container(
-          color: const Color(0xff051e1a),
+          color: Ink.depth,
           padding: const EdgeInsets.fromLTRB(20, 2, 20, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,

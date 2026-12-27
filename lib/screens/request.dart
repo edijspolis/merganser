@@ -37,8 +37,8 @@ class TopicMark extends StatelessWidget {
     color: switch (topic.state) {
       TopicState.open => Ink.plus,
       TopicState.draft => Ink.dim,
-      TopicState.merged => const Color(0xff6a3fc0),
-      TopicState.closed => topic.request == null ? const Color(0xff6a3fc0) : Ink.minus,
+      TopicState.merged => Ink.merged,
+      TopicState.closed => topic.request == null ? Ink.merged : Ink.minus,
     },
   );
 }
@@ -251,7 +251,7 @@ class _OneRequestState extends State<OneRequest> {
 
   /// A thread under the line it is about.
   Widget _under(Talk c) => Container(
-    decoration: const BoxDecoration(
+    decoration: BoxDecoration(
       color: Ink.paper,
       border: Border.symmetric(horizontal: BorderSide(color: Ink.hairline, width: 1.5)),
     ),
@@ -314,7 +314,7 @@ class _OneRequestState extends State<OneRequest> {
                 height: 44,
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 center: true,
-                child: const MarkIcon(Mark.back, color: Ink.ink),
+                child: MarkIcon(Mark.back, color: Ink.ink),
               ),
               const SizedBox(width: 4),
               TopicMark(t),

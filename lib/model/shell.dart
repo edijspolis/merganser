@@ -93,6 +93,13 @@ class Shell extends ChangeNotifier {
     _tell();
   }
 
+  void setLight(Light light) {
+    settings
+      ..light = light
+      ..save();
+    _tell();
+  }
+
   /// Chooses how diffs are shown, everywhere and from now on.
   void showDiffs({bool? sideBySide, bool? ignoreSpaces}) {
     settings

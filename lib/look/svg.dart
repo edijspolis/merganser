@@ -1,10 +1,12 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/widgets.dart';
 
-/// Reads the path commands the drawings use: absolute M, L, H, V, C, S and Z.
+/// Reads the path commands the drawings use: absolute M, L, H, V, C, S, Q and Z.
 Path svgPath(String d) {
   final path = Path();
   var at = Offset.zero, control = Offset.zero;
-  for (final m in RegExp(r'([MLHVCSZ])([^MLHVCSZ]*)').allMatches(d)) {
+  for (final m in RegExp(r'([MLHVCSQZ])([^MLHVCSQZ]*)').allMatches(d)) {
     final n = [for (final x in RegExp(r'-?\d*\.?\d+').allMatches(m[2]!)) double.parse(x[0]!)];
     Offset point(int i) => Offset(n[i], n[i + 1]);
     void curve(Offset a, Offset b, Offset to) {
@@ -41,12 +43,29 @@ Path svgPath(String d) {
         for (var i = 0; i < n.length; i += 4) {
           curve(at * 2 - control, point(i), point(i + 2));
         }
+      case 'Q':
+        for (var i = 0; i < n.length; i += 4) {
+          final a = point(i), to = point(i + 2);
+          path.quadraticBezierTo(a.dx, a.dy, to.dx, to.dy);
+          control = at = to;
+        }
       case 'Z':
         path.close();
     }
   }
   return path;
 }
+
+/// Goes from one colour to the other over a shape within `box`, from its top left to `x` along its bottom.
+Paint fadeOver(Rect box, double x, int from, int to) => Paint()
+  ..shader = ui.Gradient.linear(
+    Offset.zero,
+    Offset(x, 1),
+    [Color(from), Color(to)],
+    null,
+    TileMode.clamp,
+    (Matrix4.translationValues(box.left, box.top, 0)..scaleByDouble(box.width, box.height, 1, 1)).storage,
+  );
 
 /// The few line drawings used as icons, each on a 16 by 16 field.
 enum Mark {

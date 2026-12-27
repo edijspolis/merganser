@@ -4,9 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:merganser/look/duck.dart';
+import 'package:merganser/look/logo.dart';
 
-/// Draws the app icon in every size the systems ask for. Run it after changing the duck:
+/// Draws the app icon in every size the systems ask for. Run it after changing the logo:
 ///
 ///     flutter test tool/draw_icons.dart
 void main() {
@@ -14,7 +14,7 @@ void main() {
     final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);
     final edge = size * margin, inner = size - 2 * edge;
     canvas.translate(edge, edge);
-    const DuckTilePainter().paint(canvas, Size.square(inner));
+    const LogoPainter().paint(canvas, Size.square(inner));
     final image = await recorder.endRecording().toImage(size, size);
     return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
   }

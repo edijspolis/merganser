@@ -52,6 +52,7 @@ class Lab {
     final folder = Directory.systemTemp.createTempSync('merganser');
     if (sample) await t.runAsync(() => makeSample(folder: '${folder.path}/work'));
     final settings = Settings('${folder.path}/settings')..load();
+    if (Platform.environment['NIGHT'] != null) settings.light = Light.night;
     // every folder is on the pretended server that `tool/test.sh --far` sets up
     if (far) settings.servers['me@far.test'] = true;
     final motion = Motion()..still = still, shell = Shell(settings, watch: watch);

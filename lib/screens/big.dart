@@ -253,7 +253,7 @@ class _BigFilesState extends State<_BigFiles> {
             const SizedBox(width: 16),
             Text(note, style: Type.ui(size: 14, color: f.here ? Ink.dim : Ink.ink)),
             const SizedBox(width: 16),
-            const MarkIcon(Mark.chevron, size: 14, color: Ink.dim),
+            MarkIcon(Mark.chevron, size: 14, color: Ink.dim),
           ],
         ),
       ),

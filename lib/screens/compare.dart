@@ -195,7 +195,7 @@ class _CompareState extends State<_Compare> {
             ),
           ),
         ),
-        const MarkIcon(Mark.chevron, size: 12, color: Ink.dim),
+        MarkIcon(Mark.chevron, size: 12, color: Ink.dim),
       ],
     ),
   );
@@ -396,7 +396,7 @@ class _PickerState extends State<_Picker> {
                   ),
                 ),
                 if (_looking)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(right: 28),
                     child: Dots(color: Ink.dim, size: 6),
                   ),

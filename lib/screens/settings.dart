@@ -157,6 +157,11 @@ class _SettingsState extends State<_Settings> {
                   children: [
                     _Section('Look', [
                       _Line(
+                        'Colours',
+                        'For the side with the details. The water is dark either way.',
+                        Choices(const {Light.day: 'Light', Light.night: 'Dark', Light.system: 'Like the system'}, value: set.light, onPick: shell.setLight),
+                      ),
+                      _Line(
                         'Changes',
                         'Old and new lines below each other, or in two columns.',
                         Choices(

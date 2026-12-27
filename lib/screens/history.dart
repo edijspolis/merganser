@@ -900,12 +900,12 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final filled = ref.kind == RefKind.local, lane = Ink.lane(ref.color);
-    final text = filled ? (on ? const Color(0xffffffff) : Ink.onAccent) : (on ? Ink.ink : Ink.foam);
+    final text = filled ? (on ? Ink.onSolid : Ink.onAccent) : (on ? Ink.ink : Ink.foam);
     return Container(
       constraints: const BoxConstraints(maxWidth: 260),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: filled ? (on ? Ink.ink : lane) : null,
+        color: filled ? (on ? Ink.solid : lane) : null,
         borderRadius: BorderRadius.circular(7),
         border: filled ? null : Border.all(color: on ? Ink.ink : (ref.kind == RefKind.tag ? Ink.haze : lane), width: 1.5),
       ),

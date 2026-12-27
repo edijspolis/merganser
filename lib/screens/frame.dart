@@ -319,14 +319,14 @@ class _Size extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               spacing: 9,
               children: [
-                const MarkIcon(Mark.back, color: Ink.ink),
+                MarkIcon(Mark.back, color: Ink.ink),
                 Text(
                   'Back',
                   style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
                 ),
               ],
             )
-          : const SizedBox(
+          : SizedBox(
               width: 48,
               child: Center(child: MarkIcon(Mark.expand, color: Ink.ink)),
             ),
@@ -371,7 +371,7 @@ class _Veil extends StatelessWidget {
   const _Veil();
 
   @override
-  Widget build(BuildContext context) => const Align(
+  Widget build(BuildContext context) => Align(
     alignment: Alignment.topCenter,
     child: IgnorePointer(
       child: SizedBox(
@@ -379,7 +379,7 @@ class _Veil extends StatelessWidget {
         width: double.infinity,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Ink.paper, Ink.paper, Color(0x00f6f8f4)], stops: [0, .78, 1]),
+            gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Ink.paper, Ink.paper, Ink.paper.withValues(alpha: 0)], stops: [0, .78, 1]),
           ),
         ),
       ),
@@ -540,7 +540,7 @@ class _ProgressState extends State<_Progress> with SingleTickerProviderStateMixi
       return FractionallySizedBox(
         alignment: Alignment.centerLeft,
         widthFactor: _at.clamp(0, 1),
-        child: const ColoredBox(color: Ink.ink),
+        child: const ColoredBox(color: Ink.night),
       );
     },
   );
@@ -561,7 +561,7 @@ class _Doing extends StatelessWidget {
         height: 60,
         padding: const EdgeInsets.symmetric(horizontal: 22),
         decoration: BoxDecoration(
-          color: Ink.ink,
+          color: Ink.night,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: Ink.fieldLine, width: 1.5),
           boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 44, offset: Offset(0, 16))],
@@ -619,7 +619,7 @@ class _SayState extends State<_Say> {
             constraints: BoxConstraints(maxWidth: min(620, room), minHeight: 60),
             padding: const EdgeInsets.fromLTRB(22, 8, 8, 8),
             decoration: BoxDecoration(
-              color: Ink.ink,
+              color: Ink.night,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: Ink.fieldLine, width: 1.5),
               boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 44, offset: Offset(0, 16))],

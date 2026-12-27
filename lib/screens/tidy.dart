@@ -322,7 +322,7 @@ class _TidyState extends State<_Tidy> {
                     excludeSemantics: true,
                     child: Row(
                       children: [
-                        const SizedBox(
+                        SizedBox(
                           width: 40,
                           child: Center(child: MarkIcon(Mark.grip, size: 16, width: 1.8, color: Ink.outline)),
                         ),
