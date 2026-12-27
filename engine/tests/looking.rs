@@ -128,7 +128,7 @@ fn shows_a_commit() {
     assert_eq!((d.title.as_str(), d.author.as_str(), d.mine), ("Show harbour depth in metres or feet", "Tomas Reyes", false));
     let files: Vec<_> = d.files.iter().map(|f| (f.path.as_str(), f.added, f.removed)).collect();
     assert_eq!(files, [("src/alerts/schedule.ts", 2, 1), ("src/screens/Settings.tsx", 1, 0), ("src/units.ts", 4, 1)]);
-    let f = diff::in_commit(&git, h.graph.ids[1], "src/units.ts", false).unwrap();
+    let f = diff::in_commit(&git, h.graph.ids[1], "src/units.ts", false, false).unwrap();
     let text: Vec<_> = f.lines.iter().map(|l| (l.kind, l.old_no, l.new_no, l.text.as_str())).collect();
     assert_eq!(text[2], (LineKind::Removed, 3, 0, "export const depth = (m) => m.toFixed(1) + \" m\";"));
     assert_eq!(text[3], (LineKind::Added, 0, 3, "export function depth(metres, unit) {"));
@@ -159,10 +159,10 @@ fn shows_what_changed() {
     let b = lab.sample();
     assert_eq!(b.changes(), ["New notes.txt +3 -0", "Edited src/alerts/sounds.ts +2 -2", "Edited src/chart/curve.ts +6 -3", "New src/chart/gusts.ts +10 -0"]);
     let s = status::read(&b.repo).unwrap();
-    let f = status::file(&b.repo, &s.changes[2].sum, false).unwrap();
+    let f = status::file(&b.repo, &s.changes[2].sum, false, false).unwrap();
     assert_eq!(f.lines.iter().filter(|l| l.kind == LineKind::Added).count(), 6);
     assert_eq!(f.lines[1].text, "import { drawGusts } from \"./gusts\";");
-    let new = status::file(&b.repo, &s.changes[3].sum, false).unwrap();
+    let new = status::file(&b.repo, &s.changes[3].sum, false, false).unwrap();
     assert!(new.lines.iter().all(|l| l.kind == LineKind::Added) && new.lines.len() == 10);
 }
 
@@ -220,7 +220,7 @@ fn knows_every_kind_of_change() {
     );
     let s = status::read(&b.repo).unwrap();
     for c in &s.changes {
-        let f = status::file(&b.repo, &c.sum, false).unwrap();
+        let f = status::file(&b.repo, &c.sum, false, false).unwrap();
         match c.sum.path.as_str() {
             "pic.png" => assert_eq!(f.note.as_deref(), Some("Not a text file. It went from 2 bytes to 3 bytes.")),
             "new name.txt" => assert_eq!((f.note.as_deref(), f.old_path.as_deref()), (Some("The file moved. Its content is the same."), Some("old name.txt"))),

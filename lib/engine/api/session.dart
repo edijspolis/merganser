@@ -53,7 +53,11 @@ abstract class Session implements RustOpaqueInterface {
   /// Puts everything back the way it was before the merge.
   Future<void> cancel();
 
-  Future<DiffInfo> changeDiff({required FileInfo file, required bool all});
+  Future<DiffInfo> changeDiff({
+    required FileInfo file,
+    required bool all,
+    required bool loose,
+  });
 
   Future<Pictures> changePictures({required FileInfo file});
 
@@ -71,11 +75,12 @@ abstract class Session implements RustOpaqueInterface {
     required String message,
   });
 
-  /// The diff of one file in a commit. Long ones are cut unless you ask for all of it.
+  /// The diff of one file in a commit. Long ones are cut unless you ask for all of it. With `loose`, spaces are ignored.
   Future<DiffInfo> commitDiff({
     required String id,
     required String path,
     required bool all,
+    required bool loose,
   });
 
   Future<CommitInfo> commitInfo({required Look look, required String id});
@@ -135,6 +140,9 @@ abstract class Session implements RustOpaqueInterface {
 
   /// Writes the decisions down and carries on with whatever was under way.
   Future<JoinResult> finish({required List<Decided> decided});
+
+  /// Commits that no branch, tag or server has any more, the latest first. With `deep`, git goes through all it has.
+  Future<List<GoneLine>> gone({required Look look, required bool deep});
 
   /// Looks at branches and history. `limit` 0 means all of it.
   Future<Look> look({required int limit});
@@ -215,6 +223,9 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<int> renameBranch({required String name, required String to});
 
+  /// Puts a deleted stash back on the list.
+  Future<void> restoreStash({required String id});
+
   Future<JoinResult> revert({required String id, required bool isMerge});
 
   Future<List<ServerTag>> serverTags({required String server});
@@ -242,6 +253,7 @@ abstract class Session implements RustOpaqueInterface {
     required String id,
     required String path,
     required bool all,
+    required bool loose,
   });
 
   /// The files in a stash.

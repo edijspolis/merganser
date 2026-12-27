@@ -1,10 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Ink;
 
 import '../engine/api/types.dart';
-import '../look/code.dart';
 import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/svg.dart';
@@ -13,6 +11,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
+import 'inside.dart';
 
 /// Shows everything that was put aside for later, and what is in it.
 Future<void> showStashes(BuildContext context, Shell shell) => showPaper(context, label: 'Stashes', width: 860, builder: (_) => _Stashes(shell));
@@ -26,17 +25,11 @@ class _Stashes extends StatefulWidget {
 }
 
 class _StashesState extends State<_Stashes> {
-  final _scroll = ScrollController(), _sideways = Sideways();
-
   /// How many files are in each stash.
   final _counts = <String, int>{};
 
   /// The stash you're looking into.
   String? _open;
-  List<FileInfo>? _files;
-  DiffInfo? _diff;
-  bool _allFiles = false;
-  String? _trouble;
 
   Shell get shell => widget.shell;
   Desk? get desk => shell.desk;
@@ -51,8 +44,6 @@ class _StashesState extends State<_Stashes> {
   @override
   void dispose() {
     shell.removeListener(_count);
-    _scroll.dispose();
-    _sideways.dispose();
     super.dispose();
   }
 
@@ -71,40 +62,6 @@ class _StashesState extends State<_Stashes> {
       if (mounted) setState(() => _counts.addAll({for (final (i, id) in ids.indexed) id: found[i]}));
     } on Problem catch (_) {
       // the list is of use without the numbers, too
-    }
-  }
-
-  Future<void> _look(String id) async {
-    setState(() {
-      _open = id;
-      _files = _diff = _trouble = null;
-      _allFiles = false;
-    });
-    try {
-      final files = await desk!.session.stashFiles(id: id);
-      if (!mounted || _open != id) return;
-      setState(() => _files = files);
-      if (files.isNotEmpty) await _show(files.first.path);
-    } on Problem catch (p) {
-      if (mounted && _open == id) setState(() => _trouble = p.message);
-    }
-  }
-
-  Future<void> _show(String path, {bool all = false}) async {
-    final id = _open!;
-    try {
-      final next = await desk!.session.stashDiff(id: id, path: path, all: all);
-      if (!mounted || _open != id) return;
-      if (!all) {
-        _sideways.to(0);
-        if (_scroll.hasClients) _scroll.jumpTo(0);
-      }
-      setState(() {
-        _diff = next;
-        _allFiles = false;
-      });
-    } on Problem catch (p) {
-      if (mounted && _open == id) setState(() => _trouble = p.message);
     }
   }
 
@@ -185,7 +142,7 @@ class _StashesState extends State<_Stashes> {
       children: [
         Expanded(
           child: Tap(
-            onTap: () => _look(s.id),
+            onTap: () => setState(() => _open = s.id),
             onRightTap: (at) => showPaperMenu(context, at: at, _menu(s)),
             autofocus: first,
             hover: Ink.soft,
@@ -242,104 +199,18 @@ class _StashesState extends State<_Stashes> {
   }
 
   Widget _inside(Desk desk, StashInfo s) {
-    final files = _files, diff = _diff, able = desk.busy == null && !desk.merging;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: (_, e) {
-        if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
-        _back();
-        return KeyEventResult.handled;
-      },
-      child: SidewaysArea(
-        sideways: _sideways,
-        on: !_allFiles && diff != null && diff.note == null,
-        child: CustomScrollView(
-          controller: _scroll,
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(40, 20, 40, 0),
-              sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Transform.translate(
-                      offset: const Offset(-12, 0),
-                      child: Tap(
-                        onTap: _back,
-                        autofocus: true,
-                        hover: Ink.soft,
-                        height: 44,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 10,
-                          children: [
-                            const MarkIcon(Mark.back, size: 15, color: Ink.dim),
-                            Text(
-                              'All stashes',
-                              style: Type.ui(weight: FontWeight.w600, color: Ink.dim),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      s.name,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: Type.display(28, color: Ink.ink),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(_about(s), style: Type.ui(size: 15, color: Ink.dim)),
-                    const SizedBox(height: 18),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [for (final (i, e) in _menu(s).indexed) PaperButton(e.title, solid: i == 0, onTap: able ? e.onTap : null)],
-                    ),
-                    const SizedBox(height: 18),
-                    if (files != null) FileTabs(files: files, open: diff?.path, all: _allFiles, onOpen: _show, onAll: () => setState(() => _allFiles = !_allFiles)),
-                  ],
-                ),
-              ),
-            ),
-            if (_allFiles && files != null)
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 8),
-                sliver: SliverFixedExtentList.builder(
-                  itemExtent: 40,
-                  itemCount: files.length,
-                  itemBuilder: (_, i) => FileLine(files[i], on: files[i].path == diff?.path, onTap: () => _show(files[i].path)),
-                ),
-              )
-            else ...[
-              const SliverPadding(
-                padding: EdgeInsets.only(top: 14, bottom: 6),
-                sliver: SliverToBoxAdapter(
-                  child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),
-                ),
-              ),
-              if (_trouble ?? (files != null && files.isEmpty ? 'There are no changed files in it.' : null) case final text?)
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(40, 12, 40, 0),
-                  sliver: SliverToBoxAdapter(
-                    child: Text(text, style: Type.ui(color: Ink.dim)),
-                  ),
-                )
-              else if (diff != null)
-                DiffLines(
-                  diff: diff,
-                  sideways: _sideways,
-                  onAll: () => _show(diff.path, all: true),
-                  pictures: () => desk.session.stashPictures(id: s.id, path: diff.path),
-                ),
-            ],
-            const SliverPadding(padding: EdgeInsets.only(bottom: 32)),
-          ],
-        ),
-      ),
+    final able = desk.busy == null && !desk.merging;
+    return Inside(
+      shell: shell,
+      key: ValueKey(s.id),
+      back: 'All stashes',
+      onBack: _back,
+      title: s.name,
+      about: _about(s),
+      buttons: [for (final (i, e) in _menu(s).indexed) PaperButton(e.title, solid: i == 0, onTap: able ? e.onTap : null)],
+      files: () => desk.session.stashFiles(id: s.id),
+      diff: (path, {required all, required loose}) => desk.session.stashDiff(id: s.id, path: path, all: all, loose: loose),
+      pictures: (path) => desk.session.stashPictures(id: s.id, path: path),
     );
   }
 }

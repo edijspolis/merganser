@@ -33,7 +33,7 @@ class Settings {
   /// The repository that was open last, to start with next time.
   String? last;
   String? cloneInto;
-  bool sideBySide = false, stillWater = false;
+  bool sideBySide = false, ignoreSpaces = false, stillWater = false;
 
   /// Unfinished commit messages by repository.
   final drafts = <String, String>{};
@@ -47,6 +47,7 @@ class Settings {
       last = all['last'] as String?;
       cloneInto = all['cloneInto'] as String?;
       sideBySide = all['sideBySide'] == true;
+      ignoreSpaces = all['ignoreSpaces'] == true;
       stillWater = all['stillWater'] == true;
       drafts.addAll((all['drafts'] as Map? ?? {}).cast<String, String>());
     } on FileSystemException {
@@ -72,6 +73,7 @@ class Settings {
     'last': last,
     'cloneInto': cloneInto,
     'sideBySide': sideBySide,
+    'ignoreSpaces': ignoreSpaces,
     'stillWater': stillWater,
     'drafts': drafts,
   });

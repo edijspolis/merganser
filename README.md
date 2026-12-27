@@ -10,6 +10,9 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   them. The button is on every commit that no server has yet.
 - **Move a branch** to any commit (reset). What the commits after it changed can stay as uncommitted files, and your own
   uncommitted work is never overwritten.
+- **Lost commits**: find commits that are on no branch any more, after a reset, an amend or a deleted branch, look at them
+  and bring them back. Deleted stashes, too.
+- **Diffs** mark the words that changed within a line, in one column or side by side, and can ignore spaces.
 - **Changes**: tick files, or click single lines to leave them out, then commit.
   Or amend the last commit: change its message, or add the ticked files to it.
 - **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.

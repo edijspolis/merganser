@@ -16,7 +16,7 @@ fn sum(b: &Bench, path: &str) -> FileSum {
 /// Throws away the changed lines with these texts.
 fn drop(b: &Bench, path: &str, texts: &[&str]) -> Undo {
     let sum = sum(b, path);
-    let d = status::file(&b.repo, &sum, true).unwrap();
+    let d = status::file(&b.repo, &sum, true, false).unwrap();
     let changed = d.lines.iter().filter(|l| matches!(l.kind, LineKind::Added | LineKind::Removed));
     let which: Vec<u32> = changed.enumerate().filter(|(_, l)| texts.contains(&format!("{}{}", if l.kind == LineKind::Added { "+" } else { "-" }, l.text).as_str())).map(|(n, _)| n as u32).collect();
     assert_eq!(which.len(), texts.len());
@@ -160,19 +160,19 @@ fn gives_both_versions_of_a_picture() {
     b.write("a.png", png(2));
     b.write("data.bin", b"\0\x02");
     let s = sum(&b, "a.png");
-    let d = status::file(&b.repo, &s, false).unwrap();
+    let d = status::file(&b.repo, &s, false, false).unwrap();
     assert!(d.picture && d.note.is_some());
     assert_eq!(status::versions(&b.repo, &s).unwrap(), (Some(png(1)), Some(png(2))));
-    assert!(!status::file(&b.repo, &sum(&b, "data.bin"), false).unwrap().picture);
+    assert!(!status::file(&b.repo, &sum(&b, "data.bin"), false, false).unwrap().picture);
     b.write("a.png", png(3));
-    assert_ne!(status::file(&b.repo, &s, false).unwrap().stamp, d.stamp);
+    assert_ne!(status::file(&b.repo, &s, false, false).unwrap().stamp, d.stamp);
     // it can still be committed as a whole
     commit::commit(&b.repo, &[b.pick("a.png", &[])], "Second").unwrap();
 
     let lib = b.repo.gix().unwrap();
     let id = |s: &str| gix::ObjectId::from_hex(s.as_bytes()).unwrap();
     let (first, second) = (id(&first), id(&b.git(&["rev-parse", "HEAD"])));
-    assert!(diff::in_commit(&lib, second, "a.png", false).unwrap().picture);
+    assert!(diff::in_commit(&lib, second, "a.png", false, false).unwrap().picture);
     assert_eq!(diff::versions(&lib, second, "a.png").unwrap(), (Some(png(1)), Some(png(3))));
     assert_eq!(diff::versions(&lib, first, "a.png").unwrap(), (None, Some(png(1))));
 

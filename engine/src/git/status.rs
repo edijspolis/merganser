@@ -216,9 +216,13 @@ fn committed(repo: &Repo, path: &str) -> Outcome<Option<Vec<u8>>> {
     Ok(Some(blob.data))
 }
 
-pub fn file(repo: &Repo, sum: &FileSum, all: bool) -> Outcome<FileDiff> {
-    let s = seen(repo, sum)?;
-    let (lines, hidden, widest) = diff::lines_of(&sum.path, &s.hunks, s.old.as_deref(), s.new.as_deref(), all);
+pub fn file(repo: &Repo, sum: &FileSum, all: bool, loose: bool) -> Outcome<FileDiff> {
+    let mut s = seen(repo, sum)?;
+    if loose && s.note.is_none() && s.old.is_some() && s.new.is_some() {
+        s.hunks = diff::compare_loose(s.old.as_deref().unwrap_or_default(), s.new.as_deref().unwrap_or_default());
+        s.note = s.hunks.is_empty().then(|| diff::ONLY_SPACES.into());
+    }
+    let (lines, hidden, widest) = diff::lines_of(&sum.path, &s.hunks, s.old.as_deref(), s.new.as_deref(), all, loose);
     Ok(FileDiff { path: sum.path.clone(), old_path: sum.old_path.clone(), kind: sum.kind, lines, hidden, widest, note: s.note, picture: s.picture.is_some(), stamp: s.picture.unwrap_or_else(|| diff::stamp(&s.hunks)) })
 }
 

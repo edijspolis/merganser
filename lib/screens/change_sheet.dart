@@ -6,6 +6,7 @@ import '../engine/api/types.dart';
 import '../look/code.dart';
 import '../look/ink.dart';
 import '../look/menu.dart';
+import '../look/split.dart';
 import '../look/tap.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
@@ -44,33 +45,15 @@ class _ChangeSheetState extends State<ChangeSheet> {
     super.dispose();
   }
 
-  static bool _changed(DiffLine l) => l.state == LineState.added || l.state == LineState.removed;
-
   void _read(DiffInfo diff) {
     if (identical(diff, _diff)) return;
     _diff = diff;
     var n = 0, most = 0;
-    _count = [for (final l in diff.lines) _changed(l) ? n++ : -1];
-    final lines = diff.lines, pairs = <(int?, int?)>[];
-    for (var i = 0; i < lines.length;) {
-      most = max(most, max(lines[i].oldNo, lines[i].newNo));
-      if (!_changed(lines[i])) {
-        pairs.add((i, i));
-        i++;
-        continue;
-      }
-      final gone = <int>[], came = <int>[];
-      while (i < lines.length && lines[i].state == LineState.removed) {
-        gone.add(i++);
-      }
-      while (i < lines.length && lines[i].state == LineState.added) {
-        came.add(i++);
-      }
-      for (var k = 0; k < max(gone.length, came.length); k++) {
-        pairs.add((k < gone.length ? gone[k] : null, k < came.length ? came[k] : null));
-      }
+    _count = [for (final l in diff.lines) isChanged(l) ? n++ : -1];
+    for (final l in diff.lines) {
+      most = max(most, max(l.oldNo, l.newNo));
     }
-    _pairs = pairs;
+    _pairs = pairUp(diff.lines);
     _digits = '$most'.length;
   }
 
@@ -82,10 +65,10 @@ class _ChangeSheetState extends State<ChangeSheet> {
     if (desk.busy != null) return;
     final lines = diff.lines, ticks = desk.ticksOf(change), added = lines[at].state == LineState.added;
     var first = at, last = at;
-    while (first > 0 && _changed(lines[first - 1])) {
+    while (first > 0 && isChanged(lines[first - 1])) {
       first--;
     }
-    while (last < lines.length - 1 && _changed(lines[last + 1])) {
+    while (last < lines.length - 1 && isChanged(lines[last + 1])) {
       last++;
     }
     final around = last - first + 1, out = ticks.on ? ticks.out.length : 0;
@@ -125,16 +108,16 @@ class _ChangeSheetState extends State<ChangeSheet> {
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
     if (diff != null) _read(diff);
-    final split = widget.shell.settings.sideBySide;
+    final split = widget.shell.settings.sideBySide, loose = desk.changeLoose?.path == change.file.path ? desk.changeLoose : null;
     return SidewaysArea(
       sideways: _sideways,
-      on: diff?.note == null,
+      on: !split && (loose ?? diff)?.note == null,
       child: CustomScrollView(
         controller: _scroll,
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(40, 96, 40, 26),
-            sliver: SliverToBoxAdapter(child: _about(context, change, diff, split)),
+            sliver: SliverToBoxAdapter(child: _about(context, change, diff, split, loose: loose != null)),
           ),
           const SliverPadding(
             padding: EdgeInsets.only(bottom: 6),
@@ -142,18 +125,29 @@ class _ChangeSheetState extends State<ChangeSheet> {
               child: SizedBox(height: 1.5, child: ColoredBox(color: Ink.hairline)),
             ),
           ),
-          if (diff != null) ..._lines(change, diff, split),
+          if (loose != null && diff != null && diff.note == null)
+            DiffLines(
+              diff: loose,
+              sideways: _sideways,
+              split: split,
+              onAll: () => desk.showChange(diff.path, all: true),
+              pictures: () => desk.session.changePictures(file: change.file),
+            )
+          else if (diff != null)
+            ..._lines(change, diff, split),
           const SliverPadding(padding: EdgeInsets.only(bottom: 40)),
         ],
       ),
     );
   }
 
-  Widget _about(BuildContext context, ChangeInfo change, DiffInfo? diff, bool split) {
+  Widget _about(BuildContext context, ChangeInfo change, DiffInfo? diff, bool split, {required bool loose}) {
     final f = change.file, ticks = desk.ticksOf(change), all = diff == null || diff.note != null ? 0 : ticks.lines.length;
     final kept = !ticks.on ? 0 : all - ticks.out.length;
     final says = diff == null
         ? ''
+        : loose && all > 0
+        ? '${grouped(kept)} of ${plural(all, 'changed line')} included. To pick single lines, stop ignoring spaces.'
         : diff.hidden > 0
         ? '${plural(f.added + f.removed, 'changed line')}. Click a line to leave it out${_canTake(change) ? ', right-click to throw it away' : ''}.'
         : all == 0
@@ -216,6 +210,22 @@ class _ChangeSheetState extends State<ChangeSheet> {
                 ),
               ),
             if (diff?.note == null)
+              Tap(
+                onTap: () => widget.shell.showDiffs(ignoreSpaces: !loose),
+                selected: loose,
+                color: loose ? Ink.soft : null,
+                hover: Ink.soft,
+                line: loose ? Ink.plus : null,
+                height: 44,
+                center: true,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                tip: 'Lines that differ only in spaces count as the same',
+                child: Text(
+                  'Ignore spaces',
+                  style: Type.ui(weight: FontWeight.w600, color: Ink.plus),
+                ),
+              ),
+            if (diff?.note == null)
               Semantics(
                 container: true,
                 explicitChildNodes: true,
@@ -233,11 +243,7 @@ class _ChangeSheetState extends State<ChangeSheet> {
   }
 
   Widget _way(String text, bool on, bool split) => Tap(
-    onTap: () => setState(() {
-      widget.shell.settings
-        ..sideBySide = split
-        ..save();
-    }),
+    onTap: () => widget.shell.showDiffs(sideBySide: split),
     selected: on,
     color: on ? const Color(0xffffffff) : null,
     radius: 13,
@@ -275,7 +281,7 @@ class _ChangeSheetState extends State<ChangeSheet> {
           itemBuilder: (_, i) {
             final (a, b) = _pairs[i];
             if (a != null && lines[a].state == LineState.gap) return SizedBox(height: 32, child: GapLine(lines[a].text, height: 32, indent: 48));
-            Widget half(int? n, bool old) => _Half(
+            Widget half(int? n, bool old) => SplitHalf(
               line: n == null ? null : lines[n],
               old: old,
               digits: _digits,
@@ -283,16 +289,7 @@ class _ChangeSheetState extends State<ChangeSheet> {
               onTap: n == null || _count[n] < 0 ? null : () => desk.flipLine(_count[n]),
               onRightTap: n == null ? null : (at) => _menu(change, diff, n, at),
             );
-            return IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: half(a, true)),
-                  Container(width: 1.5, color: Ink.hairline),
-                  Expanded(child: half(b, false)),
-                ],
-              ),
-            );
+            return SplitRow(half(a, true), half(b, false));
           },
         )
       else
@@ -317,14 +314,6 @@ class _ChangeSheetState extends State<ChangeSheet> {
     ];
   }
 }
-
-Color _tint(LineState s, bool taken) => !taken
-    ? const Color(0x00f6f8f4)
-    : switch (s) {
-        LineState.added => Ink.added,
-        LineState.removed => Ink.removed,
-        _ => const Color(0x00f6f8f4),
-      };
 
 /// A line of a unified diff with a box to tick.
 class _TickLine extends StatelessWidget {
@@ -389,7 +378,11 @@ class _TickLine extends StatelessWidget {
           child: SidewaysLine(
             sideways: sideways,
             child: Text.rich(
-              codeSpan(line, taken ? style : style.copyWith(decoration: TextDecoration.lineThrough, decorationColor: Ink.dim)),
+              codeSpan(
+                line,
+                taken ? style : style.copyWith(decoration: TextDecoration.lineThrough, decorationColor: Ink.dim),
+                marks: taken,
+              ),
               softWrap: false,
               maxLines: 1,
               textScaler: TextScaler.noScaling,
@@ -404,62 +397,9 @@ class _TickLine extends StatelessWidget {
       onRightTap: onRightTap,
       inset: true,
       radius: 0,
-      color: _tint(line.state, taken),
-      hover: taken ? Color.lerp(_tint(line.state, true), sign, .12) : Ink.soft,
+      color: taken ? lineTint(line.state) : null,
+      hover: taken ? Color.lerp(lineTint(line.state), sign, .12) : Ink.soft,
       label: '${added ? 'Added' : 'Removed'}, ${taken ? 'included' : 'left out'}: ${line.text}',
-      selected: taken,
-      child: Opacity(opacity: taken ? 1 : .66, child: row),
-    );
-  }
-}
-
-/// One side of a line that is shown next to the other.
-class _Half extends StatelessWidget {
-  const _Half({required this.line, required this.old, required this.digits, required this.taken, required this.onTap, required this.onRightTap});
-  final DiffLine? line;
-  final bool old, taken;
-  final int digits;
-  final VoidCallback? onTap;
-  final void Function(Offset at)? onRightTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = line;
-    if (l == null) return const ColoredBox(color: Ink.blank, child: SizedBox(height: 32));
-    final style = Type.mono(14, height: 32 / 14), n = old ? l.oldNo : l.newNo;
-    final row = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: max(36, 8 + digits * 14 * codeWidth),
-          child: Text(
-            n == 0 ? '' : '$n',
-            textAlign: TextAlign.right,
-            style: style.copyWith(color: Ink.number),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Text.rich(
-              codeSpan(l, taken ? style : style.copyWith(decoration: TextDecoration.lineThrough, decorationColor: Ink.dim)),
-              textScaler: TextScaler.noScaling,
-            ),
-          ),
-        ),
-      ],
-    );
-    if (onTap == null) return row;
-    final sign = l.state == LineState.added ? Ink.plus : Ink.minus;
-    return Tap(
-      onTap: onTap,
-      onRightTap: onRightTap,
-      inset: true,
-      radius: 0,
-      color: _tint(l.state, taken),
-      hover: taken ? Color.lerp(_tint(l.state, true), sign, .12) : Ink.soft,
-      label: '${l.state == LineState.added ? 'Added' : 'Removed'}, ${taken ? 'included' : 'left out'}: ${l.text}',
       selected: taken,
       child: Opacity(opacity: taken ? 1 : .66, child: row),
     );

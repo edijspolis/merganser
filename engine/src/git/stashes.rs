@@ -27,6 +27,11 @@ impl Stash {
         on.strip_prefix("On ").or(on.strip_prefix("WIP on ")).filter(|b| !b.starts_with('('))
     }
 
+    /// Both of these.
+    pub(super) fn told(&self) -> (Option<String>, String) {
+        (self.branch().map(Into::into), self.name())
+    }
+
     /// What it is called. Those without a name are told by the commit they were made on.
     pub fn name(&self) -> String {
         match self.raw.split_once(": ") {
@@ -100,10 +105,10 @@ pub fn count(lib: &gix::Repository, id: ObjectId) -> Outcome<usize> {
 }
 
 /// What a stash does to one file.
-pub fn in_stash(lib: &gix::Repository, id: ObjectId, path: &str, all: bool) -> Outcome<FileDiff> {
+pub fn in_stash(lib: &gix::Repository, id: ObjectId, path: &str, all: bool, loose: bool) -> Outcome<FileDiff> {
     match untracked(lib, id)? {
-        Some(extra) if !diff::paths(lib, id)?.iter().any(|p| p == path) => diff::in_commit(lib, extra, path, all),
-        _ => diff::in_commit(lib, id, path, all),
+        Some(extra) if !diff::paths(lib, id)?.iter().any(|p| p == path) => diff::in_commit(lib, extra, path, all, loose),
+        _ => diff::in_commit(lib, id, path, all, loose),
     }
 }
 

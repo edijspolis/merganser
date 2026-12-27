@@ -179,6 +179,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileStep dco_decode_file_step(dynamic raw);
 
   @protected
+  GoneCommit dco_decode_gone_commit(dynamic raw);
+
+  @protected
+  GoneLine dco_decode_gone_line(dynamic raw);
+
+  @protected
+  GoneWhy dco_decode_gone_why(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -228,6 +237,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileStep> dco_decode_list_file_step(dynamic raw);
+
+  @protected
+  List<GoneCommit> dco_decode_list_gone_commit(dynamic raw);
+
+  @protected
+  List<GoneLine> dco_decode_list_gone_line(dynamic raw);
 
   @protected
   List<LineOrigin> dco_decode_list_line_origin(dynamic raw);
@@ -539,6 +554,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileStep sse_decode_file_step(SseDeserializer deserializer);
 
   @protected
+  GoneCommit sse_decode_gone_commit(SseDeserializer deserializer);
+
+  @protected
+  GoneLine sse_decode_gone_line(SseDeserializer deserializer);
+
+  @protected
+  GoneWhy sse_decode_gone_why(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -592,6 +616,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileStep> sse_decode_list_file_step(SseDeserializer deserializer);
+
+  @protected
+  List<GoneCommit> sse_decode_list_gone_commit(SseDeserializer deserializer);
+
+  @protected
+  List<GoneLine> sse_decode_list_gone_line(SseDeserializer deserializer);
 
   @protected
   List<LineOrigin> sse_decode_list_line_origin(SseDeserializer deserializer);
@@ -926,6 +956,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_file_step(FileStep self, SseSerializer serializer);
 
   @protected
+  void sse_encode_gone_commit(GoneCommit self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_gone_line(GoneLine self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_gone_why(GoneWhy self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -993,6 +1032,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_file_step(List<FileStep> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_gone_commit(
+    List<GoneCommit> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_gone_line(List<GoneLine> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_line_origin(

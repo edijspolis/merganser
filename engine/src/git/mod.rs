@@ -5,6 +5,7 @@ pub mod conflict;
 pub mod diff;
 pub mod fault;
 pub mod files;
+pub mod gone;
 pub mod graph;
 pub mod history;
 pub mod keys;
@@ -20,5 +21,6 @@ pub mod stashes;
 pub mod status;
 pub mod tags;
 pub mod tidy;
+pub mod words;
 
 pub use fault::{Fault, FaultKind, Outcome};

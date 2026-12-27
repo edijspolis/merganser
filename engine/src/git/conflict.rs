@@ -135,7 +135,7 @@ impl ClashFile {
                     (text[at - len..at].encode_utf16().count() as u32) << 3 | kind as u32
                 });
                 let spans = spans.collect();
-                Line { kind: LineKind::Same, old_no: 0, new_no: 0, text, spans }
+                Line { kind: LineKind::Same, old_no: 0, new_no: 0, text, spans, marks: Vec::new(), mate: 0 }
             };
             lines.iter().map(one).collect()
         };

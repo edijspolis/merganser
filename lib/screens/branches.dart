@@ -12,6 +12,7 @@ import '../model/shell.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
 import 'history.dart';
+import 'recover.dart';
 import 'remotes.dart';
 import 'tags.dart';
 
@@ -202,6 +203,7 @@ class _BranchesState extends State<_Branches> {
                   if (desk.state.head != null) PaperButton('New branch', onTap: () => _close(shell.askBranch)),
                   PaperButton(desk.state.tags == 0 ? 'Tags' : plural(desk.state.tags, 'tag'), onTap: () => _close(() => showTags(context, shell))),
                   PaperButton(desk.state.remotes.isEmpty ? 'Remotes' : plural(desk.state.remotes.length, 'remote'), onTap: () => _close(() => showRemotes(context, shell))),
+                  PaperButton('Lost commits', onTap: () => _close(() => showRecover(context, shell))),
                   if (done > 0) PaperButton('Clean up $done merged', onTap: () => _close(shell.askCleanUp)),
                 ],
               ),

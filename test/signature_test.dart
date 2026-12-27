@@ -67,7 +67,8 @@ esac
       final row = find.bySemanticsLabel(RegExp('^The $word one, .*, $says'));
       expect(row, findsOneWidget);
       await lab.tap(row);
-      expect(find.bySemanticsLabel(says), findsOneWidget, reason: 'on the commit as well');
+      await lab.until(() => find.bySemanticsLabel(says).evaluate().isNotEmpty, '"$says" on the commit as well');
+      expect(find.bySemanticsLabel(says), findsOneWidget);
     }
     await lab.shot('signs-old');
     await lab.tap(find.bySemanticsLabel(RegExp('^The bad one')));

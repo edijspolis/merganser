@@ -73,17 +73,30 @@ class _FileStoryState extends State<_FileStory> {
   @override
   void initState() {
     super.initState();
+    shell.addListener(_ways);
     _load();
   }
 
   @override
   void dispose() {
+    shell.removeListener(_ways);
     // git may still be busy with a long story that nobody waits for any more
     if (identical(shell.desk, desk)) unawaited(desk.session.stopReading());
     for (final c in [_listScroll, _diffScroll, _blameScroll, _diffSideways, _blameSideways, _listFocus]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  late bool _loose = shell.settings.ignoreSpaces;
+
+  /// Shows the open change another way.
+  void _ways() {
+    final loose = shell.settings.ignoreSpaces, c = _change, d = _diff;
+    setState(() {});
+    if (loose == _loose) return;
+    _loose = loose;
+    if (c != null) unawaited(_open(c, all: d != null && d.hidden == 0 && d.lines.length > 4000, again: true));
   }
 
   /// Reads what the open side needs and doesn't have yet.
@@ -118,16 +131,17 @@ class _FileStoryState extends State<_FileStory> {
 
   static _Change _of(FileStep s) => (id: s.id, path: s.path, summary: s.summary, author: s.author, you: s.you, time: s.time);
 
-  Future<void> _open(_Change c, {bool all = false}) async {
+  Future<void> _open(_Change c, {bool all = false, bool again = false}) async {
+    final how = _loose;
     setState(() {
-      if (!all) _diff = null;
+      if (!all && !again) _diff = null;
       _change = c;
       _diffTrouble = null;
     });
     try {
-      final next = await desk.session.commitDiff(id: c.id, path: c.path, all: all);
-      if (!mounted || _change != c) return;
-      if (!all) {
+      final next = await desk.session.commitDiff(id: c.id, path: c.path, all: all, loose: how);
+      if (!mounted || _change != c || _loose != how) return;
+      if (!all && !again) {
         _diffSideways.to(0);
         if (_diffScroll.hasClients) _diffScroll.jumpTo(0);
       }
@@ -363,7 +377,7 @@ class _FileStoryState extends State<_FileStory> {
     return SelectionArea(
       child: SidewaysArea(
         sideways: _diffSideways,
-        on: diff?.note == null,
+        on: !shell.settings.sideBySide && diff?.note == null,
         child: CustomScrollView(
           controller: _diffScroll,
           slivers: [
@@ -384,6 +398,7 @@ class _FileStoryState extends State<_FileStory> {
                         children: [
                           if (desk.rowOf(c.id) != null) PaperButton('Show the whole commit', onTap: () => _show(c.id)),
                           PaperButton('Blame this version', onTap: () => _goTo(c.path, c.id, blaming: true)),
+                          if (!(diff?.picture ?? false)) DiffWays(shell),
                         ],
                       ),
                     ),
@@ -403,6 +418,7 @@ class _FileStoryState extends State<_FileStory> {
               DiffLines(
                 diff: diff,
                 sideways: _diffSideways,
+                split: shell.settings.sideBySide,
                 onAll: () => _open(c, all: true),
                 pictures: () => desk.session.commitPictures(id: c.id, path: c.path),
               ),

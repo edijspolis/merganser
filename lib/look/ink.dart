@@ -17,6 +17,9 @@ abstract final class Ink {
   // on paper
   static const paper = Color(0xfff6f8f4), ink = Color(0xff0a2a26), dim = Color(0xff4f6b65), number = Color(0xff4c645d);
   static const hairline = Color(0xffdbe4de), soft = Color(0xffe2ebe5), outline = Color(0xffb9c8c0), blank = Color(0xffedf2ed);
+
+  /// Behind the words that changed within such a line.
+  static const addedWord = Color(0xffaee6d4), removedWord = Color(0xffffc8b8);
   static const added = Color(0xffd0f0e6), removed = Color(0xffffddd3), plus = Color(0xff0b6a5c), minus = Color(0xffb32d13);
   static const open = Color(0xffffe39b), ourTint = Color(0xffffddd3), theirTint = Color(0xffdfe9e4);
 

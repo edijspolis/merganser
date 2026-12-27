@@ -92,14 +92,14 @@ class Decision {
 
 /// An open repository and everything the screens show of it.
 class Desk extends ChangeNotifier {
-  Desk._(this.session, this._look, this.say) : state = _look.state(), path = session.path(), name = session.name() {
+  Desk._(this.session, this._look, this.say, this.noSpaces) : state = _look.state(), path = session.path(), name = session.name() {
     selected = state.head;
   }
 
   /// Opens the repository around `path`. The newest commits are there at once, the rest follows.
-  static Future<Desk> open(String path, {required void Function(Message) say, bool watch = true}) async {
+  static Future<Desk> open(String path, {required void Function(Message) say, bool watch = true, bool loose = false}) async {
     final session = await openSession(path: path);
-    final desk = Desk._(session, await session.look(limit: 1500), say);
+    final desk = Desk._(session, await session.look(limit: 1500), say, loose);
     unawaited(desk._select(desk.selected));
     if (watch) desk._watch();
     return desk;
@@ -108,6 +108,15 @@ class Desk extends ChangeNotifier {
   final Session session;
   final String path, name;
   final void Function(Message) say;
+
+  /// Diffs are read as if there were no spaces.
+  bool noSpaces;
+
+  Future<void> ignoreSpaces(bool on) async {
+    if (noSpaces == on) return;
+    noSpaces = on;
+    await Future.wait([if (diff case final d? when info != null) openFile(d.path, all: d.hidden == 0 && d.lines.length > 4000), if (changes != null) _readChangeDiff().then((_) => _tell())]);
+  }
 
   /// Told when git doesn't know who is committing, with what to do once it does.
   void Function(VoidCallback again)? onNoIdentity;
@@ -362,10 +371,10 @@ class Desk extends ChangeNotifier {
 
   /// Shows the diff of one file of the selected commit.
   Future<void> openFile(String file, {bool all = false}) async {
-    final id = info!.id;
+    final id = info!.id, how = noSpaces;
     try {
-      final next = await session.commitDiff(id: id, path: file, all: all);
-      if (_gone || info?.id != id) return;
+      final next = await session.commitDiff(id: id, path: file, all: all, loose: how);
+      if (_gone || info?.id != id || noSpaces != how) return;
       diff = next;
       _tell();
     } on Problem catch (p) {
@@ -429,6 +438,9 @@ class Desk extends ChangeNotifier {
   final ticks = <String, Ticks>{};
   String? openChange;
   DiffInfo? changeDiff;
+
+  /// The same without changed spaces, while those are ignored. It is only for looking, as ticks count all lines.
+  DiffInfo? changeLoose;
   final message = TextEditingController();
 
   /// For looking only. What isn't known yet is left for [_readChanges] to decide.
@@ -467,15 +479,17 @@ class Desk extends ChangeNotifier {
   ChangeInfo? get opened => changes?.where((c) => c.file.path == openChange).firstOrNull;
 
   Future<void> _readChangeDiff({bool all = false}) async {
-    final c = opened;
+    final c = opened, how = noSpaces;
     if (c == null) {
-      changeDiff = null;
+      changeDiff = changeLoose = null;
       return;
     }
     try {
       final whole = all || (changeDiff?.path == c.file.path && changeDiff!.hidden == 0 && changeDiff!.lines.length > 4000);
-      final next = await session.changeDiff(file: c.file, all: whole);
-      if (_gone || openChange != c.file.path) return;
+      final next = await session.changeDiff(file: c.file, all: whole, loose: false);
+      final other = how ? await session.changeDiff(file: c.file, all: whole, loose: true) : null;
+      if (_gone || openChange != c.file.path || noSpaces != how) return;
+      changeLoose = other;
       // counting lines needs all of them
       if (next.hidden == 0) _ticksFor(c).follow(next);
       changeDiff = next;
@@ -798,6 +812,22 @@ class Desk extends ChangeNotifier {
       _report(p);
       return null;
     }
+  }
+
+  /// Commits that no branch, tag or server has any more. Going [deep] finds more, and can take a while.
+  Future<List<GoneLine>> gone({bool deep = false}) => session.gone(look: _look, deep: deep);
+
+  Future<CommitInfo> commitInfo(String id) => session.commitInfo(look: _look, id: id);
+
+  /// Puts a deleted stash back on the list.
+  Future<void> restoreStash(String id, String name) async {
+    if (_stuck()) return;
+    await _run('Working', () async {
+      await session.restoreStash(id: id);
+      await refresh();
+      final s = state.stashes.where((s) => s.id == id).firstOrNull;
+      say(Message('"$name" is with your stashes again', action: s == null ? null : 'Bring it back', onAction: s == null ? null : () => unstash(s)));
+    });
   }
 
   /// The newest commits of this branch that no server has, newest first.

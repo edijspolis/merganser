@@ -55,6 +55,16 @@ class Shell extends ChangeNotifier {
           Place.merge => Screen.merge,
         };
 
+  /// Chooses how diffs are shown, everywhere and from now on.
+  void showDiffs({bool? sideBySide, bool? ignoreSpaces}) {
+    settings
+      ..sideBySide = sideBySide ?? settings.sideBySide
+      ..ignoreSpaces = ignoreSpaces ?? settings.ignoreSpaces
+      ..save();
+    if (ignoreSpaces != null) unawaited(desk?.ignoreSpaces(ignoreSpaces));
+    _tell();
+  }
+
   void _tell() {
     if (!_gone) notifyListeners();
   }
@@ -196,11 +206,11 @@ class Shell extends ChangeNotifier {
   }
 
   /// Asks for the name of a new branch, which starts here or at another commit.
-  void askBranch({String? at, String? from}) => ask?.call(
+  void askBranch({String? at, String? from, String? name}) => ask?.call(
     Question(
       title: 'Name the new branch',
       note: 'It starts at ${from == null ? 'the last commit on ${desk!.hereName}' : '"$from"'}, and you switch to it.',
-      fields: const [('Name', '')],
+      fields: [('Name', name ?? '')],
       button: 'Start the branch',
       onDone: (answers, _) async {
         final name = answers.single.trim().replaceAll(RegExp(r'\s+'), '-');
@@ -530,7 +540,7 @@ class Shell extends ChangeNotifier {
     opening = path;
     _tell();
     try {
-      final next = await Desk.open(path, say: say, watch: watch);
+      final next = await Desk.open(path, say: say, watch: watch, loose: settings.ignoreSpaces);
       if (_gone) return next.dispose();
       desk
         ?..removeListener(_tell)

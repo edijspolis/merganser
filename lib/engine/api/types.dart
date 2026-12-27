@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `of`, `of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BlameInfo {
@@ -556,12 +556,20 @@ class DiffLine {
   /// Stretches of one colour, as `length << 3 | kind`.
   final Uint32List spans;
 
+  /// The words that changed, as start and end by turns.
+  final Uint32List marks;
+
+  /// The number of the other version of this line, on the other side, or 0.
+  final int mate;
+
   const DiffLine({
     required this.state,
     required this.oldNo,
     required this.newNo,
     required this.text,
     required this.spans,
+    required this.marks,
+    required this.mate,
   });
 
   @override
@@ -570,7 +578,9 @@ class DiffLine {
       oldNo.hashCode ^
       newNo.hashCode ^
       text.hashCode ^
-      spans.hashCode;
+      spans.hashCode ^
+      marks.hashCode ^
+      mate.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -581,7 +591,9 @@ class DiffLine {
           oldNo == other.oldNo &&
           newNo == other.newNo &&
           text == other.text &&
-          spans == other.spans;
+          spans == other.spans &&
+          marks == other.marks &&
+          mate == other.mate;
 }
 
 /// A branch that has to go.
@@ -728,6 +740,108 @@ class FileStep {
           state == other.state &&
           path == other.path &&
           oldPath == other.oldPath;
+}
+
+class GoneCommit {
+  final String id;
+  final String title;
+  final String author;
+  final bool you;
+  final PlatformInt64 time;
+
+  const GoneCommit({
+    required this.id,
+    required this.title,
+    required this.author,
+    required this.you,
+    required this.time,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      title.hashCode ^
+      author.hashCode ^
+      you.hashCode ^
+      time.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GoneCommit &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          author == other.author &&
+          you == other.you &&
+          time == other.time;
+}
+
+/// Lost commits that hang together.
+class GoneLine {
+  final GoneWhy why;
+
+  /// The branch they were on.
+  final String? branch;
+
+  /// When they got lost, as far as anyone knows.
+  final PlatformInt64 left;
+
+  /// What is lost, newest first. Of many, these are only the first ones.
+  final List<GoneCommit> commits;
+  final int count;
+
+  const GoneLine({
+    required this.why,
+    this.branch,
+    required this.left,
+    required this.commits,
+    required this.count,
+  });
+
+  @override
+  int get hashCode =>
+      why.hashCode ^
+      branch.hashCode ^
+      left.hashCode ^
+      commits.hashCode ^
+      count.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GoneLine &&
+          runtimeType == other.runtimeType &&
+          why == other.why &&
+          branch == other.branch &&
+          left == other.left &&
+          commits == other.commits &&
+          count == other.count;
+}
+
+/// How it came that no branch has a commit any more.
+enum GoneWhy {
+  /// It was amended, and this is how it was before.
+  amended,
+
+  /// The branch was rebased or cleaned up.
+  rewritten,
+
+  /// The branch was moved to another commit.
+  moved,
+
+  /// The branch was deleted.
+  deleted,
+
+  /// It was made while no branch was checked out.
+  loose,
+
+  /// Someone replaced the branch on the server.
+  replaced,
+
+  /// A stash that was deleted, or changes that were thrown away.
+  stash,
+  unknown,
 }
 
 enum JoinKind { nothing, done, clash }

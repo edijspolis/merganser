@@ -1,6 +1,6 @@
 use flutter_rust_bridge::frb;
 
-use crate::git::{commit, conflict, diff, fault, files, history, keys, library, remotes, repo, signs, stashes::Stash, status, tags};
+use crate::git::{commit, conflict, diff, fault, files, gone, history, keys, library, remotes, repo, signs, stashes::Stash, status, tags};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -284,6 +284,49 @@ pub struct MovedInfo {
     pub stashed: bool,
 }
 
+/// How it came that no branch has a commit any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoneWhy {
+    /// It was amended, and this is how it was before.
+    Amended,
+    /// The branch was rebased or cleaned up.
+    Rewritten,
+    /// The branch was moved to another commit.
+    Moved,
+    /// The branch was deleted.
+    Deleted,
+    /// It was made while no branch was checked out.
+    Loose,
+    /// Someone replaced the branch on the server.
+    Replaced,
+    /// A stash that was deleted, or changes that were thrown away.
+    Stash,
+    Unknown,
+}
+same_names!(gone::Why, GoneWhy, Amended, Rewritten, Moved, Deleted, Loose, Replaced, Stash, Unknown);
+
+#[derive(Debug, Clone)]
+pub struct GoneCommit {
+    pub id: String,
+    pub title: String,
+    pub author: String,
+    pub you: bool,
+    pub time: i64,
+}
+
+/// Lost commits that hang together.
+#[derive(Debug, Clone)]
+pub struct GoneLine {
+    pub why: GoneWhy,
+    /// The branch they were on.
+    pub branch: Option<String>,
+    /// When they got lost, as far as anyone knows.
+    pub left: i64,
+    /// What is lost, newest first. Of many, these are only the first ones.
+    pub commits: Vec<GoneCommit>,
+    pub count: u32,
+}
+
 /// A commit that no server has.
 #[derive(Debug, Clone)]
 pub struct LooseCommit {
@@ -555,11 +598,15 @@ pub struct DiffLine {
     pub text: String,
     /// Stretches of one colour, as `length << 3 | kind`.
     pub spans: Vec<u32>,
+    /// The words that changed, as start and end by turns.
+    pub marks: Vec<u32>,
+    /// The number of the other version of this line, on the other side, or 0.
+    pub mate: u32,
 }
 
 impl From<diff::Line> for DiffLine {
     fn from(l: diff::Line) -> Self {
-        DiffLine { state: l.kind.into(), old_no: l.old_no, new_no: l.new_no, text: l.text, spans: l.spans }
+        DiffLine { state: l.kind.into(), old_no: l.old_no, new_no: l.new_no, text: l.text, spans: l.spans, marks: l.marks, mate: l.mate }
     }
 }
 

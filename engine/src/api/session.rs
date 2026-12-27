@@ -7,7 +7,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, files, gone, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, Fault};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -118,9 +118,9 @@ impl Session {
         Ok(signs::check(&self.repo, &ids)?.into_iter().map(Into::into).collect())
     }
 
-    /// The diff of one file in a commit. Long ones are cut unless you ask for all of it.
-    pub fn commit_diff(&self, id: String, path: String, all: bool) -> Result<DiffInfo, Problem> {
-        Ok(diff::in_commit(&self.repo.gix()?, id_of(&id)?, &path, all)?.into())
+    /// The diff of one file in a commit. Long ones are cut unless you ask for all of it. With `loose`, spaces are ignored.
+    pub fn commit_diff(&self, id: String, path: String, all: bool, loose: bool) -> Result<DiffInfo, Problem> {
+        Ok(diff::in_commit(&self.repo.gix()?, id_of(&id)?, &path, all, loose)?.into())
     }
 
     pub fn commit_pictures(&self, id: String, path: String) -> Result<Pictures, Problem> {
@@ -181,8 +181,8 @@ impl Session {
         Ok(status::read(&self.repo)?.into())
     }
 
-    pub fn change_diff(&self, file: FileInfo, all: bool) -> Result<DiffInfo, Problem> {
-        Ok(status::file(&self.repo, &file.into(), all)?.into())
+    pub fn change_diff(&self, file: FileInfo, all: bool, loose: bool) -> Result<DiffInfo, Problem> {
+        Ok(status::file(&self.repo, &file.into(), all, loose)?.into())
     }
 
     pub fn change_pictures(&self, file: FileInfo) -> Result<Pictures, Problem> {
@@ -273,6 +273,19 @@ impl Session {
         let _turn = self.turn();
         let (undo, stashed) = ops::move_to(&self.repo, id_of(&head)?, id_of(&to)?, keep, stash_first)?;
         Ok(MovedInfo { undo: self.remember(undo), stashed: stashed.is_some() })
+    }
+
+    /// Commits that no branch, tag or server has any more, the latest first. With `deep`, git goes through all it has.
+    pub fn gone(&self, look: &Look, deep: bool) -> Result<Vec<GoneLine>, Problem> {
+        let commit = |c: gone::Gone| GoneCommit { id: c.id.to_string(), you: look.history.is_you(&c.email), title: c.title, author: c.author, time: c.time };
+        let line = |l: gone::Line| GoneLine { why: l.why.into(), branch: l.branch, left: l.left, commits: l.commits.into_iter().map(commit).collect(), count: l.count };
+        Ok(gone::find(&self.repo, deep)?.into_iter().map(line).collect())
+    }
+
+    /// Puts a deleted stash back on the list.
+    pub fn restore_stash(&self, id: String) -> Result<(), Problem> {
+        let _turn = self.turn();
+        Ok(gone::put_back_stash(&self.repo, id_of(&id)?)?)
     }
 
     /// The newest commits of this branch that no server has, newest first.
@@ -404,8 +417,8 @@ impl Session {
         ids.iter().map(|id| Ok(stashes::count(&lib, id_of(id)?).unwrap_or(0) as u32)).collect()
     }
 
-    pub fn stash_diff(&self, id: String, path: String, all: bool) -> Result<DiffInfo, Problem> {
-        Ok(stashes::in_stash(&self.repo.gix()?, id_of(&id)?, &path, all)?.into())
+    pub fn stash_diff(&self, id: String, path: String, all: bool, loose: bool) -> Result<DiffInfo, Problem> {
+        Ok(stashes::in_stash(&self.repo.gix()?, id_of(&id)?, &path, all, loose)?.into())
     }
 
     pub fn stash_pictures(&self, id: String, path: String) -> Result<Pictures, Problem> {

@@ -56,7 +56,7 @@ fn follows_a_file_through_its_names() {
     // every step can be looked at under the name it had
     let lib = b.repo.gix().unwrap();
     for s in &steps {
-        merganser_engine::git::diff::in_commit(&lib, s.id, &s.path, false).unwrap();
+        merganser_engine::git::diff::in_commit(&lib, s.id, &s.path, false, false).unwrap();
     }
     let (some, more) = all(None, 2);
     assert_eq!((some.as_slice(), more), (&steps[..2], true));

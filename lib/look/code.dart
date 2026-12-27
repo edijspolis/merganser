@@ -11,23 +11,33 @@ import 'ink.dart';
 /// Width of a character of the code font, as a share of its size.
 const codeWidth = .6;
 
-/// A line of code in its colours.
-TextSpan codeSpan(DiffLine line, TextStyle style) {
+/// A line of code in its colours. With [marks], the words that changed stand out.
+TextSpan codeSpan(DiffLine line, TextStyle style, {bool marks = true}) {
   const colors = Ink.code;
-  final text = line.text;
+  final text = line.text, marked = marks ? line.marks : const <int>[], behind = line.state == LineState.added ? Ink.addedWord : Ink.removedWord;
   final parts = <TextSpan>[];
-  var at = 0;
-  for (final span in line.spans) {
-    final end = min(at + (span >> 3), text.length);
-    parts.add(
-      TextSpan(
-        text: text.substring(at, end),
-        style: TextStyle(color: colors[span & 7]),
-      ),
-    );
-    at = end;
+  var at = 0, mark = 0;
+  void add(int end, Color? color) {
+    while (at < end) {
+      while (mark < marked.length && marked[mark + 1] <= at) {
+        mark += 2;
+      }
+      final on = mark < marked.length && marked[mark] <= at;
+      final next = mark == marked.length ? end : min(end, on ? marked[mark + 1] : marked[mark]);
+      parts.add(
+        TextSpan(
+          text: text.substring(at, next),
+          style: TextStyle(color: color, backgroundColor: on ? behind : null),
+        ),
+      );
+      at = next;
+    }
   }
-  parts.add(TextSpan(text: text.substring(at)));
+
+  for (final span in line.spans) {
+    add(min(at + (span >> 3), text.length), colors[span & 7]);
+  }
+  add(text.length, null);
   return TextSpan(
     style: style.copyWith(color: colors[0]),
     children: parts,

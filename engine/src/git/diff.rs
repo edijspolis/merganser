@@ -1,6 +1,7 @@
 //! Differences between two versions of a file, as lines ready to show or to turn back into a patch.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
 
 use gix::bstr::ByteSlice;
 use gix::diff::blob::{diff_with_slider_heuristics, sources::byte_lines, Algorithm, Diff, InternedInput};
@@ -11,7 +12,7 @@ use super::fault::unreadable;
 use super::history::History;
 use super::lex::{Lang, State};
 use super::signs::{self, SignKind};
-use super::Outcome;
+use super::{words, Outcome};
 
 /// Unchanged lines shown around a change.
 const CONTEXT: u32 = 3;
@@ -68,6 +69,10 @@ pub struct Line {
     pub text: String,
     /// Pairs of length and kind packed as `length << 3 | kind`, with lengths in UTF-16 units as Dart counts them.
     pub spans: Vec<u32>,
+    /// The words that changed, when this line has another version: start and end by turns, in the same units.
+    pub marks: Vec<u32>,
+    /// The number of that other version, on the other side. 0 when there is none.
+    pub mate: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -123,39 +128,86 @@ pub fn is_binary(bytes: &[u8]) -> bool {
 pub fn compare(old: &[u8], new: &[u8]) -> Vec<Hunk> {
     let input = InternedInput::new(byte_lines(old), byte_lines(new));
     let diff = diff_with_slider_heuristics(Algorithm::Histogram, &input);
-    let line = |kind, token| {
-        let bytes: &[u8] = input.interner[token];
+    hunks_of(diff.hunks().map(|h| (h.before, h.after)).collect(), &split(old), &split(new))
+}
+
+/// Compares two texts as if there were no spaces in them. Lines that only differ in those are shown as they are now.
+pub fn compare_loose(old: &[u8], new: &[u8]) -> Vec<Hunk> {
+    let bare = |line: &&[u8]| line.iter().copied().filter(|b| !b.is_ascii_whitespace()).collect::<Vec<u8>>();
+    let (old, new) = (split(old), split(new));
+    let mut input = InternedInput::default();
+    input.update_before(old.iter().map(bare));
+    input.update_after(new.iter().map(bare));
+    let diff = diff_with_slider_heuristics(Algorithm::Histogram, &input);
+    let mut places: Vec<Change> = diff.hunks().map(|h| (h.before, h.after)).collect();
+    for i in 0..places.len() {
+        let above = if i == 0 { (0, 0) } else { (places[i - 1].0.end, places[i - 1].1.end) };
+        let below = places.get(i + 1).map_or((old.len() as u32, new.len() as u32), |p| (p.0.start, p.1.start));
+        let (gone, came) = &mut places[i];
+        if gone.start == gone.end {
+            settle(came, gone, &new, &old, &input.after, (above.1, below.1));
+        } else if came.start == came.end {
+            settle(gone, came, &old, &new, &input.before, (above.0, below.0));
+        }
+    }
+    hunks_of(places, &old, &new)
+}
+
+/// Where lines changed, in the old text and in the new one.
+type Change = (Range<u32>, Range<u32>);
+
+/// When lines only came or only went, it is often just as true to say so of the ones a bit above or below. This picks
+/// the place where the lines that stay are the same to the last space.
+fn settle<T: PartialEq>(here: &mut Range<u32>, there: &mut Range<u32>, mine: &[&[u8]], other: &[&[u8]], bare: &[T], room: (u32, u32)) {
+    let exact = |a: u32, b: u32| mine[a as usize] == other[b as usize];
+    let same = |a: u32, b: u32| bare[a as usize] == bare[b as usize];
+    while here.start > room.0 && same(here.start - 1, here.end - 1) && !exact(here.start - 1, there.start - 1) && exact(here.end - 1, there.start - 1) {
+        (*here, *there) = (here.start - 1..here.end - 1, there.start - 1..there.start - 1);
+    }
+    while here.end < room.1 && same(here.start, here.end) && !exact(here.end, there.start) && exact(here.start, there.start) {
+        (*here, *there) = (here.start + 1..here.end + 1, there.start + 1..there.start + 1);
+    }
+}
+
+/// The lines of a text, with their line breaks.
+fn split(text: &[u8]) -> Vec<&[u8]> {
+    text.split_inclusive(|b| *b == b'\n').collect()
+}
+
+fn hunks_of(changes: Vec<Change>, old: &[&[u8]], new: &[&[u8]]) -> Vec<Hunk> {
+    let line = |kind, bytes: &[u8]| {
         let unfinished = !bytes.ends_with(b"\n");
         RawLine { kind, text: bytes.strip_suffix(b"\n").unwrap_or(bytes).to_vec(), unfinished }
     };
-    let total = input.before.len() as u32;
+    let total = old.len() as u32;
     let mut out: Vec<Hunk> = Vec::new();
     // where the last hunk stopped, in both files
     let (mut old_at, mut new_at) = (0u32, 0u32);
-    let same = |hunk: &mut Hunk, from: u32, to: u32| hunk.lines.extend((from..to).map(|i| line(LineKind::Same, input.before[i as usize])));
-    for h in diff.hunks() {
-        let gap = h.before.start - old_at;
+    // both sides have as many of these, so the new one is as far from there
+    let same = |hunk: &mut Hunk, from: u32, to: u32, there: u32| hunk.lines.extend((from..to).map(|i| line(LineKind::Same, new[(i - from + there) as usize])));
+    for (before, after) in changes {
+        let gap = before.start - old_at;
         // one or two lines are shown rather than hidden behind a row that says so
         let joined = !out.is_empty() && gap <= CONTEXT * 2 + 2;
         if joined {
-            same(out.last_mut().expect("not empty"), old_at, h.before.start);
+            same(out.last_mut().expect("not empty"), old_at, before.start, new_at);
         } else {
             if let Some(last) = out.last_mut() {
-                same(last, old_at, old_at + CONTEXT);
+                same(last, old_at, old_at + CONTEXT, new_at);
             }
             let lead = if out.is_empty() && gap <= CONTEXT + 2 { gap } else { gap.min(CONTEXT) };
-            let mut hunk = Hunk { old_start: h.before.start - lead + 1, new_start: new_at + gap - lead + 1, ..Default::default() };
-            hunk.inside = enclosing((0..h.before.start - lead).rev().map(|i| input.interner[input.before[i as usize]]));
-            same(&mut hunk, h.before.start - lead, h.before.start);
+            let mut hunk = Hunk { old_start: before.start - lead + 1, new_start: new_at + gap - lead + 1, ..Default::default() };
+            hunk.inside = enclosing((0..before.start - lead).rev().map(|i| old[i as usize]));
+            same(&mut hunk, before.start - lead, before.start, new_at + gap - lead);
             out.push(hunk);
         }
         let hunk = out.last_mut().expect("just pushed");
-        hunk.lines.extend(h.before.clone().map(|i| line(LineKind::Removed, input.before[i as usize])));
-        hunk.lines.extend(h.after.clone().map(|i| line(LineKind::Added, input.after[i as usize])));
-        (old_at, new_at) = (h.before.end, h.after.end);
+        hunk.lines.extend(before.clone().map(|i| line(LineKind::Removed, old[i as usize])));
+        hunk.lines.extend(after.clone().map(|i| line(LineKind::Added, new[i as usize])));
+        (old_at, new_at) = (before.end, after.end);
     }
     if let Some(last) = out.last_mut() {
-        same(last, old_at, (old_at + CONTEXT).min(total));
+        same(last, old_at, (old_at + CONTEXT).min(total), new_at);
     }
     // git counts an empty side from 0
     for h in &mut out {
@@ -197,8 +249,9 @@ fn count(old: &[u8], new: &[u8]) -> (u32, u32) {
     (diff.count_additions(), diff.count_removals())
 }
 
-/// Turns hunks into lines to show, coloured with the help of the whole files where we have them.
-pub fn lines_of(path: &str, hunks: &[Hunk], old: Option<&[u8]>, new: Option<&[u8]>, all: bool) -> (Vec<Line>, u32, u32) {
+/// Turns hunks into lines to show, coloured with the help of the whole files where we have them. With `loose`,
+/// spaces aren't marked as changed.
+pub fn lines_of(path: &str, hunks: &[Hunk], old: Option<&[u8]>, new: Option<&[u8]>, all: bool, loose: bool) -> (Vec<Line>, u32, u32) {
     let lang = Lang::of(path);
     let last = |side: fn(&Hunk) -> u32| hunks.last().map_or(0, |h| side(h) as usize + h.lines.len());
     let mut old_read = Reader::new(lang, old, last(|h| h.old_start));
@@ -211,7 +264,7 @@ pub fn lines_of(path: &str, hunks: &[Hunk], old: Option<&[u8]>, new: Option<&[u8
             continue;
         }
         if !out.is_empty() || o > 1 || n > 1 {
-            out.push(Line { kind: LineKind::Gap, old_no: 0, new_no: 0, text: hunk.inside.clone(), spans: Vec::new() });
+            out.push(Line { kind: LineKind::Gap, old_no: 0, new_no: 0, text: hunk.inside.clone(), spans: Vec::new(), marks: Vec::new(), mate: 0 });
         }
         let mut loose = State::Code;
         for (at, raw) in hunk.lines.iter().enumerate() {
@@ -228,10 +281,34 @@ pub fn lines_of(path: &str, hunks: &[Hunk], old: Option<&[u8]>, new: Option<&[u8
             o += (raw.kind != LineKind::Added) as u32;
             n += (raw.kind != LineKind::Removed) as u32;
             widest = widest.max(text.chars().count() as u32);
-            out.push(Line { kind: raw.kind, old_no, new_no, text, spans });
+            out.push(Line { kind: raw.kind, old_no, new_no, text, spans, marks: Vec::new(), mate: 0 });
         }
     }
+    mark(&mut out, loose);
     (out, hidden, widest)
+}
+
+/// Finds lines that were edited, and what is different about them.
+fn mark(lines: &mut [Line], loose: bool) {
+    let mut at = 0;
+    while at < lines.len() {
+        let run = |from: usize, kind| lines[from..].iter().take_while(|l| l.kind == kind).count();
+        let gone = run(at, LineKind::Removed);
+        let came = run(at + gone, LineKind::Added);
+        if gone > 0 && came > 0 {
+            let (old, new) = lines[at..at + gone + came].split_at_mut(gone);
+            let text = |side: &[Line]| side.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
+            let (a, b) = (text(old), text(new));
+            let (left, right) = words::edits(&a.split('\n').collect::<Vec<_>>(), &b.split('\n').collect::<Vec<_>>(), loose);
+            for (line, edit) in old.iter_mut().zip(left) {
+                (line.marks, line.mate) = (edit.marks, edit.mate.map_or(0, |m| new[m].new_no));
+            }
+            for (line, edit) in new.iter_mut().zip(right) {
+                (line.marks, line.mate) = (edit.marks, edit.mate.map_or(0, |m| old[m].old_no));
+            }
+        }
+        at += (gone + came).max(1);
+    }
 }
 
 /// Knows for every line of a file whether it starts inside a comment or string.
@@ -335,16 +412,21 @@ pub fn pictures(old: Option<&[u8]>, new: Option<&[u8]>) -> Option<u64> {
     Some(h.finish())
 }
 
+/// What to say when two versions have the same words, but not the same spaces.
+pub const ONLY_SPACES: &str = "Only spaces changed.";
+
 /// Puts a diff together from two whole files.
-pub fn whole(path: String, old_path: Option<String>, kind: ChangeKind, old: Option<Vec<u8>>, new: Option<Vec<u8>>, all: bool) -> FileDiff {
+pub fn whole(path: String, old_path: Option<String>, kind: ChangeKind, old: Option<Vec<u8>>, new: Option<Vec<u8>>, all: bool, loose: bool) -> FileDiff {
     let mut out = FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: blocked(old.as_deref(), new.as_deref()), picture: false, stamp: 0 };
     if out.note.is_none() {
-        let hunks = compare(old.as_deref().unwrap_or_default(), new.as_deref().unwrap_or_default());
-        (out.lines, out.hidden, out.widest) = lines_of(&out.path, &hunks, old.as_deref(), new.as_deref(), all);
+        let how = if loose { compare_loose } else { compare };
+        let hunks = how(old.as_deref().unwrap_or_default(), new.as_deref().unwrap_or_default());
+        (out.lines, out.hidden, out.widest) = lines_of(&out.path, &hunks, old.as_deref(), new.as_deref(), all, loose);
         out.stamp = stamp(&hunks);
         if hunks.is_empty() {
             out.note = Some(
                 match kind {
+                    _ if old.is_some() && new.is_some() && old != new => ONLY_SPACES,
                     ChangeKind::Renamed => "The file moved. Its content is the same.",
                     ChangeKind::Edited => "Only the file's permissions or type changed.",
                     _ => "The file is empty.",
@@ -459,7 +541,7 @@ pub fn detail(repo: &gix::Repository, history: Option<&History>, id: ObjectId) -
 }
 
 /// The diff of one file in a commit, against its first parent.
-pub fn in_commit(repo: &gix::Repository, id: ObjectId, path: &str, all: bool) -> Outcome<FileDiff> {
+pub fn in_commit(repo: &gix::Repository, id: ObjectId, path: &str, all: bool, loose: bool) -> Outcome<FileDiff> {
     let pair = pairs(repo, id)?.into_iter().find(|p| p.sum.path == path).ok_or_else(|| super::Fault::other("This commit doesn't change that file."))?;
     let FileSum { path, old_path, kind, .. } = pair.sum;
     if kind == ChangeKind::Submodule {
@@ -467,7 +549,7 @@ pub fn in_commit(repo: &gix::Repository, id: ObjectId, path: &str, all: bool) ->
         let note = format!("Points to another repository, from {} to {}.", short(pair.old), short(pair.new));
         return Ok(FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: Some(note), picture: false, stamp: 0 });
     }
-    Ok(whole(path, old_path, kind, blob(repo, pair.old)?, blob(repo, pair.new)?, all))
+    Ok(whole(path, old_path, kind, blob(repo, pair.old)?, blob(repo, pair.new)?, all, loose))
 }
 
 /// A file before and after a commit.
@@ -517,7 +599,7 @@ mod tests {
 
     #[test]
     fn lines_are_numbered_on_both_sides() {
-        let (lines, hidden, widest) = lines_of("a.ts", &compare(b"let a = 1;\nx\n", b"let b = 2;\n\tyy\nx\n"), None, None, false);
+        let (lines, hidden, widest) = lines_of("a.ts", &compare(b"let a = 1;\nx\n", b"let b = 2;\n\tyy\nx\n"), None, None, false, false);
         let nos: Vec<_> = lines.iter().map(|l| (l.kind, l.old_no, l.new_no)).collect();
         assert_eq!(nos, [(LineKind::Removed, 1, 0), (LineKind::Added, 0, 1), (LineKind::Added, 0, 2), (LineKind::Same, 2, 3)]);
         assert_eq!((hidden, widest, lines[2].text.as_str()), (0, 10, "    yy"));
@@ -528,9 +610,26 @@ mod tests {
     fn a_comment_opened_far_above_still_counts() {
         let old = format!("/*\n{}*/\nlet a = 1;\n", "words\n".repeat(20));
         let new = old.replacen("words\nwords\n*/", "words\nreturn\n*/", 1);
-        let (lines, ..) = lines_of("a.ts", &compare(old.as_bytes(), new.as_bytes()), Some(old.as_bytes()), Some(new.as_bytes()), false);
+        let (lines, ..) = lines_of("a.ts", &compare(old.as_bytes(), new.as_bytes()), Some(old.as_bytes()), Some(new.as_bytes()), false, false);
         let changed = lines.iter().find(|l| l.kind == LineKind::Added).unwrap();
         assert_eq!(changed.spans, [6 << 3 | 2]);
+    }
+
+    #[test]
+    fn spaces_can_be_ignored() {
+        let (old, new) = (b"if a {\ngo( 1 );\n}\nend\n" as &[u8], b"if a {\n\tif b {\n\t\tgo(1);\n\t}\n}\nend\nstop\n" as &[u8]);
+        assert_eq!(text(&compare_loose(old, new)), "@1,1@\n if a {\n+\tif b {\n \t\tgo(1);\n+\t}\n }\n end\n+stop\n");
+        assert_eq!(text(&compare_loose(b"{\n\t{\n\t}\n}\n", b"{\n}\n")), "@1,1@\n {\n-\t{\n-\t}\n }\n");
+        assert!(compare_loose(b"a  b\r\nc", b"ab\n c\n").is_empty());
+        let said = |new: &[u8]| whole("a".into(), None, ChangeKind::Edited, Some(b"a b".to_vec()), Some(new.to_vec()), false, true).note;
+        assert_eq!((said(b"a  b"), said(b"a c")), (Some(ONLY_SPACES.to_string()), None));
+    }
+
+    #[test]
+    fn edited_lines_know_each_other() {
+        let (lines, ..) = lines_of("a", &compare(b"x\nlead is 15\n", b"x\nnew\nlead is 40\n"), None, None, false, false);
+        let all: Vec<_> = lines.iter().map(|l| (l.old_no, l.new_no, l.mate, l.marks.clone())).collect();
+        assert_eq!(all, [(1, 1, 0, vec![]), (2, 0, 3, vec![8, 10]), (0, 2, 0, vec![]), (0, 3, 2, vec![8, 10])]);
     }
 
     #[test]

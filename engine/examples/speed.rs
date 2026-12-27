@@ -36,7 +36,7 @@ fn main() {
     time(&format!("a commit with {} files", d.files.len()), t);
     if let Some(f) = d.files.first() {
         let t = Instant::now();
-        diff::in_commit(&git, g.ids[0], &f.path, false).unwrap();
+        diff::in_commit(&git, g.ids[0], &f.path, false, false).unwrap();
         time("one of its diffs", t);
     }
     let t = Instant::now();

@@ -47,7 +47,7 @@ void main() {
     await lab.rest();
     await lab.tap('Gust warnings');
     await lab.shot('stash-inside');
-    await lab.tap('notes.txt');
+    await lab.tap(find.text('notes.txt').first);
     expect(find.textContaining('ask Mara', findRichText: true), findsWidgets);
     // Escape goes one step back at a time
     await t.sendKeyEvent(LogicalKeyboardKey.escape);

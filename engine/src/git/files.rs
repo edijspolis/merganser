@@ -110,7 +110,7 @@ pub fn blame(repo: &Repo, path: &str, at: Option<ObjectId>, all: bool, stop: &St
     let text = raw.join(&b'\n');
     let lines = raw.iter().map(|t| RawLine { kind: LineKind::Same, text: t.to_vec(), unfinished: false }).collect();
     let hunk = Hunk { old_start: 1, new_start: 1, lines, inside: String::new() };
-    let (lines, hidden, widest) = diff::lines_of(path, &[hunk], None, Some(&text), all);
+    let (lines, hidden, widest) = diff::lines_of(path, &[hunk], None, Some(&text), all, false);
     from.truncate(lines.len());
     let note = lines.is_empty().then(|| "The file is empty.".to_string());
     Ok(Blame { origins, lines, from, hidden, widest, note })

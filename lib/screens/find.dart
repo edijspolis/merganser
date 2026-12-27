@@ -17,6 +17,7 @@ import 'branches.dart';
 import 'commit_sheet.dart';
 import 'file_sheet.dart';
 import 'history.dart';
+import 'recover.dart';
 import 'remotes.dart';
 import 'stashes.dart';
 import 'tags.dart';
@@ -134,6 +135,7 @@ class _FindState extends State<_Find> {
         if (d.here case final here? when !here.main && !d.merging)
           for (final b in others)
             if (b.fresh > 0) _Item('Rebase ${here.name} onto ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.rebaseOnto(b)),
+        if (words.isNotEmpty) _Item('Find lost commits', 'Action', () => showRecover(context, shell), also: 'recover restore undo reflog deleted branch stash back missing'),
         if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
         if (d.state.head != null) _Item('Tag the last commit', 'Action', shell.askTag, also: 'new create version release'),
         if (d.state.tags > 0 && words.isNotEmpty) _Item('Look at ${plural(d.state.tags, 'tag')}', 'Action', () => showTags(context, shell), also: 'all list tags'),
@@ -151,6 +153,15 @@ class _FindState extends State<_Find> {
     all.addAll([
       _Item('Open another repository', 'Action', shell.showLibrary),
       _Item('Open a folder', 'Action', shell.chooseFolder),
+      if (d != null && words.isNotEmpty) ...[
+        _Item(shell.settings.sideBySide ? 'Show changes unified' : 'Show changes side by side', 'Action', () => shell.showDiffs(sideBySide: !shell.settings.sideBySide), also: 'diff split view'),
+        _Item(
+          shell.settings.ignoreSpaces ? 'Show changed spaces' : 'Ignore spaces in changes',
+          'Action',
+          () => shell.showDiffs(ignoreSpaces: !shell.settings.ignoreSpaces),
+          also: 'diff whitespace view',
+        ),
+      ],
       if (words.isNotEmpty)
         _Item(motion.still ? 'Let the water flow' : 'Still the water', 'Action', () {
           shell.settings.stillWater = motion.still = !motion.still;

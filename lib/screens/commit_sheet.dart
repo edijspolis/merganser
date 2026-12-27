@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart' hide Ink;
 import '../engine/api/types.dart';
 import '../look/code.dart';
 import '../look/ink.dart';
+import '../look/menu.dart';
+import '../look/split.dart';
 import '../look/tap.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
@@ -64,7 +66,7 @@ class _CommitSheetState extends State<CommitSheet> {
     return SelectionArea(
       child: SidewaysArea(
         sideways: _sideways,
-        on: !_allFiles && diff != null && diff.note == null,
+        on: !_allFiles && !widget.shell.settings.sideBySide && diff != null && diff.note == null,
         child: CustomScrollView(
           controller: _scroll,
           slivers: [
@@ -106,6 +108,7 @@ class _CommitSheetState extends State<CommitSheet> {
                 DiffLines(
                   diff: diff,
                   sideways: _sideways,
+                  split: widget.shell.settings.sideBySide,
                   onAll: () => desk.openFile(diff.path, all: true),
                   pictures: () => desk.session.commitPictures(id: info.id, path: diff.path),
                 ),
@@ -141,6 +144,7 @@ class _CommitSheetState extends State<CommitSheet> {
               ),
             ),
             const SizedBox(width: 8),
+            if (!(widget.desk.diff?.picture ?? false)) DiffWays(widget.shell),
             QuietButton(
               'History',
               tip: 'The commits that changed this file',
@@ -497,40 +501,108 @@ class PaperButton extends StatelessWidget {
 }
 
 /// The lines of a diff, built as they come into view.
-class DiffLines extends StatelessWidget {
-  const DiffLines({super.key, required this.diff, required this.sideways, required this.onAll, required this.pictures});
+class DiffLines extends StatefulWidget {
+  const DiffLines({super.key, required this.diff, required this.sideways, required this.split, required this.onAll, required this.pictures});
   final DiffInfo diff;
   final Sideways sideways;
+
+  /// Both versions are next to each other.
+  final bool split;
   final VoidCallback onAll;
 
   /// Reads both versions, if this is a picture.
   final Future<Pictures> Function() pictures;
 
   @override
+  State<DiffLines> createState() => _DiffLinesState();
+}
+
+class _DiffLinesState extends State<DiffLines> {
+  DiffInfo? _read;
+  List<(int?, int?)>? _pairs;
+  int _digits = 1;
+
+  /// The side that text is copied from, which is the one you start on. Both at once would be mixed up line by line.
+  bool _old = false;
+
+  @override
   Widget build(BuildContext context) {
+    final diff = widget.diff, lines = diff.lines, sideways = widget.sideways;
     if (diff.note case final note?) {
       return SliverPadding(
         padding: const EdgeInsets.fromLTRB(40, 14, 40, 0),
         sliver: SliverToBoxAdapter(
-          child: diff.picture ? PictureDiff(diff: diff, load: pictures) : Text(note, style: Type.ui(color: Ink.dim)),
+          child: diff.picture ? PictureDiff(diff: diff, load: widget.pictures) : Text(note, style: Type.ui(color: Ink.dim)),
         ),
       );
     }
-    final digits = '${diff.lines.fold(0, (n, l) => max(n, max(l.oldNo, l.newNo)))}'.length;
+    if (!identical(diff, _read)) {
+      _read = diff;
+      _pairs = null;
+      _digits = '${lines.fold(0, (n, l) => max(n, max(l.oldNo, l.newNo)))}'.length;
+    }
     return SliverMainAxisGroup(
       slivers: [
-        SliverLayoutBuilder(
-          builder: (_, box) {
-            sideways.room(diff.widest * 14 * codeWidth + 14, box.crossAxisExtent - PlainDiffLine.numbers(digits));
-            return SliverFixedExtentList.builder(
-              itemExtent: PlainDiffLine.height,
-              itemCount: diff.lines.length,
-              itemBuilder: (_, i) => PlainDiffLine(diff.lines[i], sideways: sideways, digits: digits),
-            );
-          },
-        ),
-        if (diff.hidden > 0) SliverToBoxAdapter(child: RestButton(diff.hidden, onAll)),
+        if (widget.split)
+          _split(lines, _pairs ??= pairUp(lines))
+        else
+          SliverLayoutBuilder(
+            builder: (_, box) {
+              sideways.room(diff.widest * 14 * codeWidth + 14, box.crossAxisExtent - PlainDiffLine.numbers(_digits));
+              return SliverFixedExtentList.builder(
+                itemExtent: PlainDiffLine.height,
+                itemCount: lines.length,
+                itemBuilder: (_, i) => PlainDiffLine(lines[i], sideways: sideways, digits: _digits),
+              );
+            },
+          ),
+        if (diff.hidden > 0) SliverToBoxAdapter(child: RestButton(diff.hidden, widget.onAll)),
       ],
+    );
+  }
+
+  Widget _split(List<DiffLine> lines, List<(int?, int?)> pairs) => SliverList.builder(
+    itemCount: pairs.length,
+    itemBuilder: (_, i) {
+      final (a, b) = pairs[i];
+      if (a != null && lines[a].state == LineState.gap) {
+        return SizedBox(
+          height: PlainDiffLine.height,
+          child: GapLine(lines[a].text, height: PlainDiffLine.height, indent: 48),
+        );
+      }
+      Widget half(int? n, bool old) => Listener(
+        onPointerDown: (_) {
+          if (_old != old) setState(() => _old = old);
+        },
+        child: SplitHalf(line: n == null ? null : lines[n], old: old, digits: _digits, height: PlainDiffLine.height, copied: _old == old),
+      );
+      return SplitRow(half(a, true), half(b, false));
+    },
+  );
+}
+
+/// Opens the ways to look at a diff.
+class DiffWays extends StatelessWidget {
+  const DiffWays(this.shell, {super.key});
+  final Shell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    final split = shell.settings.sideBySide, loose = shell.settings.ignoreSpaces;
+    return Builder(
+      builder: (context) => QuietButton(
+        loose ? 'Spaces ignored' : 'View',
+        tip: 'How changes are shown',
+        onTap: () => showPaperMenu(context, [
+          split
+              ? MenuEntry('Unified', note: 'Old and new lines below each other', onTap: () => shell.showDiffs(sideBySide: false))
+              : MenuEntry('Side by side', note: 'Old lines on the left, new ones on the right', onTap: () => shell.showDiffs(sideBySide: true)),
+          loose
+              ? MenuEntry('Show changed spaces', note: 'Every change counts again', onTap: () => shell.showDiffs(ignoreSpaces: false))
+              : MenuEntry('Ignore spaces', note: 'Lines that differ only in spaces count as the same', onTap: () => shell.showDiffs(ignoreSpaces: true)),
+        ]),
+      ),
     );
   }
 }

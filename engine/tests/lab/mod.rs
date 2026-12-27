@@ -122,6 +122,6 @@ impl Bench {
     pub fn pick(&self, path: &str, left_out: &[u32]) -> Pick {
         let s = status::read(&self.repo).unwrap();
         let change = s.changes.iter().find(|c| c.sum.path == path).unwrap_or_else(|| panic!("{path} hasn't changed: {:?}", self.changes()));
-        Pick { path: path.into(), left_out: left_out.to_vec(), stamp: status::file(&self.repo, &change.sum, true).unwrap().stamp }
+        Pick { path: path.into(), left_out: left_out.to_vec(), stamp: status::file(&self.repo, &change.sum, true, false).unwrap().stamp }
     }
 }

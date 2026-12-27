@@ -44,8 +44,8 @@ fn lists_and_looks_inside() {
     let files: Vec<_> = stashes::files(&lib, new).unwrap().into_iter().map(|f| (f.path, f.added, f.removed)).collect();
     assert_eq!(files, [("b.txt".to_string(), 1, 1), ("dir/žagars.txt".to_string(), 1, 0)]);
     assert_eq!((stashes::count(&lib, new).unwrap(), stashes::count(&lib, top).unwrap()), (2, 1));
-    assert_eq!(stashes::in_stash(&lib, new, "dir/žagars.txt", false).unwrap().lines.iter().filter(|l| l.text == "new").count(), 1);
-    assert!(stashes::in_stash(&lib, new, "b.txt", false).unwrap().lines.iter().any(|l| l.text == "bee"));
+    assert_eq!(stashes::in_stash(&lib, new, "dir/žagars.txt", false, false).unwrap().lines.iter().filter(|l| l.text == "new").count(), 1);
+    assert!(stashes::in_stash(&lib, new, "b.txt", false, false).unwrap().lines.iter().any(|l| l.text == "bee"));
 
     // the ones git makes without a name, on a branch and on none
     b.write("b.txt", "x\n");
