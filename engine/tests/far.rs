@@ -137,6 +137,16 @@ fn shows_the_same_as_here() {
     let path = info.files[0].path.clone();
     let diff = |s: &Session| format!("{:?}", s.commit_diff(id.clone(), path.clone(), true, false).unwrap());
     assert_eq!(diff(&s), diff(&near));
+    let ids: Vec<_> = look.rows(0, 99).into_iter().map(|r| r.id).collect();
+    let code = |s: &Session, l| format!("{:?}", s.search_code(l, ids.clone(), "LEAD_MINUTES".into(), true).unwrap());
+    assert_eq!(code(&s, &look), code(&near, &near_look));
+    assert!(code(&s, &look).contains("schedule"));
+    let shelf = |s: &Session| format!("{:?} {:?} {:?}", s.folder_at(id.clone(), "src".into()).unwrap(), s.find_files_at(id.clone(), "sched".into(), 9).unwrap(), s.file_at(id.clone(), path.clone(), false).unwrap());
+    assert_eq!(shelf(&s), shelf(&near));
+    // it is saved on this computer
+    let to = far.lab.path("saved.ts");
+    s.save_file(id.clone(), path.clone(), to.to_string_lossy().into_owned()).unwrap();
+    assert_eq!(std::fs::read_to_string(to).unwrap(), std::fs::read_to_string(far.there("tidewatch").join(&path)).unwrap());
     assert_eq!(format!("{:?}", s.changes().unwrap()), format!("{:?}", near.changes().unwrap()));
     assert_eq!(format!("{:?}", s.blame(&look, path.clone(), None, true).unwrap()), format!("{:?}", near.blame(&near_look, path, None, true).unwrap()));
     assert_eq!(s.here().unwrap(), near.here().unwrap());

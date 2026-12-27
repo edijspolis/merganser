@@ -651,6 +651,12 @@ class Desk extends ChangeNotifier {
   /// Who last changed each line of a file, in the version of a commit or as it is now.
   Future<BlameInfo> blame(String path, {String? at, bool all = false}) => session.blame(look: _look, path: path, at: at, all: all);
 
+  /// The commits on some of the rows, or with [mine] only those of them that are on the current branch.
+  List<String> ids(int start, int count, {bool mine = false}) => _look.ids(start: start, count: count, mine: mine);
+
+  /// Those of these commits that added or removed a text.
+  Future<List<CodeFind>> searchCode(List<String> ids, String text, {required bool exact}) => session.searchCode(look: _look, ids: ids, text: text, exact: exact);
+
   /// Where a commit is in the list now.
   int? rowOf(String id) => _look.rowOf(id: id);
 

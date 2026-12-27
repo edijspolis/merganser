@@ -45,6 +45,11 @@ calls! {
         commit_diff(id: String, path: String, all: bool, loose: bool) -> DiffInfo;
         commit_pictures(id: String, path: String) -> Pictures;
         find_files(text: String, most: u32) -> Vec<String>;
+        folder_at(id: String, path: String) -> Vec<FolderItem>;
+        find_files_at(id: String, text: String, most: u32) -> Vec<String>;
+        file_at(id: String, path: String, all: bool) -> DiffInfo;
+        picture_at(id: String, path: String) -> Pictures;
+        copy_at(id: String, path: String) -> (Vec<u8>, bool);
         changes() -> ChangesInfo;
         change_diff(file: FileInfo, all: bool, loose: bool) -> DiffInfo;
         change_pictures(file: FileInfo) -> Pictures;
@@ -131,6 +136,7 @@ calls! {
         commit_info(id: String) -> CommitInfo;
         file_history(path: String, from: Option<String>, most: u32) -> FileHistory;
         blame(path: String, at: Option<String>, all: bool) -> BlameInfo;
+        search_code(ids: Vec<String>, text: String, exact: bool) -> Vec<CodeFind>;
         compare(left: String, right: String) -> Meeting;
         gone(deep: bool) -> Vec<GoneLine>;
         been(branch: Option<String>, most: u32) -> BeenInfo;

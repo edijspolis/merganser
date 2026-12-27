@@ -9,6 +9,12 @@ String plural(int n, String word) {
   return '${grouped(n)} $many';
 }
 
+/// How often something is there.
+String times(int n) => n == 1 ? 'once' : (n == 2 ? 'twice' : '${grouped(n)} times');
+
+/// The size of a file.
+String weight(int bytes) => bytes < 1024 ? '$bytes bytes' : (bytes < 1048576 ? '${(bytes / 1024).ceil()} KB' : '${(bytes / 1048576).toStringAsFixed(1)} MB');
+
 /// 92058 → 92,058
 String grouped(int n) => '$n'.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
 

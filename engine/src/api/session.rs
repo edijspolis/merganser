@@ -10,7 +10,7 @@ use gix::ObjectId;
 use super::types::*;
 use crate::far::link::{self, Far, Seen, Snag};
 use crate::far::wire::Nudge;
-use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, ignore, files, gone, history::History, lines, ops, parts, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, trees, Fault, FaultKind};
+use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, remotes, repo::Repo, repo::Snapshot, shelf, signs, stashes, status, tags, tidy, trees, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -116,6 +116,15 @@ impl Look {
     #[frb(sync)]
     pub fn row_of(&self, id: String) -> Option<u32> {
         self.history.graph.row(&ObjectId::from_hex(id.as_bytes()).ok()?)
+    }
+
+    /// The commits on some of the rows, or with `mine` only those of them that the current branch contains.
+    #[frb(sync)]
+    pub fn ids(&self, start: u32, count: u32, mine: bool) -> Vec<String> {
+        let all = &self.history.graph.ids;
+        let from = (start as usize).min(all.len());
+        let to = (from + count as usize).min(all.len());
+        all[from..to].iter().filter(|id| !mine || self.history.contains(id)).map(|id| id.to_string()).collect()
     }
 
     /// Rows whose message, author or hash contains every word of `text`.
@@ -322,6 +331,69 @@ impl Session {
             return far.find_files(text, most);
         }
         Ok(files::find(&self.repo, &text, most as usize)?)
+    }
+
+    /// Those of these commits that added or removed a text. With `exact`, capital letters matter. Asking for something
+    /// else about a file ends it, so ask for a few hundred at a time.
+    pub fn search_code(&self, look: &Look, ids: Vec<String>, text: String, exact: bool) -> Result<Vec<CodeFind>, Problem> {
+        if let Some(far) = &self.far {
+            return far.search_code(look, ids, text, exact);
+        }
+        let stop = self.start_reading();
+        let ids = ids.iter().map(|id| id_of(id)).collect::<Result<Vec<_>, _>>()?;
+        let found = dig::dig(&self.repo, &ids, &text, exact, &stop)?;
+        Ok(found
+            .into_iter()
+            .map(|f| CodeFind {
+                commit: BareCommit { id: f.id.to_string(), you: look.history.is_you(&f.email), title: f.title, author: f.author, time: f.time },
+                places: f.places.into_iter().map(|p| CodePlace { path: p.path, before: p.before, after: p.after }).collect(),
+            })
+            .collect())
+    }
+
+    /// What is in a folder at a commit, folders first. The outermost one is called nothing.
+    pub fn folder_at(&self, id: String, path: String) -> Result<Vec<FolderItem>, Problem> {
+        if let Some(far) = &self.far {
+            return far.folder_at(id, path);
+        }
+        let all = shelf::folder(&self.repo, id_of(&id)?, &path)?;
+        Ok(all.into_iter().map(|i| FolderItem { name: i.name, kind: i.kind.into(), size: i.size as i64 }).collect())
+    }
+
+    /// Files that were there at a commit and whose path has all of these words in it.
+    pub fn find_files_at(&self, id: String, text: String, most: u32) -> Result<Vec<String>, Problem> {
+        if let Some(far) = &self.far {
+            return far.find_files_at(id, text, most);
+        }
+        Ok(shelf::find(&self.repo, id_of(&id)?, &text, most as usize)?)
+    }
+
+    /// The lines of a file as it was at a commit. None of them counts as changed.
+    pub fn file_at(&self, id: String, path: String, all: bool) -> Result<DiffInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.file_at(id, path, all);
+        }
+        Ok(shelf::read(&self.repo, id_of(&id)?, &path, all)?.into())
+    }
+
+    pub fn picture_at(&self, id: String, path: String) -> Result<Pictures, Problem> {
+        if let Some(far) = &self.far {
+            return far.picture_at(id, path);
+        }
+        Ok(shelf::picture(&self.repo, id_of(&id)?, &path)?.into())
+    }
+
+    /// Saves a file as it was at a commit, on this computer.
+    pub fn save_file(&self, id: String, path: String, to: String) -> Result<(), Problem> {
+        let (bytes, runs) = match &self.far {
+            Some(far) => far.copy_at(id, path)?,
+            None => self.copy_at(id, path)?,
+        };
+        Ok(shelf::save(&bytes, runs, Path::new(&to))?)
+    }
+
+    pub(crate) fn copy_at(&self, id: String, path: String) -> Result<(Vec<u8>, bool), Problem> {
+        Ok(shelf::copy(&self.repo, id_of(&id)?, &path)?)
     }
 
     pub fn changes(&self) -> Result<ChangesInfo, Problem> {

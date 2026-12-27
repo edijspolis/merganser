@@ -1,5 +1,6 @@
 //! The story of a single file: the commits that changed it, and who last changed each of its lines.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use gix::bstr::ByteSlice;
@@ -212,13 +213,17 @@ fn unquoted(name: &str) -> String {
 
 /// Files git knows about whose path has all of these words in it, the likeliest first.
 pub fn find(repo: &Repo, text: &str, most: usize) -> Outcome<Vec<String>> {
-    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
-    let Some(last) = words.last() else { return Ok(Vec::new()) };
     let lib = repo.gix()?;
     let index = lib.index_or_empty().map_err(unreadable)?;
+    Ok(likeliest(index.entries().iter().map(|e| e.path(&index).to_str_lossy()), text, most))
+}
+
+/// Those of the paths that have all of these words in them, the likeliest first.
+pub fn likeliest<'a>(paths: impl Iterator<Item = Cow<'a, str>>, text: &str, most: usize) -> Vec<String> {
+    let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
+    let Some(last) = words.last() else { return Vec::new() };
     let mut found: Vec<((u8, usize), String)> = Vec::new();
-    for entry in index.entries() {
-        let path = entry.path(&index).to_str_lossy();
+    for path in paths {
         let low = path.to_lowercase();
         if !words.iter().all(|w| low.contains(w.as_str())) {
             continue;
@@ -230,7 +235,7 @@ pub fn find(repo: &Repo, text: &str, most: usize) -> Outcome<Vec<String>> {
     found.sort();
     // a file in a conflict is in there up to three times
     found.dedup();
-    Ok(found.into_iter().take(most).map(|(_, p)| p).collect())
+    found.into_iter().take(most).map(|(_, p)| p).collect()
 }
 
 #[cfg(test)]

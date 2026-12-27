@@ -173,6 +173,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClashPart dco_decode_clash_part(dynamic raw);
 
   @protected
+  CodeFind dco_decode_code_find(dynamic raw);
+
+  @protected
+  CodePlace dco_decode_code_place(dynamic raw);
+
+  @protected
   CommitInfo dco_decode_commit_info(dynamic raw);
 
   @protected
@@ -215,6 +221,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileStep dco_decode_file_step(dynamic raw);
 
   @protected
+  FolderItem dco_decode_folder_item(dynamic raw);
+
+  @protected
   GoneLine dco_decode_gone_line(dynamic raw);
 
   @protected
@@ -237,6 +246,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   IgnoreScope dco_decode_ignore_scope(dynamic raw);
+
+  @protected
+  ItemKind dco_decode_item_kind(dynamic raw);
 
   @protected
   JoinKind dco_decode_join_kind(dynamic raw);
@@ -284,6 +296,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ClashPart> dco_decode_list_clash_part(dynamic raw);
 
   @protected
+  List<CodeFind> dco_decode_list_code_find(dynamic raw);
+
+  @protected
+  List<CodePlace> dco_decode_list_code_place(dynamic raw);
+
+  @protected
   List<CommitRow> dco_decode_list_commit_row(dynamic raw);
 
   @protected
@@ -300,6 +318,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileStep> dco_decode_list_file_step(dynamic raw);
+
+  @protected
+  List<FolderItem> dco_decode_list_folder_item(dynamic raw);
 
   @protected
   List<GoneLine> dco_decode_list_gone_line(dynamic raw);
@@ -656,6 +677,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClashPart sse_decode_clash_part(SseDeserializer deserializer);
 
   @protected
+  CodeFind sse_decode_code_find(SseDeserializer deserializer);
+
+  @protected
+  CodePlace sse_decode_code_place(SseDeserializer deserializer);
+
+  @protected
   CommitInfo sse_decode_commit_info(SseDeserializer deserializer);
 
   @protected
@@ -698,6 +725,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileStep sse_decode_file_step(SseDeserializer deserializer);
 
   @protected
+  FolderItem sse_decode_folder_item(SseDeserializer deserializer);
+
+  @protected
   GoneLine sse_decode_gone_line(SseDeserializer deserializer);
 
   @protected
@@ -720,6 +750,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   IgnoreScope sse_decode_ignore_scope(SseDeserializer deserializer);
+
+  @protected
+  ItemKind sse_decode_item_kind(SseDeserializer deserializer);
 
   @protected
   JoinKind sse_decode_join_kind(SseDeserializer deserializer);
@@ -769,6 +802,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ClashPart> sse_decode_list_clash_part(SseDeserializer deserializer);
 
   @protected
+  List<CodeFind> sse_decode_list_code_find(SseDeserializer deserializer);
+
+  @protected
+  List<CodePlace> sse_decode_list_code_place(SseDeserializer deserializer);
+
+  @protected
   List<CommitRow> sse_decode_list_commit_row(SseDeserializer deserializer);
 
   @protected
@@ -787,6 +826,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileStep> sse_decode_list_file_step(SseDeserializer deserializer);
+
+  @protected
+  List<FolderItem> sse_decode_list_folder_item(SseDeserializer deserializer);
 
   @protected
   List<GoneLine> sse_decode_list_gone_line(SseDeserializer deserializer);
@@ -1174,6 +1216,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_clash_part(ClashPart self, SseSerializer serializer);
 
   @protected
+  void sse_encode_code_find(CodeFind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_code_place(CodePlace self, SseSerializer serializer);
+
+  @protected
   void sse_encode_commit_info(CommitInfo self, SseSerializer serializer);
 
   @protected
@@ -1216,6 +1264,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_file_step(FileStep self, SseSerializer serializer);
 
   @protected
+  void sse_encode_folder_item(FolderItem self, SseSerializer serializer);
+
+  @protected
   void sse_encode_gone_line(GoneLine self, SseSerializer serializer);
 
   @protected
@@ -1238,6 +1289,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_ignore_scope(IgnoreScope self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_item_kind(ItemKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_join_kind(JoinKind self, SseSerializer serializer);
@@ -1300,6 +1354,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_code_find(List<CodeFind> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_code_place(
+    List<CodePlace> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_commit_row(
     List<CommitRow> self,
     SseSerializer serializer,
@@ -1322,6 +1385,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_file_step(List<FileStep> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_folder_item(
+    List<FolderItem> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_gone_line(List<GoneLine> self, SseSerializer serializer);

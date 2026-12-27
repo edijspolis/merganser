@@ -20,6 +20,7 @@ import 'big.dart';
 import 'branches.dart';
 import 'checks.dart';
 import 'commit_sheet.dart';
+import 'dig.dart';
 import 'file_sheet.dart';
 import 'history.dart';
 import 'online.dart';
@@ -29,6 +30,7 @@ import 'recover.dart';
 import 'remotes.dart';
 import 'requests.dart';
 import 'settings.dart';
+import 'shelf.dart';
 import 'stashes.dart';
 import 'tags.dart';
 import 'tidy.dart';
@@ -203,6 +205,8 @@ class _FindState extends State<_Find> {
             _Item('Look at the checks of ${c.short}', c.title, () => showChecks(context, shell, c.id), also: 'ci tests pipeline status build actions'),
         ],
         if (words.isNotEmpty) ...[
+          if (d.state.head != null) _Item('Search the code of all commits', 'Action', () => showDig(context, shell), also: 'history find when added removed pickaxe grep text'),
+          if (d.info case final c?) _Item('Look through all files at ${c.short}', c.title, () => showShelf(context, shell, c.id, c.title), also: 'browse old version tree folder snapshot save'),
           _Item('Open ${d.name} in your editor', 'Action', () => shell.edit(null), also: 'code ide external program'),
           _Item('Open a terminal here', 'Action', shell.openTerminal, also: 'shell console command line'),
           _Item('Show ${d.name} in the file manager', 'Action', () => shell.showFolder(null), also: 'explorer finder folder reveal'),

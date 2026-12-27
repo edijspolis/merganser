@@ -1,7 +1,7 @@
 use flutter_rust_bridge::frb;
 use serde::{Deserialize, Serialize};
 
-use crate::git::{been, bisect, commit, conflict, diff, fault, files, gone, history, ignore, keys, library, parts, remotes, repo, signs, stashes::Stash, status, tags};
+use crate::git::{been, bisect, commit, conflict, diff, fault, files, gone, history, ignore, keys, library, parts, remotes, repo, shelf, signs, stashes::Stash, status, tags};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -336,6 +336,40 @@ pub struct BareCommit {
     pub author: String,
     pub you: bool,
     pub time: i64,
+}
+
+/// A commit that added or removed the text that was searched for.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct CodeFind {
+    pub commit: BareCommit,
+    pub places: Vec<CodePlace>,
+}
+
+/// How often the text was in a file before and after the commit.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct CodePlace {
+    pub path: String,
+    pub before: u32,
+    pub after: u32,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
+pub enum ItemKind {
+    Folder,
+    File,
+    Link,
+    /// Another repository.
+    Part,
+}
+same_names!(shelf::ItemKind, ItemKind, Folder, File, Link, Part);
+
+/// Something in a folder, as it was at a commit.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct FolderItem {
+    pub name: String,
+    pub kind: ItemKind,
+    /// In bytes, for files.
+    pub size: i64,
 }
 
 /// Two commits, and the changes that lead from one to the other.

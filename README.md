@@ -33,6 +33,11 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
 - **Pictures**: a changed picture is shown as it was and as it is now (PNG, JPEG, GIF, WebP, BMP and ICO).
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
   Open it from a file in History or Changes, or find any file with Ctrl+K.
+- **Search the code of all commits** (Ctrl+Shift+F): type a piece of code, and see every commit that added or removed it, newest
+  first, with the place marked, while it still looks through the rest. On all branches or only the current one. As in `git log -S`, a commit counts
+  when the code is there more or less often after it, so one that only moves it within a file doesn't, and neither does a merge.
+- **All files of an old commit**: Browse files on any commit shows its folders and files as they were then, with pictures. Find a
+  file by a part of its path, see its history from there, and save a copy of it anywhere, also when git runs on a server.
 - **Tags** (Ctrl+T): name a commit, with a message if you like, and find any tag again. Compare them with the server's, push
   yours, get the missing ones, and delete them here or there.
 - **Remotes**: add, rename, change or remove the servers of a repository, from the Branches window or Ctrl+K. Fetch from or
@@ -101,6 +106,7 @@ merganser` takes it off again; your settings stay in `~/.local/share/merganser`.
 | Ctrl+B | All branches |
 | Ctrl+T | All tags |
 | Ctrl+F | Filter the commits, Enter goes to the next one |
+| Ctrl+Shift+F | Search the code of all commits |
 | Ctrl+1, 2, 3 | History, Changes, Merge |
 | Ctrl+0 | Repositories |
 | Ctrl+O | Open a folder |

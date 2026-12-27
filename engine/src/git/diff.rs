@@ -456,11 +456,12 @@ pub type Versions = (Option<Vec<u8>>, Option<Vec<u8>>);
 /// One changed file between two trees, with the blobs to compare.
 pub struct Pair {
     pub sum: FileSum,
-    old: Option<ObjectId>,
-    new: Option<ObjectId>,
+    pub old: Option<ObjectId>,
+    pub new: Option<ObjectId>,
 }
 
-fn pairs(repo: &gix::Repository, id: ObjectId) -> Outcome<Vec<Pair>> {
+/// The files a commit changes, compared with its first parent.
+pub fn pairs(repo: &gix::Repository, id: ObjectId) -> Outcome<Vec<Pair>> {
     let commit = repo.find_commit(id).map_err(unreadable)?;
     let tree = commit.tree().map_err(unreadable)?;
     // a parent that a shallow clone left out counts as nothing before

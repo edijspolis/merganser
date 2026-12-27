@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `between`, `checked`, `fresh_stop`, `history`, `id_of`, `joined`, `make_way`, `new`, `number`, `remember`, `root`, `serving`, `start_reading`, `step`, `turn`
+// These functions are ignored because they are not marked as `pub`: `between`, `checked`, `copy_at`, `fresh_stop`, `history`, `id_of`, `joined`, `make_way`, `new`, `number`, `remember`, `root`, `serving`, `start_reading`, `step`, `turn`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `From`
 
 Future<Session> openSession({required String path}) =>
@@ -17,6 +17,13 @@ Future<Session> openSession({required String path}) =>
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Look>>
 abstract class Look implements RustOpaqueInterface {
+  /// The commits on some of the rows, or with `mine` only those of them that the current branch contains.
+  List<String> ids({
+    required int start,
+    required int count,
+    required bool mine,
+  });
+
   /// The row a commit is on.
   Future<List<CommitRow>> readRows({required int start, required int count});
 
@@ -191,6 +198,13 @@ abstract class Session implements RustOpaqueInterface {
   /// Gets the tags of a server that aren't here yet.
   Future<void> fetchTags({required String server});
 
+  /// The lines of a file as it was at a commit. None of them counts as changed.
+  Future<DiffInfo> fileAt({
+    required String id,
+    required String path,
+    required bool all,
+  });
+
   /// The commits that changed a file, up to `from` or to where you are.
   /// In a large repository this can take a while, so asking for something else about a file ends it.
   Future<FileHistory> fileHistory({
@@ -209,8 +223,18 @@ abstract class Session implements RustOpaqueInterface {
   /// Files whose path has all of these words in it.
   Future<List<String>> findFiles({required String text, required int most});
 
+  /// Files that were there at a commit and whose path has all of these words in it.
+  Future<List<String>> findFilesAt({
+    required String id,
+    required String text,
+    required int most,
+  });
+
   /// Writes the decisions down and carries on with whatever was under way.
   Future<JoinResult> finish({required List<Decided> decided});
+
+  /// What is in a folder at a commit, folders first. The outermost one is called nothing.
+  Future<List<FolderItem>> folderAt({required String id, required String path});
 
   /// Commits that no branch, tag or server has any more, the latest first. With `deep`, git goes through all it has.
   Future<List<GoneLine>> gone({required Look look, required bool deep});
@@ -291,6 +315,8 @@ abstract class Session implements RustOpaqueInterface {
   /// Who else wrote commits here, those from the latest ones first.
   Future<List<Person>> people();
 
+  Future<Pictures> pictureAt({required String id, required String path});
+
   Future<Pictures> picturesBetween({
     required String from,
     required String to,
@@ -354,6 +380,22 @@ abstract class Session implements RustOpaqueInterface {
   Future<JoinResult> revert({
     required List<String> ids,
     required bool someMerge,
+  });
+
+  /// Saves a file as it was at a commit, on this computer.
+  Future<void> saveFile({
+    required String id,
+    required String path,
+    required String to,
+  });
+
+  /// Those of these commits that added or removed a text. With `exact`, capital letters matter. Asking for something
+  /// else about a file ends it, so ask for a few hundred at a time.
+  Future<List<CodeFind>> searchCode({
+    required Look look,
+    required List<String> ids,
+    required String text,
+    required bool exact,
   });
 
   /// The server git runs on for this repository, if it isn't this computer.

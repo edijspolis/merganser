@@ -176,7 +176,7 @@ class _FileStoryState extends State<_FileStory> {
   }
 
   void _show(String id) {
-    Navigator.of(context).pop();
+    Navigator.of(context).popUntil((r) => r.isFirst);
     shell.showCommit?.call(id);
   }
 

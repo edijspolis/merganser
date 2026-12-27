@@ -8,11 +8,15 @@ import 'package:flutter/widgets.dart';
 import '../engine/api/types.dart';
 import '../look/ink.dart';
 import '../look/working.dart';
+import '../model/words.dart';
 
 /// A changed picture: how it was and how it is now, next to each other and at the same scale.
 class PictureDiff extends StatefulWidget {
-  const PictureDiff({super.key, required this.diff, required this.load});
+  const PictureDiff({super.key, required this.diff, required this.load, this.word = 'New'});
   final DiffInfo diff;
+
+  /// Stands above a picture that has no version before it.
+  final String word;
 
   /// Reads the files.
   final Future<Pictures> Function() load;
@@ -119,15 +123,16 @@ class _PictureDiffState extends State<PictureDiff> {
     }
   }
 
-  static String _weight(int bytes) => bytes < 1024 ? '$bytes bytes' : (bytes < 1048576 ? '${(bytes / 1024).ceil()} KB' : '${(bytes / 1048576).toStringAsFixed(1)} MB');
-
   @override
   Widget build(BuildContext context) {
     final d = widget.diff, note = Text(d.note ?? '', style: Type.ui(color: Ink.dim));
     if (!_ready) {
       return const SizedBox(height: 200, child: Center(child: Reading('Reading the picture')));
     }
-    final shots = [if (_old case final s? when !_same) ('Before', s), if (_new case final s?) (_same ? 'The file moved. The picture is the same' : (d.state == FileState.new_ ? 'New' : 'After'), s)];
+    final shots = [
+      if (_old case final s? when !_same) ('Before', s),
+      if (_new case final s?) (_same ? 'The file moved. The picture is the same' : (d.state == FileState.new_ ? widget.word : 'After'), s),
+    ];
     if (shots.isEmpty) return note;
     // one of the two can't be drawn, so the words are still needed
     final broken = d.state != FileState.new_ && d.state != FileState.deleted && !_same && shots.length < 2;
@@ -165,7 +170,7 @@ class _PictureDiffState extends State<PictureDiff> {
   }
 
   Widget _card(String word, _Shot s, double scale) {
-    final about = '${s.size.width.round()} × ${s.size.height.round()}, ${_weight(s.bytes)}';
+    final about = '${s.size.width.round()} × ${s.size.height.round()}, ${weight(s.bytes)}';
     return Semantics(
       image: true,
       label: '$word, $about',

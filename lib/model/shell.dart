@@ -1344,6 +1344,41 @@ class Shell extends ChangeNotifier {
     _tell();
   }
 
+  /// Asks where a file should be saved.
+  Future<String?> Function(String name) askPlace = (name) async => (await getSaveLocation(suggestedName: name))?.path;
+
+  /// Saves a file as it was at a commit, wherever you say. [tell] hears what became of it.
+  Future<void> saveOld(Desk d, String id, String path, void Function(String text, {bool trouble}) tell) async {
+    final to = await askPlace(baseName(path));
+    if (to == null) return;
+    Future<String?> save() async {
+      tell('Saving ${baseName(to)}');
+      try {
+        await d.session.saveFile(id: id, path: path, to: to);
+        tell('Saved as $to');
+        return null;
+      } on Problem catch (p) {
+        final text = [p.message, if (p.detail.isNotEmpty) p.detail].join(' ');
+        tell(text, trouble: true);
+        return text;
+      }
+    }
+
+    // the dialog on Linux doesn't ask, the others do
+    if (Platform.isLinux && await FileSystemEntity.type(to) != FileSystemEntityType.notFound) {
+      return ask?.call(
+        Question(
+          title: 'Replace ${baseName(to)}?',
+          note: 'There is a file with this name in ${folderName(to)} already. What is in it now will be gone.',
+          fields: const [],
+          button: 'Replace it',
+          onDone: (_, _) => save(),
+        ),
+      );
+    }
+    await save();
+  }
+
   Future<void> chooseCloneInto() async {
     final folder = await getDirectoryPath(initialDirectory: cloneInto, confirmButtonText: 'Clone into this folder');
     if (folder == null) return;

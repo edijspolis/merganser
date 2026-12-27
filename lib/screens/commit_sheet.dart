@@ -18,6 +18,7 @@ import 'checks.dart';
 import 'parts.dart';
 import 'file_sheet.dart';
 import 'pictures.dart';
+import 'shelf.dart';
 import 'signature.dart';
 import 'tags.dart';
 import 'tidy.dart';
@@ -128,6 +129,9 @@ class _CommitSheetState extends State<CommitSheet> {
       ),
     );
   }
+
+  /// The file on screen, if the commit left it there.
+  String? _openPath(CommitInfo info) => info.files.where((f) => f.path == widget.desk.diff?.path && f.state != FileState.deleted).firstOrNull?.path;
 
   void _openFile(String path) {
     setState(() => _allFiles = false);
@@ -293,6 +297,7 @@ class _CommitSheetState extends State<CommitSheet> {
               if (hunt == null && info.mine && info.parents.isNotEmpty) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
               if (hunt == null && info.id == desk.state.head) PaperButton('Amend', onTap: desk.busy != null ? null : desk.startAmending),
               if (hunt == null && desk.state.loose.contains(info.id) && !desk.merging) PaperButton('Clean up', onTap: desk.busy != null ? null : () => showTidy(context, widget.shell, at: info.id)),
+              PaperButton('Browse files', onTap: () => showShelf(context, widget.shell, info.id, info.title, open: _openPath(info))),
               PaperButton(
                 'Copy hash',
                 onTap: () {

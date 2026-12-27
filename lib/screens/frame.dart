@@ -17,6 +17,7 @@ import 'changes.dart';
 import 'checks.dart';
 import 'compare.dart';
 import 'commit_sheet.dart';
+import 'dig.dart';
 import 'find.dart';
 import 'header.dart';
 import 'history.dart';
@@ -138,6 +139,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     switch (e.logicalKey) {
       case LogicalKeyboardKey.keyK || LogicalKeyboardKey.keyP:
         showFind(context, shell, _list);
+      case LogicalKeyboardKey.keyF when keys.isShiftPressed:
+        if (desk?.state.head != null) showDig(context, shell);
       case LogicalKeyboardKey.keyF:
         _screen == Screen.history && !_large && desk!.count > 0 ? _filterFocus.requestFocus() : showFind(context, shell, _list);
       case LogicalKeyboardKey.keyB when desk != null && desk.state.branches.isNotEmpty:
@@ -175,7 +178,14 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       final size = box.biggest, side = _wide(_screen, size.width), sheet = _large ? size.width : side, desk = shell.desk, narrow = size.width <= narrowWindow;
       Widget? filter;
       if (desk != null && _screen == Screen.history && desk.count > 0) {
-        filter = FilterField(desk: desk, controller: _filter, focus: _filterFocus, onNext: () => _list.currentState?.nextHit(), height: narrow ? 44 : 48);
+        filter = FilterField(
+          desk: desk,
+          controller: _filter,
+          focus: _filterFocus,
+          onNext: () => _list.currentState?.nextHit(),
+          onCode: () => showDig(context, shell, text: _filter.text),
+          height: narrow ? 44 : 48,
+        );
       }
       return Stack(
         children: [

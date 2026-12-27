@@ -173,13 +173,16 @@ class Header extends StatelessWidget {
 
 /// Finds commits in the history as you type.
 class FilterField extends StatelessWidget {
-  const FilterField({super.key, required this.desk, required this.controller, required this.focus, required this.onNext, this.height = 48});
+  const FilterField({super.key, required this.desk, required this.controller, required this.focus, required this.onNext, required this.onCode, this.height = 48});
   final Desk desk;
   final TextEditingController controller;
   final FocusNode focus;
 
   /// Enter goes to the next commit that matches.
   final VoidCallback onNext;
+
+  /// Looks for the text in what the commits changed instead.
+  final VoidCallback onCode;
   final double height;
 
   @override
@@ -190,34 +193,52 @@ class FilterField extends StatelessWidget {
       radius: 99,
       fill: null,
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        children: [
-          const MarkIcon(Mark.search, width: 2, color: Ink.haze),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Field(
-              controller: controller,
-              focus: focus,
-              label: 'Filter commits',
-              hint: 'Filter commits',
-              onChanged: desk.search,
-              onSubmitted: (_) {
-                onNext();
-                focus.requestFocus();
-              },
-            ),
-          ),
-          if (desk.searching) ...[
+      child: LayoutBuilder(
+        builder: (context, box) => Row(
+          children: [
+            const MarkIcon(Mark.search, width: 2, color: Ink.haze),
             const SizedBox(width: 8),
-            const Dots(color: Ink.haze),
-          ] else if (hits != null) ...[
-            const SizedBox(width: 8),
-            Semantics(
-              liveRegion: true,
-              child: Text(hits.isEmpty ? 'None' : '${grouped(hits.length)} found', style: Type.ui(size: 14, color: Ink.haze)),
+            Expanded(
+              child: Field(
+                controller: controller,
+                focus: focus,
+                label: 'Filter commits',
+                hint: 'Filter commits',
+                onChanged: desk.search,
+                onSubmitted: (_) {
+                  onNext();
+                  focus.requestFocus();
+                },
+              ),
             ),
+            if (desk.searching) ...[
+              const SizedBox(width: 8),
+              const Dots(color: Ink.haze),
+            ] else if (hits != null) ...[
+              const SizedBox(width: 8),
+              if (hits.isEmpty)
+                Tap(
+                  onTap: onCode,
+                  label: 'None. Search the code instead',
+                  tip: 'No message, author or hash has this. Look for it in the code of all commits',
+                  color: Ink.pill,
+                  radius: 99,
+                  height: 30,
+                  center: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    box.maxWidth < 210 ? 'Code' : 'Search code',
+                    style: Type.ui(size: 14, weight: FontWeight.w600, color: Ink.foam),
+                  ),
+                )
+              else
+                Semantics(
+                  liveRegion: true,
+                  child: Text('${grouped(hits.length)} found', style: Type.ui(size: 14, color: Ink.haze)),
+                ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
