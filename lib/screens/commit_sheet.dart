@@ -14,6 +14,7 @@ import 'file_sheet.dart';
 import 'pictures.dart';
 import 'signature.dart';
 import 'tags.dart';
+import 'tidy.dart';
 
 /// How large the headings on paper are.
 double headingSize(BuildContext context) {
@@ -261,6 +262,7 @@ class _CommitSheetState extends State<CommitSheet> {
               if (!info.mine && info.parents.length < 2) PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info)),
               if (info.mine && info.parents.isNotEmpty) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
               if (info.id == desk.state.head) PaperButton('Amend', onTap: desk.busy != null ? null : desk.startAmending),
+              if (desk.state.loose.contains(info.id) && !desk.merging) PaperButton('Clean up', onTap: desk.busy != null ? null : () => showTidy(context, widget.shell, at: info.id)),
               PaperButton(
                 'Copy hash',
                 onTap: () {

@@ -170,7 +170,7 @@ class Desk extends ChangeNotifier {
     });
   }
 
-  static const _joins = {Underway.merge, Underway.cherryPick, Underway.revert, Underway.rebase};
+  static const _joins = {Underway.merge, Underway.cherryPick, Underway.revert, Underway.rebase, Underway.cleanUp};
 
   /// Looks at everything again. While it is looking already, this waits for one more look, because the
   /// first may have missed what was just done.
@@ -758,6 +758,30 @@ class Desk extends ChangeNotifier {
     }, instead: (p) => p.kind != ProblemKind.localChanges ? null : Message(p.message, action: 'Stash and rebase', onAction: () => rebaseOnto(b, stashFirst: true), trouble: true));
   }
 
+  /// The newest commits of this branch that no server has, newest first.
+  Future<List<LooseCommit>> loose() => session.looseCommits(look: _look);
+
+  /// Puts commits that no server has in order. The branch still has to end at [head].
+  Future<void> tidy(String head, List<TidyStep> steps, {required String done, bool stashFirst = false}) async {
+    if (_stuck()) return;
+    await _run(
+      'Working',
+      () async {
+        final how = await session.tidy(head: head, steps: steps, stashFirst: stashFirst);
+        await _joined(how, done: done, nothing: 'There was nothing to clean up');
+        if (how.kind == JoinKind.clash && stashFirst) say(const Message('Your changes are stashed until this is done'));
+      },
+      instead: (p) => p.kind != ProblemKind.localChanges
+          ? null
+          : Message(
+              p.message,
+              action: 'Stash and clean up',
+              onAction: () => tidy(head, steps, done: done, stashFirst: true),
+              trouble: true,
+            ),
+    );
+  }
+
   Future<void> merge(BranchInfo b) async {
     if (_stuck()) return;
     await _run('Merging', () async {
@@ -1119,6 +1143,7 @@ class Desk extends ChangeNotifier {
         Underway.cherryPick => 'Cherry-picked ${c.theirs} onto ${c.ours}',
         Underway.revert => 'Reverted ${c.theirs}',
         Underway.rebase => 'Moved ${c.theirs} onto ${c.ours}',
+        Underway.cleanUp => 'Cleaned up your commits',
         _ => 'All settled',
       };
       _finished = true;
@@ -1189,5 +1214,6 @@ String underwayWord(Underway? u) => switch (u) {
   Underway.cherryPick => 'cherry-pick',
   Underway.revert => 'revert',
   Underway.rebase => 'rebase',
+  Underway.cleanUp => 'clean-up',
   _ => 'work',
 };

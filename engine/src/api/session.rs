@@ -7,7 +7,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, Fault};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -49,6 +49,7 @@ impl Look {
             branches: s.branches.iter().map(Into::into).collect(),
             remote: s.remote.clone(),
             remotes: s.remotes.clone(),
+            loose: s.loose.iter().map(ToString::to_string).collect(),
             underway: s.doing.map(Into::into),
             stashes: s.stashes.iter().map(Into::into).collect(),
             tags: s.tags,
@@ -256,6 +257,23 @@ impl Session {
     pub fn rebase(&self, name: String, remote_only: bool, stash_first: bool) -> Result<JoinResult, Problem> {
         let _turn = self.turn();
         let (how, stashed) = branches::rebase(&self.repo, &name, remote_only, stash_first)?;
+        let (ops::Joined::Done(made), Some(stash)) = (how, stashed) else { return Ok(self.joined(how)) };
+        let undo = ops::Undo::All(vec![ops::Undo::Move(made), ops::Undo::Unstash(stash)]);
+        Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(undo)) })
+    }
+
+    /// The newest commits of this branch that no server has, newest first.
+    pub fn loose_commits(&self, look: &Look) -> Result<Vec<LooseCommit>, Problem> {
+        let all = tidy::loose(&self.repo)?.into_iter();
+        Ok(all.map(|c| LooseCommit { id: c.id.to_string(), you: look.history.is_you(&c.email), message: c.message, author: c.author, time: c.time, shared: c.shared }).collect())
+    }
+
+    /// Makes those commits into these, oldest first. The ones that aren't in any step go away.
+    pub fn tidy(&self, head: String, steps: Vec<TidyStep>, stash_first: bool) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        let step = |s: TidyStep| Ok(tidy::Step { ids: s.ids.iter().map(|id| id_of(id)).collect::<Result<_, Problem>>()?, message: s.message });
+        let steps = steps.into_iter().map(step).collect::<Result<Vec<_>, Problem>>()?;
+        let (how, stashed) = tidy::tidy(&self.repo, id_of(&head)?, &steps, stash_first)?;
         let (ops::Joined::Done(made), Some(stash)) = (how, stashed) else { return Ok(self.joined(how)) };
         let undo = ops::Undo::All(vec![ops::Undo::Move(made), ops::Undo::Unstash(stash)]);
         Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(undo)) })

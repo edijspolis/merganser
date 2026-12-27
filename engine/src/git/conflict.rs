@@ -12,7 +12,7 @@ use super::fault::unreadable;
 use super::lex::{Lang, State};
 use super::ops::{self, Joined};
 use super::repo::{doing, Doing, Repo};
-use super::{Fault, FaultKind, Outcome};
+use super::{tidy, Fault, FaultKind, Outcome};
 
 /// Longer than any row of signs in a real file, so git's marks can't be mistaken for content.
 const MARK: usize = 61;
@@ -276,6 +276,7 @@ fn names(repo: &Repo, lib: &gix::Repository, doing: Option<Doing>) -> Outcome<(S
     Ok(match doing {
         Some(Doing::CherryPick) => (here, short(lib, "CHERRY_PICK_HEAD").unwrap_or_default()),
         Some(Doing::Revert) => (here, short(lib, "REVERT_HEAD").unwrap_or_default()),
+        Some(Doing::CleanUp) => ("an earlier commit".into(), "this commit".into()),
         Some(Doing::Rebase) => {
             let dir = if repo.git_dir.join("rebase-merge").exists() { "rebase-merge" } else { "rebase-apply" };
             let onto = text(&format!("{dir}/onto"));
@@ -315,7 +316,7 @@ pub fn said(repo: &Repo, path: &str, spot: usize, theirs: bool) -> Outcome<Optio
         (true, Some(Doing::Merge)) => "MERGE_HEAD",
         // a single commit comes in, so it said it
         (true, Some(Doing::CherryPick)) => return log(&["CHERRY_PICK_HEAD"]),
-        (true, Some(Doing::Rebase)) => return log(&["REBASE_HEAD"]),
+        (true, Some(Doing::Rebase | Doing::CleanUp)) => return log(&["REBASE_HEAD"]),
         (true, Some(Doing::Revert)) => return Ok(log(&["REVERT_HEAD"])?.map(|s| Said { summary: format!("Undo \"{}\"", s.summary), ..s })),
         (true, _) => return log(&["refs/stash"]),
     };
@@ -386,7 +387,7 @@ pub fn finish(repo: &Repo, choices: &[Choice]) -> Outcome<Joined> {
     let lib = repo.gix()?;
     // halfway through a rebase, HEAD is a place nobody wants to go back to
     let start = || ["rebase-merge", "rebase-apply"].iter().find_map(|d| ObjectId::from_hex(std::fs::read(repo.git_dir.join(d).join("orig-head")).ok()?.trim()).ok());
-    let before = if clash.doing == Some(Doing::Rebase) { start() } else { None }.or(repo.head(&lib)?.id);
+    let before = if matches!(clash.doing, Some(Doing::Rebase | Doing::CleanUp)) { start() } else { None }.or(repo.head(&lib)?.id);
     // check everything before writing anything
     let mut plan = Vec::new();
     let none = Vec::new();
@@ -450,7 +451,7 @@ fn stage(repo: &Repo, path: &str) -> Outcome<()> {
 
 fn carry_on(repo: &Repo, doing: Option<Doing>, before: Option<ObjectId>) -> Outcome<Joined> {
     let Some(name) = doing.and_then(command) else { return Ok(Joined::Nothing) };
-    let ran = cli::run(git(&repo.root).args([name, "--continue"]), None)?;
+    let ran = if doing == Some(Doing::CleanUp) { tidy::carry_on(repo)? } else { cli::run(git(&repo.root).args([name, "--continue"]), None)? };
     if ran.ok() || ops::unmerged(repo)? {
         return ops::joined(repo, before, ran);
     }
@@ -466,7 +467,7 @@ fn command(doing: Doing) -> Option<&'static str> {
         Doing::Merge => Some("merge"),
         Doing::CherryPick => Some("cherry-pick"),
         Doing::Revert => Some("revert"),
-        Doing::Rebase => Some("rebase"),
+        Doing::Rebase | Doing::CleanUp => Some("rebase"),
         Doing::Other => None,
     }
 }

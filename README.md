@@ -6,6 +6,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   rebase, cherry-pick, revert, push and pull from here.
 - **Branches** (Ctrl+B): all of them, yours and the server's, however old. Rename, delete here or on the server, clean up
   what is merged, and pull or push a branch without switching to it.
+- **Clean up commits**: before you push, put commits in another order, squash them into one, change their messages or drop
+  them. The button is on every commit that no server has yet.
 - **Changes**: tick files, or click single lines to leave them out, then commit.
   Or amend the last commit: change its message, or add the ticked files to it.
 - **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.

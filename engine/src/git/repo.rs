@@ -71,6 +71,8 @@ pub enum Doing {
     CherryPick,
     Revert,
     Rebase,
+    /// A rebase that puts commits of this branch in order.
+    CleanUp,
     Other,
 }
 
@@ -80,6 +82,8 @@ pub struct Snapshot {
     pub remote: Option<String>,
     /// All servers it knows.
     pub remotes: Vec<String>,
+    /// The newest commits of this branch that no server has, down to the first merge.
+    pub loose: Vec<ObjectId>,
     pub doing: Option<Doing>,
     /// Changes put aside, newest first.
     pub stashes: Vec<Stash>,
@@ -295,6 +299,13 @@ impl Repo {
         };
         // yours follows another server, such as your fork, and this one has something it lacks
         let brings_news = |name: &str, row: Option<u32>| ups.contains_key(name) && row.zip(row_of(name)).is_some_and(|(there, here)| !graph.reach([here]).get(there));
+        let loose = head_row.filter(|_| head.branch.is_some()).map_or_else(Vec::new, |here| {
+            let there = graph.reach(tips.iter().filter(|t| t.remote).filter_map(|t| row_of(&t.name)));
+            // the parent may not be loaded yet
+            let next = |row: &u32| graph.parents(*row).first().copied().filter(|r| (*r as usize) < graph.len());
+            let own = std::iter::successors(Some(here), next).take_while(|r| !there.get(*r) && graph.parents(*r).len() < 2);
+            own.take(super::tidy::MOST).map(|r| graph.ids[r as usize]).collect()
+        });
         let mut branches = Vec::new();
         for (t, drawn) in shown.iter().map(|t| (t, true)).chain(hidden.iter().map(|t| (t, false))) {
             let up = ups.get(&t.name).filter(|_| !t.remote);
@@ -346,7 +357,7 @@ impl Repo {
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(history.clone());
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
-        Ok(Snapshot { head, branches, remote, remotes, doing: doing(&repo), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, tags: tags.len() as u32, history })
+        Ok(Snapshot { head, branches, remote, remotes, loose, doing: doing(&repo), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, tags: tags.len() as u32, history })
     }
 
     /// The commits that were amended on a branch, as they were before, and where it was right before each rebase.
@@ -381,6 +392,7 @@ pub fn doing(repo: &gix::Repository) -> Option<Doing> {
         Merge => Doing::Merge,
         CherryPick | CherryPickSequence => Doing::CherryPick,
         Revert | RevertSequence => Doing::Revert,
+        RebaseInteractive if repo.git_dir().join(super::tidy::SIGN).exists() => Doing::CleanUp,
         Rebase | RebaseInteractive | ApplyMailboxRebase => Doing::Rebase,
         _ => Doing::Other,
     })

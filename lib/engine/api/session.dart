@@ -139,6 +139,9 @@ abstract class Session implements RustOpaqueInterface {
   /// Looks at branches and history. `limit` 0 means all of it.
   Future<Look> look({required int limit});
 
+  /// The newest commits of this branch that no server has, newest first.
+  Future<List<LooseCommit>> looseCommits({required Look look});
+
   /// What the server would lose by [`Session::push_over`].
   Future<LostInfo> lost({required Look look});
 
@@ -249,6 +252,13 @@ abstract class Session implements RustOpaqueInterface {
 
   /// All tags on commits, newest first.
   Future<List<TagInfo>> tags();
+
+  /// Makes those commits into these, oldest first. The ones that aren't in any step go away.
+  Future<JoinResult> tidy({
+    required String head,
+    required List<TidyStep> steps,
+    required bool stashFirst,
+  });
 
   Future<void> undo({required int step});
 

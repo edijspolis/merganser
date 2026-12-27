@@ -75,9 +75,10 @@ pub enum Underway {
     CherryPick,
     Revert,
     Rebase,
+    CleanUp,
     Other,
 }
-same_names!(repo::Doing, Underway, Merge, CherryPick, Revert, Rebase, Other);
+same_names!(repo::Doing, Underway, Merge, CherryPick, Revert, Rebase, CleanUp, Other);
 
 #[derive(Debug, Clone, Copy)]
 pub enum FileState {
@@ -265,6 +266,27 @@ impl From<remotes::Remote> for RemoteInfo {
     }
 }
 
+/// A commit that no server has.
+#[derive(Debug, Clone)]
+pub struct LooseCommit {
+    pub id: String,
+    /// All of it.
+    pub message: String,
+    pub author: String,
+    pub you: bool,
+    pub time: i64,
+    /// Another branch of yours has it, too.
+    pub shared: bool,
+}
+
+/// A commit that comes out of a clean-up: these, oldest first, made into one.
+#[derive(Debug, Clone)]
+pub struct TidyStep {
+    pub ids: Vec<String>,
+    /// What it says from now on. Otherwise it keeps the message of the first one.
+    pub message: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ServerTag {
     pub name: String,
@@ -283,6 +305,8 @@ pub struct RepoState {
     pub remote: Option<String>,
     /// All servers it knows.
     pub remotes: Vec<String>,
+    /// The newest commits of this branch that no server has, newest first. These can be cleaned up.
+    pub loose: Vec<String>,
     pub underway: Option<Underway>,
     /// Newest first.
     pub stashes: Vec<StashInfo>,

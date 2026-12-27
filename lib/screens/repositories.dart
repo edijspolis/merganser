@@ -257,6 +257,7 @@ class _Repository extends StatelessWidget {
                       Underway.cherryPick => 'A cherry-pick',
                       Underway.revert => 'A revert',
                       Underway.rebase => 'A rebase',
+                      Underway.cleanUp => 'A clean-up of commits',
                       _ => 'Something',
                     }} is half finished'
                   : [

@@ -109,7 +109,7 @@ void main() {
     await lab.rest();
     await lab.tap('Clean up ${all.length} merged');
     await lab.shot('clean-up');
-    await lab.tap('Clean up');
+    await lab.tap(find.text('Clean up').last);
     expect(lab.desk.finished, isEmpty);
     expect(await server(lab, ['branch', '--list', 'done-1']), isNotEmpty, reason: 'nobody ticked the box');
     await lab.tap('Undo');

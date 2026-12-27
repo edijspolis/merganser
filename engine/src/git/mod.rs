@@ -19,5 +19,6 @@ pub mod signs;
 pub mod stashes;
 pub mod status;
 pub mod tags;
+pub mod tidy;
 
 pub use fault::{Fault, FaultKind, Outcome};

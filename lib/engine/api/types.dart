@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `of`, `of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BlameInfo {
@@ -819,6 +819,50 @@ enum LineState {
   gap,
 }
 
+/// A commit that no server has.
+class LooseCommit {
+  final String id;
+
+  /// All of it.
+  final String message;
+  final String author;
+  final bool you;
+  final PlatformInt64 time;
+
+  /// Another branch of yours has it, too.
+  final bool shared;
+
+  const LooseCommit({
+    required this.id,
+    required this.message,
+    required this.author,
+    required this.you,
+    required this.time,
+    required this.shared,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      message.hashCode ^
+      author.hashCode ^
+      you.hashCode ^
+      time.hashCode ^
+      shared.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LooseCommit &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          message == other.message &&
+          author == other.author &&
+          you == other.you &&
+          time == other.time &&
+          shared == other.shared;
+}
+
 /// A commit that only the server has.
 class LostCommit {
   final String summary;
@@ -1086,6 +1130,9 @@ class RepoState {
 
   /// All servers it knows.
   final List<String> remotes;
+
+  /// The newest commits of this branch that no server has, newest first. These can be cleaned up.
+  final List<String> loose;
   final Underway? underway;
 
   /// Newest first.
@@ -1109,6 +1156,7 @@ class RepoState {
     required this.branches,
     this.remote,
     required this.remotes,
+    required this.loose,
     this.underway,
     required this.stashes,
     required this.tags,
@@ -1126,6 +1174,7 @@ class RepoState {
       branches.hashCode ^
       remote.hashCode ^
       remotes.hashCode ^
+      loose.hashCode ^
       underway.hashCode ^
       stashes.hashCode ^
       tags.hashCode ^
@@ -1145,6 +1194,7 @@ class RepoState {
           branches == other.branches &&
           remote == other.remote &&
           remotes == other.remotes &&
+          loose == other.loose &&
           underway == other.underway &&
           stashes == other.stashes &&
           tags == other.tags &&
@@ -1372,7 +1422,28 @@ class TickedFile {
           stamp == other.stamp;
 }
 
-enum Underway { merge, cherryPick, revert, rebase, other }
+/// A commit that comes out of a clean-up: these, oldest first, made into one.
+class TidyStep {
+  final List<String> ids;
+
+  /// What it says from now on. Otherwise it keeps the message of the first one.
+  final String? message;
+
+  const TidyStep({required this.ids, this.message});
+
+  @override
+  int get hashCode => ids.hashCode ^ message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TidyStep &&
+          runtimeType == other.runtimeType &&
+          ids == other.ids &&
+          message == other.message;
+}
+
+enum Underway { merge, cherryPick, revert, rebase, cleanUp, other }
 
 /// The commit behind one side of a decision.
 class WhoSaid {

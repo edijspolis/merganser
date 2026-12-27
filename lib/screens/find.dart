@@ -20,6 +20,7 @@ import 'history.dart';
 import 'remotes.dart';
 import 'stashes.dart';
 import 'tags.dart';
+import 'tidy.dart';
 
 /// Finds commits, branches and things to do.
 Future<void> showFind(BuildContext context, Shell shell, GlobalKey<RiverListState> list) => showPaper(
@@ -123,6 +124,8 @@ class _FindState extends State<_Find> {
         for (final b in others) _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b)),
         for (final b in others) _Item('Merge ${shortName(b)} into ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => d.merge(b)),
         if (d.state.head != null && !d.merging) _Item('Amend the last commit', 'Action', d.startAmending, also: 'edit change message'),
+        if (d.state.loose.isNotEmpty && !d.merging)
+          _Item('Clean up commits before you push', 'Action', () => showTidy(context, shell), also: 'squash fixup reorder reword drop edit message order interactive rebase'),
         if (others.isNotEmpty) _Item('Look at all branches', 'Action', () => showBranches(context, shell, widget.list), also: 'list'),
         if (d.finished.isNotEmpty) _Item('Clean up ${plural(d.finished.length, 'merged branch')}', 'Action', shell.askCleanUp, also: 'delete'),
         if (d.here case final here? when !here.main && !d.merging)

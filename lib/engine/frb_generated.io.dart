@@ -233,6 +233,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LineOrigin> dco_decode_list_line_origin(dynamic raw);
 
   @protected
+  List<LooseCommit> dco_decode_list_loose_commit(dynamic raw);
+
+  @protected
   List<LostCommit> dco_decode_list_lost_commit(dynamic raw);
 
   @protected
@@ -270,6 +273,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TickedFile> dco_decode_list_ticked_file(dynamic raw);
+
+  @protected
+  List<TidyStep> dco_decode_list_tidy_step(dynamic raw);
+
+  @protected
+  LooseCommit dco_decode_loose_commit(dynamic raw);
 
   @protected
   LostCommit dco_decode_lost_commit(dynamic raw);
@@ -357,6 +366,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TickedFile dco_decode_ticked_file(dynamic raw);
+
+  @protected
+  TidyStep dco_decode_tidy_step(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -579,6 +591,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LineOrigin> sse_decode_list_line_origin(SseDeserializer deserializer);
 
   @protected
+  List<LooseCommit> sse_decode_list_loose_commit(SseDeserializer deserializer);
+
+  @protected
   List<LostCommit> sse_decode_list_lost_commit(SseDeserializer deserializer);
 
   @protected
@@ -616,6 +631,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TickedFile> sse_decode_list_ticked_file(SseDeserializer deserializer);
+
+  @protected
+  List<TidyStep> sse_decode_list_tidy_step(SseDeserializer deserializer);
+
+  @protected
+  LooseCommit sse_decode_loose_commit(SseDeserializer deserializer);
 
   @protected
   LostCommit sse_decode_lost_commit(SseDeserializer deserializer);
@@ -705,6 +726,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TickedFile sse_decode_ticked_file(SseDeserializer deserializer);
+
+  @protected
+  TidyStep sse_decode_tidy_step(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -965,6 +989,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_loose_commit(
+    List<LooseCommit> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_lost_commit(
     List<LostCommit> self,
     SseSerializer serializer,
@@ -1026,6 +1056,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<TickedFile> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_tidy_step(List<TidyStep> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_loose_commit(LooseCommit self, SseSerializer serializer);
 
   @protected
   void sse_encode_lost_commit(LostCommit self, SseSerializer serializer);
@@ -1134,6 +1170,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_ticked_file(TickedFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tidy_step(TidyStep self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

@@ -256,7 +256,14 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
         Undo::Move(made) => {
             repo.expect_head(made.id)?;
             let to = made.before.ok_or_else(|| Fault::other("There is nothing before this commit."))?;
-            cli::done(git(&repo.root).args(["reset", "--quiet", "--keep"]).arg(to.to_string()), None)?;
+            let lib = repo.gix()?;
+            let files = |id: ObjectId| lib.find_commit(id).map_err(unreadable)?.tree_id().map(|t| t.detach()).map_err(unreadable);
+            if files(to)? == files(made.id)? {
+                // no file is any different, so what is staged can stay staged
+                cli::done(git(&repo.root).args(["update-ref", "-m", "undo", "HEAD", &to.to_string(), &made.id.to_string()]), None)?;
+            } else {
+                cli::done(git(&repo.root).args(["reset", "--quiet", "--keep"]).arg(to.to_string()), None)?;
+            }
             Ok(())
         }
         Undo::Switch { to, detached, stashed } => {

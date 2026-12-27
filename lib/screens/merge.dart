@@ -60,6 +60,7 @@ class MergeScreen extends StatelessWidget {
       Underway.cherryPick => 'Cherry-picking $them onto $us',
       Underway.revert => 'Reverting $them on $us',
       Underway.rebase => 'Moving $them onto $us',
+      Underway.cleanUp => 'Cleaning up your commits',
       _ => 'Putting $them back',
     };
     final file = d == null ? '' : baseName(d.file.path);
@@ -93,7 +94,7 @@ class MergeScreen extends StatelessWidget {
                         ),
                         Padding(
                           padding: const EdgeInsets.only(top: 10, right: 20, bottom: 20),
-                          child: Text(says, style: Type.ui(color: Ink.calm)),
+                          child: Text(desk.state.underway == Underway.cleanUp ? says[0].toUpperCase() + says.substring(1) : says, style: Type.ui(color: Ink.calm)),
                         ),
                         if (d != null) Padding(padding: const EdgeInsets.only(right: 20, bottom: 20), child: _Steps(desk)),
                       ],
@@ -301,6 +302,7 @@ class _Pair extends StatelessWidget {
         name: them ? clash.theirs : clash.ours,
         them: them,
         rebase: desk.state.underway == Underway.rebase,
+        tidy: desk.state.underway == Underway.cleanUp,
         color: them ? theirs : ours,
         kind: d.file.kind,
         lines: (them ? part?.theirs : part?.ours) ?? const [],
@@ -340,9 +342,20 @@ class _Pair extends StatelessWidget {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.name, required this.them, required this.rebase, required this.color, required this.kind, required this.lines, required this.who, required this.on, required this.onTap});
+  const _Card({
+    required this.name,
+    required this.them,
+    required this.rebase,
+    required this.tidy,
+    required this.color,
+    required this.kind,
+    required this.lines,
+    required this.who,
+    required this.on,
+    required this.onTap,
+  });
   final String name;
-  final bool them, rebase, on;
+  final bool them, rebase, tidy, on;
   final Color color;
   final DecisionKind kind;
   final List<DiffLine> lines;
@@ -359,7 +372,11 @@ class _Card extends StatelessWidget {
         : kept
         ? 'Keep it, as changed here'
         : who?.summary ?? (kind == DecisionKind.whole ? 'Take this one' : '');
-    final label = rebase ? (them ? 'Being moved, $name' : 'Already there, $name') : '${them ? 'Theirs' : 'Yours'}, $name';
+    final label = tidy
+        ? '${name[0].toUpperCase()}${name.substring(1)}'
+        : rebase
+        ? (them ? 'Being moved, $name' : 'Already there, $name')
+        : '${them ? 'Theirs' : 'Yours'}, $name';
     return Tap(
       onTap: onTap,
       selected: on,
