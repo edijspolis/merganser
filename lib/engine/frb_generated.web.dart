@@ -196,6 +196,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
+  Identity dco_decode_identity(dynamic raw);
+
+  @protected
   JoinKind dco_decode_join_kind(dynamic raw);
 
   @protected
@@ -569,6 +572,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  Identity sse_decode_identity(SseDeserializer deserializer);
 
   @protected
   JoinKind sse_decode_join_kind(SseDeserializer deserializer);
@@ -971,6 +977,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_identity(Identity self, SseSerializer serializer);
 
   @protected
   void sse_encode_join_kind(JoinKind self, SseSerializer serializer);

@@ -8,6 +8,7 @@ import '../look/motion.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/water.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import 'branches.dart';
@@ -19,6 +20,7 @@ import 'header.dart';
 import 'history.dart';
 import 'merge.dart';
 import 'repositories.dart';
+import 'settings.dart';
 import 'tags.dart';
 
 /// The whole window: water on the left, a sheet of paper on the right that is as wide as the screen needs.
@@ -101,7 +103,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     if (e is! KeyDownEvent || !mounted || ModalRoute.of(context)?.isCurrent != true) return false;
     final keys = HardwareKeyboard.instance, held = Theme.of(context).platform == TargetPlatform.macOS ? keys.isMetaPressed : keys.isControlPressed;
     if (e.logicalKey == LogicalKeyboardKey.f5) {
-      shell.desk?.refresh();
+      shell.desk?.lookAgain();
       return true;
     }
     if (e.logicalKey == LogicalKeyboardKey.escape) {
@@ -134,6 +136,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         showTags(context, shell);
       case LogicalKeyboardKey.keyE when _large || shell.canEnlarge:
         shell.enlarge(!_large);
+      case LogicalKeyboardKey.comma:
+        showSettings(context, shell);
       case LogicalKeyboardKey.keyO:
         shell.chooseFolder();
       case LogicalKeyboardKey.digit1 when desk != null:
@@ -239,6 +243,10 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
                                   Screen.repositories => const SizedBox(),
                                 },
                                 const _Veil(),
+                                Align(
+                                  alignment: Alignment.topCenter,
+                                  child: FlowLine(on: (_screen == Screen.history && desk.readingCommit) || (_screen == Screen.changes && desk.readingChange)),
+                                ),
                                 if (_large || shell.canEnlarge) Positioned(left: 40, top: 20, child: _Size(shell)),
                               ],
                             ),
@@ -248,17 +256,28 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
               ),
             ),
           ),
+          Align(
+            alignment: Alignment.topCenter,
+            child: FlowLine(on: shell.doing != null || (desk?.looking ?? false)),
+          ),
           Positioned(
             top: 20,
             right: 28,
-            child: _Actions(shell: shell, list: _list),
+            child: _Actions(shell: shell, list: _list, roomy: sheet == 0 || sheet >= 520),
           ),
-          if (shell.message case final m?)
-            Positioned(
-              right: 28,
-              bottom: 28,
-              child: _Say(key: ValueKey(shell.said), shell: shell, message: m),
+          Positioned(
+            right: 28,
+            bottom: 28,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 10,
+              children: [
+                if (shell.message case final m?) _Say(key: ValueKey(shell.said), shell: shell, message: m),
+                if (shell.doing case final text?) _Doing(text, key: const ValueKey('doing')),
+              ],
             ),
+          ),
         ],
       );
     },
@@ -358,8 +377,11 @@ class _Veil extends StatelessWidget {
 
 /// Find, and whatever there is to do with the server.
 class _Actions extends StatelessWidget {
-  const _Actions({required this.shell, required this.list});
+  const _Actions({required this.shell, required this.list, required this.roomy});
   final Shell shell;
+
+  /// Whether there is a place for the settings, too. Without it, they are one click away with the repositories.
+  final bool roomy;
   final GlobalKey<RiverListState> list;
 
   @override
@@ -370,6 +392,21 @@ class _Actions extends StatelessWidget {
       child: Row(
         spacing: 10,
         children: [
+          if (roomy)
+            Tap(
+              onTap: () => showSettings(context, shell),
+              label: 'Settings',
+              tip: 'Settings (Ctrl+,)',
+              line: ink,
+              hover: ink.withValues(alpha: .1),
+              radius: 99,
+              height: 48,
+              center: true,
+              child: SizedBox(
+                width: 48,
+                child: Center(child: MarkIcon(Mark.sliders, width: 2, color: ink)),
+              ),
+            ),
           Tap(
             onTap: () => showFind(context, shell, list),
             label: 'Find',
@@ -395,11 +432,9 @@ class _Sync extends StatelessWidget {
   const _Sync(this.desk);
   final Desk desk;
 
-  static const _talking = {'Pushing', 'Fetching', 'Pulling', 'Deleting'};
-
   @override
   Widget build(BuildContext context) {
-    final busy = _talking.contains(desk.busy), hot = busy || desk.ahead > 0 || desk.behind > 0 || desk.unpublished;
+    final busy = desk.talking, hot = busy || desk.ahead > 0 || desk.behind > 0 || desk.unpublished;
     final text = busy
         ? desk.busy!
         : desk.rewritten
@@ -481,6 +516,46 @@ class _ProgressState extends State<_Progress> with SingleTickerProviderStateMixi
         child: const ColoredBox(color: Ink.ink),
       );
     },
+  );
+}
+
+/// What the app is doing, where it says afterwards how that went.
+class _Doing extends StatelessWidget {
+  const _Doing(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Late(
+    child: Semantics(
+      liveRegion: true,
+      container: true,
+      child: Container(
+        constraints: BoxConstraints(maxWidth: min(620, MediaQuery.sizeOf(context).width - 56)),
+        height: 60,
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        decoration: BoxDecoration(
+          color: Ink.ink,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Ink.fieldLine, width: 1.5),
+          boxShadow: const [BoxShadow(color: Color(0x59000000), blurRadius: 44, offset: Offset(0, 16))],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 14,
+          children: [
+            Flexible(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Type.ui(weight: FontWeight.w600, color: Ink.foam),
+              ),
+            ),
+            const Dots(color: Ink.accent, size: 6),
+          ],
+        ),
+      ),
+    ),
   );
 }
 

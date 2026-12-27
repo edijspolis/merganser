@@ -42,6 +42,13 @@ pub struct Problem {
     pub ask: Option<SignInAsk>,
 }
 
+/// Who commits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+    pub email: String,
+}
+
 /// A server that wants to know who you are.
 #[derive(Debug, Clone)]
 pub struct SignInAsk {

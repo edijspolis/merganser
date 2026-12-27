@@ -382,6 +382,29 @@ pub fn fetch(repo: &Repo, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<()>
     Ok(())
 }
 
+/// Asks every server what is new while you do something else. It leaves tidying up for later, and what the last
+/// fetch in a terminal brought stays `FETCH_HEAD`.
+pub fn fetch_quietly(repo: &Repo, stop: &Stop) -> Outcome<()> {
+    let lib = repo.gix()?;
+    let config = lib.config_snapshot();
+    let ssh = config.string("core.sshCommand").map(|s| s.to_string());
+    let mut fault: Option<Fault> = None;
+    // one by one, because with --all older versions of git write FETCH_HEAD anyway
+    for name in lib.remote_names() {
+        let name = name.to_str_lossy();
+        if ["skipFetchAll", "skipDefaultUpdate"].iter().any(|k| config.boolean(format!("remote.{name}.{k}").as_str()) == Some(true)) {
+            continue;
+        }
+        match keys::talk_quietly(&repo.root, &["fetch", "--quiet", "--no-auto-maintenance", "--no-write-fetch-head", "--", &name], ssh.clone(), stop) {
+            Err(f) if f.kind == FaultKind::Stopped => return Err(f),
+            // the others may still answer; being turned away matters most
+            Err(f) if fault.is_none() || f.kind == FaultKind::SignIn => fault = Some(f),
+            _ => {}
+        }
+    }
+    fault.map_or(Ok(()), Err)
+}
+
 /// Fetches, then brings the server's side of this branch in the way git is set up to.
 pub fn pull(repo: &Repo, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<Joined> {
     repo.nothing_under_way()?;
@@ -561,10 +584,29 @@ pub fn init(path: &Path) -> Outcome<()> {
     Ok(())
 }
 
-/// Tells git who is committing, for this repository or for all of them.
-pub fn set_identity(repo: &Repo, name: &str, email: &str, everywhere: bool) -> Outcome<()> {
+/// The name and email address git writes into commits: in this repository, or usually. Empty when it has none.
+pub fn identity(repo: Option<&Path>) -> Outcome<(String, String)> {
+    let get = |key: &str| {
+        let mut c = cli::look(repo.unwrap_or(&anywhere()));
+        c.arg("config");
+        if repo.is_none() {
+            c.args(["--global", "--includes"]);
+        }
+        // it fails when there is none, or no settings at all
+        cli::run(c.args(["--get", key]), None).map(|r| if r.ok() { r.text() } else { String::new() })
+    };
+    Ok((get("user.name")?, get("user.email")?))
+}
+
+/// A folder to run git in when it isn't about a repository.
+fn anywhere() -> PathBuf {
+    std::env::home_dir().filter(|h| h.is_dir()).unwrap_or_else(std::env::temp_dir)
+}
+
+/// Tells git who is committing, for one repository or for all of them.
+pub fn set_identity(repo: Option<&Path>, name: &str, email: &str, everywhere: bool) -> Outcome<()> {
     for (key, value) in [("user.name", name), ("user.email", email)] {
-        let mut c: Command = git(&repo.root);
+        let mut c: Command = git(repo.unwrap_or(&anywhere()));
         c.args(["config", if everywhere { "--global" } else { "--local" }, key]).arg(value.trim());
         cli::done(&mut c, None)?;
     }

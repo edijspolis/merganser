@@ -10,6 +10,7 @@ import '../look/menu.dart';
 import '../look/motion.dart';
 import '../look/river.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/settings.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -187,7 +188,21 @@ class _Clone extends StatelessWidget {
                   child: TweenAnimationBuilder(
                     tween: Tween<double>(end: shell.cloned),
                     duration: MotionScope.time(context, 400),
-                    builder: (_, t, _) => CustomPaint(painter: _Swim(t), size: Size.infinite),
+                    builder: (_, t, _) => Stack(
+                      children: [
+                        Positioned.fill(child: CustomPaint(painter: _Swim(t))),
+                        // before the server answers, there is nothing to measure
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 6,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: FlowLine(on: shell.cloned == 0, height: 8),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 )
               : Align(
@@ -302,12 +317,15 @@ class _Repository extends StatelessWidget {
                       child: Text(baseName(path), maxLines: 1, overflow: TextOverflow.ellipsis, style: Type.display(28, height: 1.1)),
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      status.isEmpty ? 'Up to date' : status,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Type.ui(size: 17, color: lost != null ? Ink.minusOnWater : Ink.foam),
-                    ),
+                    if (shell.opening == path || (lost == null && peek == null))
+                      Reading(status, style: Type.ui(size: 17, color: Ink.foam))
+                    else
+                      Text(
+                        status.isEmpty ? 'Up to date' : status,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Type.ui(size: 17, color: lost != null ? Ink.minusOnWater : Ink.foam),
+                      ),
                     Text(
                       lost != null
                           ? path

@@ -6,6 +6,7 @@ import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -101,10 +102,12 @@ class _RemotesState extends State<_Remotes> {
         if (all == null || all.isEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
-            child: Text(
-              all == null ? _trouble ?? 'Reading the remotes' : 'This repository is only on this computer. Add the address of an empty repository on a server, such as GitHub, to push it there.',
-              style: Type.ui(color: _trouble == null ? Ink.dim : Ink.minus),
-            ),
+            child: all == null && _trouble == null
+                ? const Reading('Reading the remotes')
+                : Text(
+                    all == null ? _trouble! : 'This repository is only on this computer. Add the address of an empty repository on a server, such as GitHub, to push it there.',
+                    style: Type.ui(color: _trouble == null ? Ink.dim : Ink.minus),
+                  ),
           )
         else
           Flexible(

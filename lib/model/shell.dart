@@ -37,6 +37,7 @@ class Question {
 class Shell extends ChangeNotifier {
   Shell(this.settings, {this.watch = true}) {
     unawaited(peekAll());
+    if (watch) _rounds = Timer.periodic(const Duration(seconds: 15), (_) => fetchIfDue());
   }
 
   final Settings settings;
@@ -93,6 +94,7 @@ class Shell extends ChangeNotifier {
     _gone = true;
     _fade?.cancel();
     _clock?.cancel();
+    _rounds?.cancel();
     settings.saveNow();
     desk?.dispose();
     url.dispose();
@@ -119,6 +121,58 @@ class Shell extends ChangeNotifier {
     if (!on) return;
     unawaited(desk?.refresh());
     if (screen == Screen.repositories) unawaited(peekAll());
+  }
+
+  // ---- fetching by itself ----
+
+  Timer? _rounds;
+
+  /// When each repository was last fetched, by itself or by you.
+  final _fetched = <String, DateTime>{};
+
+  /// Fetches the open repository if it is time to.
+  Future<void> fetchIfDue() async {
+    final d = desk, every = settings.fetchEvery, now = DateTime.now();
+    if (d == null || every == 0) return;
+    for (final last in [_fetched[d.path], d.fetchedAt]) {
+      // a clock that was set back doesn't keep anyone waiting
+      if (last != null && !last.isAfter(now) && now.difference(last).inMinutes < every) return;
+    }
+    if (await d.fetchQuietly()) _fetched[d.path] = now;
+  }
+
+  void setFetchEvery(int minutes) {
+    settings
+      ..fetchEvery = minutes
+      ..save();
+    _tell();
+  }
+
+  // ---- what is going on ----
+
+  /// What nothing else on screen tells about.
+  String? _waiting;
+
+  Future<T> _wait<T>(String text, Future<T> work) async {
+    _waiting = text;
+    _tell();
+    try {
+      return await work;
+    } finally {
+      if (_waiting == text) _waiting = null;
+      _tell();
+    }
+  }
+
+  /// What the app is busy with, for the corner of the window. Views with a sign of their own aren't in here.
+  String? get doing {
+    if (opening case final path?) return 'Opening ${baseName(path)}';
+    if (_waiting != null) return _waiting;
+    if (making) return 'Making the sample repository';
+    final d = desk, water = screen == Screen.repositories;
+    if (d != null && d.busy != null && (!d.talking || screen == Screen.merge || water)) return d.busy;
+    if (cloning != null && !water) return 'Cloning ${cloneName(url: url.text.trim()) ?? ''}';
+    return null;
   }
 
   // ---- messages ----
@@ -177,6 +231,28 @@ class Shell extends ChangeNotifier {
           return p.message;
         }
         again();
+        return null;
+      },
+    ),
+  );
+
+  /// Asks for the name and email address git usually writes into commits.
+  void askIdentity(Identity now, VoidCallback then) => ask?.call(
+    Question(
+      title: 'Your name and email',
+      note: 'Git writes them into every commit you make from now on. Commits you made before stay as they are.',
+      fields: [('Name', now.name), ('Email', now.email)],
+      button: 'Save',
+      onDone: (answers, _) async {
+        final [name, email] = answers.map((a) => a.trim()).toList();
+        if (name.isEmpty) return 'Write your name first.';
+        if (!email.contains('@')) return 'That doesn\'t look like an email address.';
+        try {
+          await setGitIdentity(name: name, email: email);
+        } on Problem catch (p) {
+          return p.message;
+        }
+        then();
         return null;
       },
     ),
@@ -464,7 +540,7 @@ class Shell extends ChangeNotifier {
 
   /// Says what moving the branch to a commit means, and does it after a yes.
   Future<void> askMove(CommitInfo c) async {
-    final d = desk!, head = d.state.head, span = await d.span(c.id);
+    final d = desk!, head = d.state.head, span = await _wait('Counting commits', d.span(c.id));
     if (head == null || span == null || _gone || desk != d || d.state.head != head) return;
     final n = span.leaves, up = d.here?.upstream, one = n == 1;
     ask?.call(
@@ -492,7 +568,7 @@ class Shell extends ChangeNotifier {
 
   /// Says what the server would lose, and replaces its version of the branch after a yes.
   Future<void> askReplace() async {
-    final d = desk!, lost = await d.lost();
+    final d = desk!, lost = await _wait('Comparing with the server', d.lost());
     if (lost == null || _gone || desk != d) return;
     // nothing to lose, so an ordinary push will do
     if (lost.count == 0) return d.push();
@@ -629,7 +705,7 @@ class Shell extends ChangeNotifier {
   }
 
   Future<void> take(String folder) async {
-    final found = await findRepositories(folder: folder, deep: 5);
+    final found = await _wait('Looking for repositories in ${baseName(folder)}', findRepositories(folder: folder, deep: 5));
     // the folder itself, or something for `open` to explain
     if (found.isEmpty || found.first == folder) return open(folder);
     final added = found.where(settings.add).length;

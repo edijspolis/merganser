@@ -428,3 +428,12 @@ fn drawing_never_reads_from_the_disk() {
     assert_eq!(rows.iter().map(|r| r.known).collect::<Vec<_>>(), [true, true, true, false]);
     assert_eq!(rows[0].summary, read[0].summary);
 }
+
+#[test]
+fn a_search_ends_when_nobody_waits_for_it() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let h = b.look().history;
+    assert_eq!(h.search_while("moon", || false).unwrap_err().kind, merganser_engine::git::FaultKind::Stopped);
+    assert_eq!(h.search_while("moon", || true).unwrap().len(), 3);
+}

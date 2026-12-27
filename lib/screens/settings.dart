@@ -1,0 +1,177 @@
+import 'package:flutter/widgets.dart';
+
+import '../engine/api/library.dart';
+import '../engine/api/types.dart';
+import '../look/ink.dart';
+import '../look/menu.dart';
+import '../look/motion.dart';
+import '../look/tap.dart';
+import '../model/settings.dart';
+import '../model/shell.dart';
+import '../model/words.dart';
+import 'commit_sheet.dart';
+
+/// Shows what can be set, all on one page. Every choice counts at once.
+Future<void> showSettings(BuildContext context, Shell shell) => showPaper(context, label: 'Settings', width: 780, builder: (_) => _Settings(shell));
+
+class _Settings extends StatefulWidget {
+  const _Settings(this.shell);
+  final Shell shell;
+
+  @override
+  State<_Settings> createState() => _SettingsState();
+}
+
+class _SettingsState extends State<_Settings> {
+  /// Who commits usually, and in the open repository.
+  Identity? _you, _here;
+  String? _trouble;
+
+  Shell get shell => widget.shell;
+
+  @override
+  void initState() {
+    super.initState();
+    _read();
+  }
+
+  Future<void> _read() async {
+    try {
+      final you = await gitIdentity(), path = shell.desk?.path, here = path == null ? null : await gitIdentity(path: path);
+      if (!mounted) return;
+      setState(() {
+        _you = you;
+        _here = here;
+        _trouble = null;
+      });
+    } on Problem catch (p) {
+      if (mounted) setState(() => _trouble = p.message);
+    }
+  }
+
+  static String _name(Identity who) => [who.name.isEmpty ? 'no name' : who.name, who.email.isEmpty ? 'no email address' : who.email].join(', ');
+
+  String _who(Identity? you, Identity? here) => [
+    if (you != null) you.name.isEmpty && you.email.isEmpty ? 'Git doesn\'t know your name and email address yet.' : _name(you),
+    if (here != null && here != you) 'In ${shell.desk?.name}: ${_name(here)}',
+  ].join('\n');
+
+  String _fetching() {
+    final d = shell.desk;
+    if (d == null) return 'Finds out what is new on the servers of the open repository.';
+    if (d.state.remotes.isEmpty) return '${d.name} has no server to ask.';
+    final last = d.fetchedAt, when = last == null ? null : ago(last.millisecondsSinceEpoch ~/ 1000);
+    if (shell.settings.fetchEvery == 0) return 'What is new on a server shows up when you press Fetch.';
+    if (d.fetchTrouble case final p?) return '${p.message}${d.fetchWaits ? ' Fetch ${d.name} yourself once, then it goes on by itself.' : ''}';
+    return when == null ? 'Finds out what is new on the servers of ${d.name}.' : 'Last asked the servers of ${d.name} $when.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = MotionScope.of(context);
+    return ListenableBuilder(
+      listenable: shell,
+      builder: (context, _) {
+        final set = shell.settings, you = _you, here = _here;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(28, 24, 28, 14),
+              child: Text('Settings', style: Type.display(28, color: Ink.ink)),
+            ),
+            Container(height: 1.5, color: Ink.hairline),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(28, 8, 28, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Line(
+                      'Fetch by itself',
+                      _fetching(),
+                      Choices({for (final n in Settings.fetchChoices) n: n == 0 ? 'Never' : (n == 60 ? '1 hour' : '$n min')}, value: set.fetchEvery, onPick: shell.setFetchEvery, padding: 13),
+                    ),
+                    _Line(
+                      'Changes',
+                      'Old and new lines below each other, or in two columns.',
+                      Choices(
+                        const {false: 'Unified', true: 'Side by side'},
+                        value: set.sideBySide,
+                        onPick: (v) => shell.showDiffs(sideBySide: v),
+                      ),
+                    ),
+                    _Line(
+                      'Changed spaces',
+                      'Ignoring them hides lines that only moved to the side.',
+                      Choices(
+                        const {false: 'Show', true: 'Ignore'},
+                        value: set.ignoreSpaces,
+                        onPick: (v) => shell.showDiffs(ignoreSpaces: v),
+                      ),
+                    ),
+                    _Line(
+                      'Water',
+                      'It rests by itself when you do nothing for a while.',
+                      Choices(
+                        const {false: 'Flowing', true: 'Still'},
+                        value: motion.still,
+                        onPick: (v) {
+                          set
+                            ..stillWater = motion.still = v
+                            ..save();
+                          setState(() {});
+                        },
+                      ),
+                    ),
+                    _Line('You', _trouble ?? _who(you, here), PaperButton('Change', onTap: you == null ? null : () => shell.askIdentity(you, _read))),
+                    _Line('Clones go into', shell.cloneInto, PaperButton('Choose a folder', onTap: shell.chooseCloneInto)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// One thing to set: what it is, a word about it, and the choices.
+class _Line extends StatelessWidget {
+  const _Line(this.title, this.note, this.choice);
+  final String title, note;
+  final Widget choice;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final about = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            style: Type.ui(size: 17, weight: FontWeight.w600, color: Ink.ink),
+          ),
+          if (note.isNotEmpty) Text(note, style: Type.ui(size: 14, color: Ink.dim)),
+        ],
+      );
+      // not enough room for both next to each other
+      final narrow = box.maxWidth < 620;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: narrow
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [about, choice])
+            : Row(
+                children: [
+                  Expanded(child: about),
+                  const SizedBox(width: 28),
+                  choice,
+                ],
+              ),
+      );
+    },
+  );
+}

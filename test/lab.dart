@@ -114,7 +114,9 @@ class Lab {
 
   /// What happens when the window comes back to the front.
   Future<void> refresh() async {
-    unawaited(desk.refresh());
+    var done = false;
+    unawaited(desk.refresh().whenComplete(() => done = true));
+    await until(() => done, 'another look');
     await rest();
   }
 

@@ -9,6 +9,7 @@ import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -203,14 +204,17 @@ class _TidyState extends State<_Tidy> {
             children: [
               Text('Clean up commits', style: Type.display(28, color: Ink.ink)),
               const SizedBox(height: 6),
-              Text(
-                plan == null
-                    ? (_trouble == null ? 'Reading the commits' : '')
-                    : none
-                    ? 'Every commit on ${desk.hereName} is on a server already, or part of a merge.'
-                    : 'No server has these yet, so you can still change them. Drag them into another order, newest on top.',
-                style: Type.ui(color: Ink.dim),
-              ),
+              if (plan == null && _trouble == null)
+                const Reading('Reading the commits')
+              else
+                Text(
+                  plan == null
+                      ? ''
+                      : none
+                      ? 'Every commit on ${desk.hereName} is on a server already, or part of a merge.'
+                      : 'No server has these yet, so you can still change them. Drag them into another order, newest on top.',
+                  style: Type.ui(color: Ink.dim),
+                ),
             ],
           ),
         ),

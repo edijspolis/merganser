@@ -169,7 +169,7 @@ fn asks_who_you_are() {
     b.git(&["config", "user.name", ""]);
     b.git(&["config", "user.email", ""]);
     assert_eq!(commit(&b.repo, &[b.pick("a.txt", &[])], "x").unwrap_err().kind, FaultKind::NoIdentity);
-    ops::set_identity(&b.repo, "Ann", "ann@example.com", false).unwrap();
+    ops::set_identity(Some(&b.repo.root), "Ann", "ann@example.com", false).unwrap();
     commit(&b.repo, &[b.pick("a.txt", &[])], "x").unwrap();
     assert_eq!(b.git(&["log", "--format=%an %ae"]), "Ann ann@example.com");
 }

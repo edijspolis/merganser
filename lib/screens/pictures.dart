@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../engine/api/types.dart';
 import '../look/ink.dart';
+import '../look/working.dart';
 
 /// A changed picture: how it was and how it is now, next to each other and at the same scale.
 class PictureDiff extends StatefulWidget {
@@ -123,7 +124,9 @@ class _PictureDiffState extends State<PictureDiff> {
   @override
   Widget build(BuildContext context) {
     final d = widget.diff, note = Text(d.note ?? '', style: Type.ui(color: Ink.dim));
-    if (!_ready) return const SizedBox(height: 200);
+    if (!_ready) {
+      return const SizedBox(height: 200, child: Center(child: Reading('Reading the picture')));
+    }
     final shots = [if (_old case final s? when !_same) ('Before', s), if (_new case final s?) (_same ? 'The file moved. The picture is the same' : (d.state == FileState.new_ ? 'New' : 'After'), s)];
     if (shots.isEmpty) return note;
     // one of the two can't be drawn, so the words are still needed

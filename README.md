@@ -24,6 +24,12 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   yours, get the missing ones, and delete them here or there.
 - **Remotes**: add, rename, change or remove the servers of a repository, from the Branches window or Ctrl+K. Fetch from or
   push to any one of them, and forget branches that were deleted there. With a fork, what's new in the original shows up as `upstream/main`.
+- **Fetching by itself**: every ten minutes, or as often as you like, Merganser asks the servers of the open repository what
+  is new. It never asks for a password then, and waits while you talk to a server yourself. As with any program that does
+  this, name the commit you expect when you use `git push --force-with-lease` in a terminal.
+- **Signs of work**: whatever takes longer than a moment shows it, with a line along the edge of the view that is waiting, dots
+  in the field that searches, or a word in the corner.
+- **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
 - **Signatures**: a shield on every signed commit, with a tick when git can verify it and a cross when something is wrong.
   Click the badge on a commit to see who signed it and what is missing.
 - **Stashes**: everything you put aside, from the button under the commit message. Look inside, bring any of them back,
@@ -65,6 +71,7 @@ merganser` takes it off again; your settings stay in `~/.local/share/merganser`.
 | Ctrl+1, 2, 3 | History, Changes, Merge |
 | Ctrl+0 | Repositories |
 | Ctrl+O | Open a folder |
+| Ctrl+, | Settings |
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
 | Ctrl+Enter | Commit |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |

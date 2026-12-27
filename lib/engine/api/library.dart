@@ -48,6 +48,17 @@ void signIn({
   keep: keep,
 );
 
+/// The name and email address git writes into commits: in this repository, or usually. Empty when it has none.
+Future<Identity> gitIdentity({String? path}) =>
+    RustLib.instance.api.crateApiLibraryGitIdentity(path: path);
+
+/// Changes what git usually writes into commits.
+Future<void> setGitIdentity({required String name, required String email}) =>
+    RustLib.instance.api.crateApiLibrarySetGitIdentity(
+      name: name,
+      email: email,
+    );
+
 /// The folder name a clone of `url` gets, or nothing when that isn't an address.
 String? cloneName({required String url}) =>
     RustLib.instance.api.crateApiLibraryCloneName(url: url);

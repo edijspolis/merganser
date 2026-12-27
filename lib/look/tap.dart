@@ -232,6 +232,42 @@ class MainButton extends StatelessWidget {
   }
 }
 
+/// A few choices next to each other, one of which is on.
+class Choices<T> extends StatelessWidget {
+  const Choices(this.all, {super.key, required this.value, required this.onPick, this.padding = 18});
+  final Map<T, String> all;
+  final T value;
+  final ValueChanged<T> onPick;
+
+  /// The room on both sides of a text.
+  final double padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(color: Ink.soft, borderRadius: BorderRadius.circular(16)),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final MapEntry(key: what, value: text) in all.entries)
+          Tap(
+            onTap: () => onPick(what),
+            selected: what == value,
+            color: what == value ? const Color(0xffffffff) : null,
+            radius: 13,
+            height: 44,
+            center: true,
+            padding: EdgeInsets.symmetric(horizontal: padding),
+            child: Text(
+              text,
+              style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
 /// A box to tick: full, empty, or partly full.
 class TickBox extends StatelessWidget {
   const TickBox({super.key, required this.on, this.partly = false, required this.onPaper});

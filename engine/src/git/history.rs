@@ -9,7 +9,7 @@ use gix::ObjectId;
 use super::fault::unreadable;
 use super::graph::{Bits, Graph};
 use super::signs::{self, SignKind};
-use super::Outcome;
+use super::{Fault, FaultKind, Outcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkKind {
@@ -146,6 +146,11 @@ impl History {
 
     /// Rows whose message, author or hash contains every word.
     pub fn search(&self, text: &str) -> Outcome<Vec<u32>> {
+        self.search_while(text, || true)
+    }
+
+    /// The same, for as long as someone still wants to know.
+    pub fn search_while(&self, text: &str, wanted: impl Fn() -> bool + Sync) -> Outcome<Vec<u32>> {
         let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
         if words.is_empty() || self.graph.is_empty() {
             return Ok(Vec::new());
@@ -159,11 +164,14 @@ impl History {
                 .chunks(chunk)
                 .enumerate()
                 .map(|(part, ids)| {
-                    let (words, shared) = (&words, &self.shared);
+                    let (words, shared, wanted) = (&words, &self.shared, &wanted);
                     s.spawn(move || -> Outcome<Vec<u32>> {
                         let repo = shared.to_thread_local();
                         let mut out = Vec::new();
                         for (i, id) in ids.iter().enumerate() {
+                            if i % 64 == 0 && !wanted() {
+                                return Err(Fault::new(FaultKind::Stopped, "Stopped."));
+                            }
                             let commit = repo.find_commit(*id).map_err(unreadable)?;
                             let author = commit.author().map(|a| format!("{} {}", a.name, a.email)).unwrap_or_default();
                             let hash = id.to_string();

@@ -12,6 +12,7 @@ import '../look/paper_tab.dart';
 import '../look/river.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -35,6 +36,8 @@ class HistoryScreen extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         BranchPills(shell: shell, desk: desk, list: list, filter: filter),
+        // the newest commits are there at once, and the rest of the river follows
+        FlowLine(on: !desk.state.complete, height: 3),
         Expanded(
           child: RiverList(key: list, desk: desk),
         ),
@@ -123,6 +126,7 @@ class BranchPills extends StatelessWidget {
               name: b.name,
               note: branchNote(b, desk),
               here: b.here,
+              going: desk.busy == 'Switching to ${shortName(b)}',
               color: Ink.lane(b.color),
               onTap: b.here ? _showHead : () => _menu(context, b),
               onRightTap: (at) => _menu(context, b, at: at),
@@ -226,9 +230,12 @@ class BranchPills extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({required this.name, required this.note, required this.here, required this.color, required this.onTap, this.onRightTap});
+  const _Pill({required this.name, required this.note, required this.here, this.going = false, required this.color, required this.onTap, this.onRightTap});
   final String name, note;
   final bool here;
+
+  /// You are on your way there.
+  final bool going;
   final Color color;
   final VoidCallback onTap;
   final void Function(Offset)? onRightTap;
@@ -247,6 +254,8 @@ class _Pill extends StatelessWidget {
       children: [
         if (here)
           const Duck(33)
+        else if (going)
+          Dots(color: color, size: 4)
         else
           Container(
             width: 10,

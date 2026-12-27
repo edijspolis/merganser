@@ -9,6 +9,7 @@ import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/split.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -50,7 +51,12 @@ class _CommitSheetState extends State<CommitSheet> {
   Widget build(BuildContext context) {
     final desk = widget.desk, info = desk.info;
     if (info == null) {
-      if (desk.count > 0) return const SizedBox();
+      if (desk.count > 0) {
+        return const Padding(
+          padding: EdgeInsets.fromLTRB(40, 96, 40, 0),
+          child: Align(alignment: Alignment.topLeft, child: Reading('Reading the commit')),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.fromLTRB(40, 96, 40, 0),
         child: Text('Commits open up here', style: Type.display(40, color: Ink.dim)),
@@ -77,7 +83,7 @@ class _CommitSheetState extends State<CommitSheet> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(40, 26, 40, 0),
               sliver: SliverToBoxAdapter(
-                child: FileTabs(files: files, open: diff?.path, all: _allFiles, onOpen: _openFile, onAll: () => setState(() => _allFiles = !_allFiles)),
+                child: FileTabs(files: files, open: desk.openingFile ?? diff?.path, all: _allFiles, onOpen: _openFile, onAll: () => setState(() => _allFiles = !_allFiles)),
               ),
             ),
             if (_allFiles)

@@ -8,6 +8,7 @@ import '../engine/api/types.dart';
 import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -132,7 +133,7 @@ class _RecoverState extends State<_Recover> {
         else if (all == null || all.isEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
-            child: Text(all == null ? 'Searching' : 'Nothing is lost, as far as git knows.', style: Type.ui(color: Ink.dim)),
+            child: all == null ? const Reading('Searching') : Text('Nothing is lost, as far as git knows.', style: Type.ui(color: Ink.dim)),
           )
         else
           Flexible(

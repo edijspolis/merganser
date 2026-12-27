@@ -8,6 +8,7 @@ import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/paper_tab.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -27,7 +28,12 @@ class ChangesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final changes = desk.changes;
-    if (changes == null) return const SizedBox();
+    if (changes == null) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(20, 14, 20, 20),
+        child: Align(alignment: Alignment.topLeft, child: Reading('Looking for changed files')),
+      );
+    }
     if (changes.isEmpty && desk.clashes.isEmpty && desk.amending == null) return _Nothing(shell, desk);
     final ticked = desk.ticked;
     return Column(
@@ -284,6 +290,8 @@ class _Panel extends StatelessWidget {
                   final blocked = desk.blocked;
                   final files = plural(desk.ticked, 'file');
                   final does = !amending ? 'Commit $files to ${desk.hereName}' : (desk.ticked == 0 ? 'Amend the message' : 'Amend, adding $files');
+                  final now = desk.busy;
+                  if (now == 'Committing' || now == 'Amending') return MainButton(now!, onTap: null);
                   return MainButton(blocked ?? does, onTap: blocked != null || desk.busy != null ? null : desk.commit);
                 },
               ),

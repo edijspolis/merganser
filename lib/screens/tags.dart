@@ -7,6 +7,7 @@ import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -165,14 +166,16 @@ class _TagsState extends State<_Tags> {
             if (fitting.isEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
-                child: Text(
-                  all == null
-                      ? (_trouble == null ? 'Reading the tags' : '')
-                      : all.isEmpty
-                      ? 'There are no tags yet. A tag is a name for a commit that stays where it is, such as a version you released.'
-                      : 'Nothing matches that.',
-                  style: Type.ui(color: Ink.dim),
-                ),
+                child: all == null && _trouble == null
+                    ? const Reading('Reading the tags')
+                    : Text(
+                        all == null
+                            ? ''
+                            : all.isEmpty
+                            ? 'There are no tags yet. A tag is a name for a commit that stays where it is, such as a version you released.'
+                            : 'Nothing matches that.',
+                        style: Type.ui(color: Ink.dim),
+                      ),
               )
             else
               Flexible(

@@ -37,6 +37,9 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   /// back. That takes 30 ms for a full HD window, and longer for larger ones.
   static int beat(Size window, {required bool x11}) => x11 ? max(33, window.width * window.height ~/ 60000) : 33;
 
+  /// The same for this window, as it is now.
+  static int get pace => beat(WidgetsBinding.instance.platformDispatcher.views.firstOrNull?.physicalSize ?? Size.zero, x11: _x11);
+
   /// Seconds the water has been moving.
   double get seconds => _seconds;
   double _seconds = 0;
@@ -65,8 +68,7 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _next() {
-    final window = WidgetsBinding.instance.platformDispatcher.views.firstOrNull?.physicalSize ?? Size.zero;
-    _timer = Timer(Duration(milliseconds: beat(window, x11: _x11)), _tick);
+    _timer = Timer(Duration(milliseconds: pace), _tick);
   }
 
   void _tick() {

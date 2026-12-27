@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
 
 use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, files, gone, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, files, gone, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -19,6 +20,10 @@ pub struct Session {
     stop: Mutex<Arc<Stop>>,
     /// Stops reading about a file.
     reading: Mutex<Arc<Stop>>,
+    /// Stops the fetch nobody asked for.
+    quiet: Mutex<Arc<Stop>>,
+    /// Held for as long as that takes.
+    fetching: Mutex<()>,
     done: AtomicU32,
 }
 
@@ -27,11 +32,13 @@ pub struct Session {
 pub struct Look {
     snapshot: Snapshot,
     history: Arc<History>,
+    /// Counts the searches of the filter and those of the finder.
+    searches: [AtomicU32; 2],
 }
 
 pub fn open_session(path: String) -> Result<Session, Problem> {
     let repo = Repo::open(Path::new(&path))?;
-    Ok(Session { repo, turn: Mutex::default(), undos: Mutex::default(), stop: Mutex::default(), reading: Mutex::default(), done: AtomicU32::new(0) })
+    Ok(Session { repo, turn: Mutex::default(), undos: Mutex::default(), stop: Mutex::default(), reading: Mutex::default(), quiet: Mutex::default(), fetching: Mutex::default(), done: AtomicU32::new(0) })
 }
 
 fn id_of(hex: &str) -> Result<ObjectId, Problem> {
@@ -78,8 +85,12 @@ impl Look {
     }
 
     /// Rows whose message, author or hash contains every word of `text`.
-    pub fn search(&self, text: String) -> Result<Vec<u32>, Problem> {
-        Ok(self.history.search(&text)?)
+    /// Each new search ends the one before it, as only the last thing typed matters. The filter and the finder don't
+    /// get in each other's way.
+    pub fn search(&self, text: String, finder: bool) -> Result<Vec<u32>, Problem> {
+        let count = &self.searches[finder as usize];
+        let turn = count.fetch_add(1, Ordering::Relaxed) + 1;
+        Ok(self.history.search_while(&text, || count.load(Ordering::Relaxed) == turn)?)
     }
 }
 
@@ -105,7 +116,7 @@ impl Session {
         // what is on screen first: the newest commits, and those around the one you're on
         snapshot.history.read(0, 192);
         snapshot.history.read(snapshot.history.head_row.unwrap_or(0).saturating_sub(64), 192);
-        Ok(Look { history: snapshot.history.clone(), snapshot })
+        Ok(Look { history: snapshot.history.clone(), snapshot, searches: Default::default() })
     }
 
     pub fn commit_info(&self, look: &Look, id: String) -> Result<CommitInfo, Problem> {
@@ -370,12 +381,14 @@ impl Session {
     /// Gives a server another name or other addresses. One that is still the way [`Session::remotes`] shows it stays.
     pub fn edit_remote(&self, name: String, to: String, url: String, push_url: String) -> Result<u32, Problem> {
         let _turn = self.turn();
+        self.make_way();
         Ok(self.remember(remotes::edit(&self.repo, &name, &to, &url, &push_url)?))
     }
 
     /// Forgets a server. Nothing changes over there.
     pub fn remove_remote(&self, name: String) -> Result<u32, Problem> {
         let _turn = self.turn();
+        self.make_way();
         Ok(self.remember(remotes::remove(&self.repo, &name)?))
     }
 
@@ -469,6 +482,26 @@ impl Session {
         Ok(ops::fetch(&self.repo, &stop, |p| self.step(p))?)
     }
 
+    /// Fetches without getting in the way of anything: other work goes on, and whatever else talks to a server stops
+    /// this first. Then the problem is [`super::types::ProblemKind::Stopped`].
+    pub fn fetch_quietly(&self) -> Result<(), Problem> {
+        let stopped = || Fault::new(FaultKind::Stopped, "Stopped.");
+        let (stop, _fetching) = {
+            let _turn = self.turn.try_lock().map_err(|_| stopped())?;
+            let fetching = self.fetching.try_lock().map_err(|_| stopped())?;
+            let stop = Arc::new(Stop::default());
+            *self.quiet.lock().unwrap_or_else(|e| e.into_inner()) = stop.clone();
+            (stop, fetching)
+        };
+        Ok(ops::fetch_quietly(&self.repo, &stop)?)
+    }
+
+    /// Stops [`Session::fetch_quietly`].
+    #[frb(sync)]
+    pub fn stop_fetching_quietly(&self) {
+        self.quiet.lock().unwrap_or_else(|e| e.into_inner()).stop();
+    }
+
     pub fn pull(&self) -> Result<JoinResult, Problem> {
         let _turn = self.turn();
         let stop = self.fresh_stop();
@@ -533,7 +566,7 @@ impl Session {
 
     /// Tells git who is committing, in this repository or in all of them.
     pub fn set_identity(&self, name: String, email: String, everywhere: bool) -> Result<(), Problem> {
-        Ok(ops::set_identity(&self.repo, &name, &email, everywhere)?)
+        Ok(ops::set_identity(Some(&self.repo.root), &name, &email, everywhere)?)
     }
 
     fn turn(&self) -> MutexGuard<'_, ()> {
@@ -563,10 +596,23 @@ impl Session {
     }
 
     fn fresh_stop(&self) -> Arc<Stop> {
+        self.make_way();
         self.done.store(0, Ordering::Relaxed);
         let stop = Arc::new(Stop::default());
         *self.stop.lock().unwrap_or_else(|e| e.into_inner()) = stop.clone();
         stop
+    }
+
+    /// Ends the quiet fetch, so that two of them never write the same branches.
+    fn make_way(&self) {
+        self.stop_fetching_quietly();
+        // git is gone at once, but a program it started may hang on to a dead connection
+        for _ in 0..200 {
+            match self.fetching.try_lock() {
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+                _ => return,
+            }
+        }
     }
 
     fn step(&self, p: f64) {

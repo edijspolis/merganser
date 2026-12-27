@@ -54,7 +54,31 @@ pub fn sign_in(server: &str, user: &str, password: &str, keep: bool) -> Outcome<
 
 /// Runs a git command that talks to servers.
 pub fn talk(dir: &Path, args: &[&str], stop: &Stop, step: impl FnMut(&str)) -> Outcome<Ran> {
+    talk_by(git(dir), dir, args, stop, step)
+}
+
+/// The same when nobody asked for it. Nothing git starts for this may open a window to ask something.
+/// `ssh` is the command this repository uses for ssh, if it isn't the usual one.
+pub fn talk_quietly(dir: &Path, args: &[&str], ssh: Option<String>, stop: &Stop) -> Outcome<Ran> {
     let mut c = git(dir);
+    c.env("GIT_ASKPASS", "").env("SSH_ASKPASS_REQUIRE", "never").env("GCM_INTERACTIVE", "never");
+    if let Some(ssh) = quiet_ssh(std::env::var("GIT_SSH_COMMAND").ok().or(ssh), std::env::var_os("GIT_SSH").is_some()) {
+        c.env("GIT_SSH_COMMAND", ssh);
+    }
+    talk_by(c, dir, args, stop, |_| {})
+}
+
+/// Has ssh give up instead of asking or waiting. Other programs don't know these options, so they stay as they are.
+fn quiet_ssh(command: Option<String>, other: bool) -> Option<String> {
+    let command = match command {
+        None if other => return None,
+        c => c.unwrap_or_else(|| "ssh".into()),
+    };
+    let program = command.split_whitespace().next()?.rsplit(['/', '\\']).next()?;
+    matches!(program, "ssh" | "ssh.exe").then(|| format!("{command} -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10"))
+}
+
+fn talk_by(mut c: Command, dir: &Path, args: &[&str], stop: &Stop, step: impl FnMut(&str)) -> Outcome<Ran> {
     let lent = lend(&mut c);
     match cli::watched(c.args(args), stop, step) {
         Ok(ran) => {
@@ -168,6 +192,15 @@ mod tests {
         assert_eq!(ask("fatal: unable to access 'https://host/a.git/': Could not resolve host: host"), None);
         assert_eq!(ask("remote: fatal: Authentication failed for 'https://host/'"), None);
         assert_eq!(ask("fatal: Authentication failed for 'ftp://host/'"), None);
+    }
+
+    #[test]
+    fn keeps_ssh_from_asking() {
+        let quiet = |c: Option<&str>, other| quiet_ssh(c.map(Into::into), other).map(|s| s.split(" -o ").next().unwrap().to_string());
+        assert_eq!(quiet(None, false).as_deref(), Some("ssh"));
+        assert_eq!(quiet(Some("/usr/bin/ssh -i ~/.ssh/work"), true).as_deref(), Some("/usr/bin/ssh -i ~/.ssh/work"));
+        assert_eq!(quiet(None, true), None);
+        assert_eq!(quiet(Some("plink -batch"), false), None);
     }
 
     #[test]

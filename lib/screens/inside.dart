@@ -8,6 +8,7 @@ import '../look/code.dart';
 import '../look/ink.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/shell.dart';
 import 'commit_sheet.dart';
 
@@ -48,6 +49,9 @@ class _InsideState extends State<Inside> {
   List<FileInfo>? _files;
   DiffInfo? _diff;
   bool _allFiles = false;
+
+  /// The file whose lines are on their way.
+  String? _opening;
   late bool _loose = widget.shell.settings.ignoreSpaces;
   String? _trouble;
 
@@ -87,9 +91,11 @@ class _InsideState extends State<Inside> {
 
   Future<void> _show(String path, {bool all = false, bool again = false}) async {
     final how = _loose;
+    setState(() => _opening = path);
     try {
       final next = await widget.diff(path, all: all, loose: how);
-      if (!mounted) return;
+      // only the file that was opened last matters
+      if (!mounted || _opening != path) return;
       if (how != _loose) return await _show(path, all: all, again: again);
       if (!all && !again) {
         _sideways.to(0);
@@ -97,6 +103,7 @@ class _InsideState extends State<Inside> {
       }
       setState(() {
         _diff = next;
+        _opening = null;
         _allFiles = false;
       });
     } on Problem catch (p) {
@@ -161,7 +168,7 @@ class _InsideState extends State<Inside> {
                     Wrap(spacing: 8, runSpacing: 8, children: widget.buttons),
                     const SizedBox(height: 18),
                     if (widget.more case final more?) ...[more, const SizedBox(height: 18)],
-                    if (files != null) FileTabs(files: files, open: diff?.path, all: _allFiles, onOpen: _show, onAll: () => setState(() => _allFiles = !_allFiles)),
+                    if (files != null) FileTabs(files: files, open: _opening ?? diff?.path, all: _allFiles, onOpen: _show, onAll: () => setState(() => _allFiles = !_allFiles)),
                   ],
                 ),
               ),
@@ -189,7 +196,12 @@ class _InsideState extends State<Inside> {
                     child: Text(text, style: Type.ui(color: Ink.dim)),
                   ),
                 )
-              else if (diff != null) ...[
+              else if (diff == null)
+                const SliverPadding(
+                  padding: EdgeInsets.fromLTRB(40, 12, 40, 0),
+                  sliver: SliverToBoxAdapter(child: Reading('Reading the changes')),
+                )
+              else ...[
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(40, 0, 28, 6),
                   sliver: SliverToBoxAdapter(

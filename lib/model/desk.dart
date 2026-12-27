@@ -148,6 +148,7 @@ class Desk extends ChangeNotifier {
   void dispose() {
     _gone = true;
     _timer?.cancel();
+    if (_quietly) session.stopFetchingQuietly();
     _look.dispose();
     message.dispose();
     super.dispose();
@@ -345,6 +346,16 @@ class Desk extends ChangeNotifier {
 
   void select(String id) => unawaited(_select(id));
 
+  /// Commits that are being read, and whether another one was selected meanwhile.
+  int _selecting = 0;
+  bool _selectNext = false;
+
+  /// The file of the open commit whose lines are on their way.
+  String? openingFile;
+
+  /// What is on screen isn't what you picked yet.
+  bool get readingCommit => _selecting > 0 && info?.id != selected || openingFile != null;
+
   Future<void> _select(String? id, {bool again = false}) async {
     selected = id;
     if (id == null) {
@@ -352,6 +363,25 @@ class Desk extends ChangeNotifier {
       return _tell();
     }
     if (!again) _tell();
+    // someone who runs through the list doesn't stop at every commit, and a slow disk shouldn't have to
+    if (_selecting >= 2) {
+      _selectNext = true;
+      return;
+    }
+    _selecting++;
+    try {
+      await _readCommit(id);
+    } finally {
+      _selecting--;
+      _tell();
+    }
+    if (_selectNext && !_gone) {
+      _selectNext = false;
+      unawaited(_select(selected, again: true));
+    }
+  }
+
+  Future<void> _readCommit(String id) async {
     try {
       final next = await session.commitInfo(look: _look, id: id);
       if (_gone || selected != id) return;
@@ -371,16 +401,25 @@ class Desk extends ChangeNotifier {
 
   /// Shows the diff of one file of the selected commit.
   Future<void> openFile(String file, {bool all = false}) async {
-    final id = info!.id, how = noSpaces;
+    final id = info!.id, how = noSpaces, turn = ++_opened;
+    openingFile = file;
+    _tell();
     try {
       final next = await session.commitDiff(id: id, path: file, all: all, loose: how);
-      if (_gone || info?.id != id || noSpaces != how) return;
-      diff = next;
-      _tell();
+      if (_gone || turn != _opened) return;
+      if (info?.id == id && noSpaces == how) diff = next;
     } on Problem catch (p) {
-      _report(p);
+      if (turn == _opened) _report(p);
+    } finally {
+      if (turn == _opened) {
+        openingFile = null;
+        _tell();
+      }
     }
   }
+
+  /// Counts the files that were opened, because only the last one matters.
+  int _opened = 0;
 
   /// The commits that changed a file, up to [from] or to where you are.
   Future<FileHistory> fileHistory(String path, {String? from, required int most}) => session.fileHistory(look: _look, path: path, from: from, most: most);
@@ -401,6 +440,12 @@ class Desk extends ChangeNotifier {
   Set<int> _hitSet = const {};
   bool matches(int row) => hits == null || _hitSet.contains(row);
 
+  /// Searches that are still running.
+  int _searches = 0;
+
+  /// The hits aren't those of what was typed yet.
+  bool get searching => _searches > 0 && hitsFor != filter;
+
   Future<void> search(String text) async {
     filter = text;
     if (text.trim().isEmpty) {
@@ -408,21 +453,26 @@ class Desk extends ChangeNotifier {
       hitsFor = '';
       return _tell();
     }
+    _searches++;
+    _tell();
     try {
-      final found = await _look.search(text: text);
+      final found = await _look.search(text: text, finder: false);
       if (_gone || filter != text) return;
       hits = found;
       hitsFor = text;
       _hitSet = found.toSet();
-      _tell();
     } on Problem catch (p) {
-      _report(p);
+      // a newer search took its place
+      if (p.kind != ProblemKind.stopped) _report(p);
+    } finally {
+      _searches--;
+      _tell();
     }
   }
 
-  /// Commits for the finder, newest first.
+  /// Commits for the finder, newest first. The next search stops this one.
   Future<List<CommitRow>> find(String text, int most) async {
-    final look = _look, found = await look.search(text: text);
+    final look = _look, found = await look.search(text: text, finder: true);
     // a newer look came in while searching
     if (!identical(look, _look)) return find(text, most);
     final rows = await [for (final r in found.take(most)) look.readRows(start: r, count: 1)].wait;
@@ -478,12 +528,18 @@ class Desk extends ChangeNotifier {
 
   ChangeInfo? get opened => changes?.where((c) => c.file.path == openChange).firstOrNull;
 
+  int _changesRead = 0;
+
+  /// The lines of the changed file you picked are on their way.
+  bool get readingChange => _changesRead > 0 && opened != null && changeDiff?.path != openChange;
+
   Future<void> _readChangeDiff({bool all = false}) async {
     final c = opened, how = noSpaces;
     if (c == null) {
       changeDiff = changeLoose = null;
       return;
     }
+    _changesRead++;
     try {
       final whole = all || (changeDiff?.path == c.file.path && changeDiff!.hidden == 0 && changeDiff!.lines.length > 4000);
       final next = await session.changeDiff(file: c.file, all: whole, loose: false);
@@ -495,6 +551,8 @@ class Desk extends ChangeNotifier {
       changeDiff = next;
     } on Problem catch (p) {
       _report(p);
+    } finally {
+      _changesRead--;
     }
   }
 
@@ -630,7 +688,7 @@ class Desk extends ChangeNotifier {
   }
 
   Future<void> discard(List<ChangeInfo> which) async {
-    await _run('Working', () async {
+    await _run('Throwing changes away', () async {
       final step = await session.discard(files: [for (final c in which) c.file]);
       await refresh();
       final what = which.length == 1 ? 'the changes to ${baseName(which.first.file.path)}' : 'the changes to ${plural(which.length, 'file')}';
@@ -643,7 +701,7 @@ class Desk extends ChangeNotifier {
     if (which.isEmpty) return;
     final path = c.file.path, t = _ticksFor(c), gone = which.toSet();
     final before = Ticks(on: t.on, out: t.out, stamp: t.stamp)..lines = t.lines;
-    await _run('Working', () async {
+    await _run('Throwing lines away', () async {
       final step = await session.discardLines(file: c.file, lines: Uint32List.fromList(which..sort()), stamp: diff.stamp);
       // the others keep their ticks, whatever number they get now
       final kept = [
@@ -682,7 +740,7 @@ class Desk extends ChangeNotifier {
 
   Future<void> switchTo(BranchInfo b, {bool stashFirst = false}) async {
     if (_stuck()) return;
-    await _run('Switching', () async {
+    await _run('Switching to ${shortName(b)}', () async {
       final step = await session.switchBranch(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
       selected = b.id;
       place = Place.history;
@@ -693,7 +751,7 @@ class Desk extends ChangeNotifier {
 
   Future<bool> newBranch(String name, {String? at}) async {
     if (_stuck()) return false;
-    return _run('Working', () async {
+    return _run('Starting $name', () async {
       final step = await session.newBranch(name: name, at: at);
       selected = at ?? state.head;
       await refresh();
@@ -713,7 +771,7 @@ class Desk extends ChangeNotifier {
       if (b.merged && !b.here && !b.remoteOnly) b,
   ];
 
-  Future<void> renameBranch(BranchInfo b, String name) => _run('Working', () async {
+  Future<void> renameBranch(BranchInfo b, String name) => _run('Renaming ${b.name}', () async {
     final step = await session.renameBranch(name: b.name, to: name);
     await refresh();
     say(Message('${b.name} is now $name', action: 'Undo', onAction: () => undo(step)));
@@ -722,7 +780,7 @@ class Desk extends ChangeNotifier {
   /// Deletes branches, and with [server] also what only they need on the server.
   Future<void> deleteBranches(List<BranchInfo> all, {bool server = false}) async {
     if (_stuck()) return;
-    await _run(server ? 'Deleting' : 'Working', () async {
+    await _run(server ? 'Deleting' : 'Deleting ${all.length == 1 ? all.single.name : plural(all.length, 'branch')}', () async {
       final gone = await session.deleteBranches(
         doomed: [
           for (final b in all)
@@ -762,7 +820,7 @@ class Desk extends ChangeNotifier {
   Future<void> rebaseOnto(BranchInfo b, {bool stashFirst = false}) async {
     if (_stuck()) return;
     final name = shortName(b), mine = hereName;
-    await _run('Rebasing', () async {
+    await _run('Rebasing $mine onto $name', () async {
       final how = await session.rebase(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
       await _joined(how, done: 'Rebased $mine onto $name', nothing: '$mine is on top of $name already');
       if (how.kind == JoinKind.clash && stashFirst) say(const Message('Your changes are stashed until this is done'));
@@ -776,7 +834,7 @@ class Desk extends ChangeNotifier {
   Future<void> moveTo(CommitInfo c, {required String head, required bool keep, bool stashFirst = false}) async {
     if (_stuck()) return;
     await _run(
-      'Working',
+      'Moving $hereName',
       () async {
         final done = await session.moveBranch(head: head, to: c.id, keep: keep, stashFirst: stashFirst);
         if (keep) ticks.clear();
@@ -822,7 +880,7 @@ class Desk extends ChangeNotifier {
   /// Puts a deleted stash back on the list.
   Future<void> restoreStash(String id, String name) async {
     if (_stuck()) return;
-    await _run('Working', () async {
+    await _run('Bringing the stash back', () async {
       await session.restoreStash(id: id);
       await refresh();
       final s = state.stashes.where((s) => s.id == id).firstOrNull;
@@ -837,7 +895,7 @@ class Desk extends ChangeNotifier {
   Future<void> tidy(String head, List<TidyStep> steps, {required String done, bool stashFirst = false}) async {
     if (_stuck()) return;
     await _run(
-      'Working',
+      'Cleaning up commits',
       () async {
         final how = await session.tidy(head: head, steps: steps, stashFirst: stashFirst);
         await _joined(how, done: done, nothing: 'There was nothing to clean up');
@@ -856,7 +914,7 @@ class Desk extends ChangeNotifier {
 
   Future<void> merge(BranchInfo b) async {
     if (_stuck()) return;
-    await _run('Merging', () async {
+    await _run('Merging ${shortName(b)} into $hereName', () async {
       final how = await session.merge(name: b.name, remoteOnly: b.remoteOnly);
       await _joined(how, done: 'Merged ${shortName(b)} into $hereName', nothing: '${shortName(b)} is already in $hereName');
     });
@@ -864,7 +922,7 @@ class Desk extends ChangeNotifier {
 
   Future<void> cherryPick(CommitInfo c) async {
     if (_stuck()) return;
-    await _run('Working', () async {
+    await _run('Cherry-picking', () async {
       await _joined(
         await session.cherryPick(id: c.id),
         done: 'Cherry-picked onto $hereName',
@@ -875,7 +933,7 @@ class Desk extends ChangeNotifier {
 
   Future<void> revert(CommitInfo c) async {
     if (_stuck()) return;
-    await _run('Working', () async {
+    await _run('Reverting', () async {
       await _joined(
         await session.revert(id: c.id, isMerge: c.parents.length > 1),
         done: 'Reverted ${c.short}',
@@ -905,7 +963,7 @@ class Desk extends ChangeNotifier {
     if (_stuck()) return;
     // git leaves repositories inside this one where they are
     final n = changes?.where((c) => c.file.state != FileState.submodule).length ?? 0, text = (name ?? draft).trim();
-    await _run('Working', () async {
+    await _run('Putting your changes aside', () async {
       final step = await session.stash(message: text.isEmpty ? plural(n, 'changed file') : text);
       await refresh();
       say(step == null ? const Message('There was nothing to stash') : Message('Stashed ${plural(n, 'file')}', action: 'Undo', onAction: () => undo(step)));
@@ -915,7 +973,7 @@ class Desk extends ChangeNotifier {
   /// Brings a stash back, and with [keep] leaves it on the list, too.
   Future<void> unstash(StashInfo s, {bool keep = false}) async {
     if (_stuck()) return;
-    await _run('Working', () async {
+    await _run('Bringing the stash back', () async {
       final step = await session.unstash(id: s.id, keep: keep);
       if (!keep) ticks.clear();
       place = Place.changes;
@@ -928,7 +986,7 @@ class Desk extends ChangeNotifier {
   /// Opens a stash on a branch of its own, where it always fits.
   Future<void> stashBranch(StashInfo s, {String? name}) async {
     if (_stuck()) return;
-    await _run('Working', () async {
+    await _run('Bringing the stash back', () async {
       var branch = name ?? 'stash';
       for (var n = 2; name == null && state.branches.any((b) => b.name == branch); n++) {
         branch = 'stash-$n';
@@ -943,7 +1001,7 @@ class Desk extends ChangeNotifier {
 
   Future<void> deleteStashes(List<StashInfo> all) async {
     if (_stuck()) return;
-    await _run('Working', () async {
+    await _run('Deleting ${plural(all.length, 'stash')}', () async {
       final step = await session.deleteStashes(ids: [for (final s in all) s.id]);
       await refresh();
       say(Message(all.length == 1 ? 'Deleted "${all.single.name}"' : 'Deleted ${grouped(all.length)} stashes', action: 'Undo', onAction: () => undo(step)));
@@ -958,7 +1016,7 @@ class Desk extends ChangeNotifier {
   /// Tags a commit, and with [push] sends the tag to the server as well.
   Future<void> newTag(String name, {required String at, String message = '', bool push = false}) async {
     int? step;
-    await _run(push ? 'Pushing' : 'Working', () async {
+    await _run(push ? 'Pushing' : 'Tagging it', () async {
       // after signing in this runs again, and by then the tag is there
       step ??= await session.newTag(name: name, commit: at, message: message);
       await refresh();
@@ -969,7 +1027,7 @@ class Desk extends ChangeNotifier {
   }
 
   /// Deletes a tag, and with [server] also there.
-  Future<void> deleteTag(TagInfo t, {bool server = false}) => _run(server ? 'Deleting' : 'Working', () async {
+  Future<void> deleteTag(TagInfo t, {bool server = false}) => _run(server ? 'Deleting' : 'Deleting ${t.name}', () async {
     final gone = await session.deleteTag(name: t.name, id: t.id, server: server ? state.remote : null);
     await refresh();
     final trouble = gone.trouble, what = gone.names.join(' and ');
@@ -990,7 +1048,7 @@ class Desk extends ChangeNotifier {
   });
 
   /// Asks the server which tags it has. False when there is no answer yet.
-  Future<bool> compareTags() => _run('Asking', () async {
+  Future<bool> compareTags() => _run('Asking ${state.remote} for its tags', () async {
     serverTags = {for (final t in await session.serverTags(server: state.remote!)) t.name: t.id};
   });
 
@@ -1014,6 +1072,7 @@ class Desk extends ChangeNotifier {
 
   Future<void> fetch() => _run('Fetching', () async {
     await session.fetch();
+    fetchedAt = DateTime.now();
     await refresh();
     say(
       Message(
@@ -1021,6 +1080,42 @@ class Desk extends ChangeNotifier {
       ),
     );
   });
+
+  /// When every server was last asked what is new.
+  DateTime? fetchedAt;
+
+  /// Why that didn't work the last time, when nobody asked for it.
+  Problem? fetchTrouble;
+  bool _quietly = false;
+
+  /// A server turned us away. Asking again and again could lock you out, so that waits until you have talked to it yourself.
+  bool get fetchWaits => switch (fetchTrouble) {
+    Problem(kind: ProblemKind.signIn, :final ask) => ask == null || ask.wrong || ask.denied,
+    _ => false,
+  };
+
+  /// Asks every server what is new without a word about it: what came in shows up in the river and on the button at the
+  /// top. False when this wasn't the time for it.
+  Future<bool> fetchQuietly() async {
+    if (_quietly || _gone || busy != null || state.remotes.isEmpty || fetchWaits) return false;
+    _quietly = true;
+    try {
+      await session.fetchQuietly();
+      fetchedAt = DateTime.now();
+      fetchTrouble = null;
+    } on Problem catch (p) {
+      // something you did came first
+      if (p.kind == ProblemKind.stopped) return false;
+      fetchTrouble = p;
+    } finally {
+      _quietly = false;
+    }
+    if (_gone) return true;
+    // of several servers, some may have answered
+    await refresh();
+    _tell();
+    return true;
+  }
 
   // ---- the list of servers ----
 
@@ -1060,7 +1155,7 @@ class Desk extends ChangeNotifier {
     return null;
   }
 
-  Future<void> removeRemote(String name) => _run('Working', () async {
+  Future<void> removeRemote(String name) => _run('Removing $name', () async {
     final step = await session.removeRemote(name: name);
     await refresh();
     say(Message('Removed $name', action: 'Undo', onAction: () => undo(step)));
@@ -1195,7 +1290,7 @@ class Desk extends ChangeNotifier {
   Future<void> finish() async {
     if (undecided > 0) return;
     final c = clash!, word = underwayWord(state.underway);
-    await _run('Working', () async {
+    await _run('Finishing the $word', () async {
       final how = await session.finish(
         decided: [
           for (final f in c.files)
@@ -1225,7 +1320,7 @@ class Desk extends ChangeNotifier {
 
   Future<void> cancelMerge() async {
     final word = underwayWord(state.underway);
-    await _run('Working', () async {
+    await _run('Cancelling the $word', () async {
       await session.cancel();
       place = Place.history;
       await refresh();
@@ -1237,6 +1332,21 @@ class Desk extends ChangeNotifier {
 
   /// What the app is doing for you right now.
   String? busy;
+
+  /// Work with a server, which the button at the top shows, with how far it is.
+  bool get talking => const {'Pushing', 'Fetching', 'Pulling', 'Deleting'}.contains(busy);
+
+  /// You asked for another look.
+  bool looking = false;
+
+  Future<void> lookAgain() async {
+    looking = true;
+    _tell();
+    await refresh();
+    looking = false;
+    _tell();
+  }
+
   double get progress => session.progress();
 
   bool _stuck() {
@@ -1251,6 +1361,7 @@ class Desk extends ChangeNotifier {
     _tell();
     try {
       await work();
+      if (const {'Fetching', 'Pulling', 'Pushing'}.contains(word)) fetchTrouble = null;
       return true;
     } on Problem catch (p) {
       if (_gone || p.kind == ProblemKind.stopped) return false;
@@ -1268,7 +1379,7 @@ class Desk extends ChangeNotifier {
     }
   }
 
-  Future<void> undo(int step, {FutureOr<void> Function()? after}) => _run('Working', () async {
+  Future<void> undo(int step, {FutureOr<void> Function()? after}) => _run('Undoing it', () async {
     await session.undo(step: step);
     // a look that began before this still tells how it was
     await _looking;

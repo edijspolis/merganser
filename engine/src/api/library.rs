@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use flutter_rust_bridge::frb;
 
-use super::types::{Problem, RepoPeek};
+use super::types::{Identity, Problem, RepoPeek};
 use crate::git::{cli::Stop, keys, library, ops, repo::Repo, sample};
 
 /// Finds the repositories in a folder and a few levels below it.
@@ -38,6 +38,17 @@ pub fn make_sample(folder: String) -> Result<String, Problem> {
 #[frb(sync)]
 pub fn sign_in(server: String, user: String, password: String, keep: bool) -> Result<(), Problem> {
     Ok(keys::sign_in(&server, &user, &password, keep)?)
+}
+
+/// The name and email address git writes into commits: in this repository, or usually. Empty when it has none.
+pub fn git_identity(path: Option<String>) -> Result<Identity, Problem> {
+    let (name, email) = ops::identity(path.as_deref().map(Path::new))?;
+    Ok(Identity { name, email })
+}
+
+/// Changes what git usually writes into commits.
+pub fn set_git_identity(name: String, email: String) -> Result<(), Problem> {
+    Ok(ops::set_identity(None, &name, &email, true)?)
 }
 
 /// The folder name a clone of `url` gets, or nothing when that isn't an address.

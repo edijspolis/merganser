@@ -10,6 +10,7 @@ import '../look/menu.dart';
 import '../look/motion.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -19,6 +20,7 @@ import 'file_sheet.dart';
 import 'history.dart';
 import 'recover.dart';
 import 'remotes.dart';
+import 'settings.dart';
 import 'stashes.dart';
 import 'tags.dart';
 import 'tidy.dart';
@@ -58,6 +60,9 @@ class _FindState extends State<_Find> {
   List<TagInfo> _tags = const [];
   int _at = 0;
 
+  /// Commits and files are still being searched.
+  bool _looking = false;
+
   Desk? get desk => widget.shell.desk;
 
   @override
@@ -88,7 +93,14 @@ class _FindState extends State<_Find> {
     setState(() => _at = 0);
     final d = desk;
     if (d == null) return;
-    final found = text.trim().isEmpty ? [for (var i = 0; i < _most && i < d.count; i++) d.row(i)] : await d.find(text.trim(), _most);
+    final empty = text.trim().isEmpty;
+    setState(() => _looking = !empty);
+    var found = const <CommitRow>[];
+    try {
+      found = empty ? [for (var i = 0; i < _most && i < d.count; i++) d.row(i)] : await d.find(text.trim(), _most);
+    } on Problem catch (_) {
+      // a newer search took its place, or the rest can still be found
+    }
     if (!mounted || _text.text != text) return;
     setState(() => _commits = [for (final c in found) _Item(c.summary, c.you ? 'You' : c.author, () => _show(c.id))]);
     if (text.trim().isEmpty) return setState(() => _files = const []);
@@ -98,6 +110,8 @@ class _FindState extends State<_Find> {
       setState(() => _files = [for (final f in files) _Item(baseName(f), folderName(f).isEmpty ? 'File' : folderName(f), () => showFile(context, widget.shell, f))]);
     } on Problem catch (_) {
       // the rest can still be found
+    } finally {
+      if (mounted && _text.text == text) setState(() => _looking = false);
     }
   }
 
@@ -164,6 +178,7 @@ class _FindState extends State<_Find> {
           also: 'diff whitespace view',
         ),
       ],
+      if (words.isNotEmpty) _Item('Settings', 'Action', () => showSettings(context, shell), also: 'preferences options configure fetch background name email identity'),
       if (words.isNotEmpty)
         _Item(motion.still ? 'Let the water flow' : 'Still the water', 'Action', () {
           shell.settings.stillWater = motion.still = !motion.still;
@@ -174,9 +189,11 @@ class _FindState extends State<_Find> {
     ]);
     final fitting = words.isEmpty ? all : all.where((i) => i.fits(words)).toList();
     // what you can do comes first, with room left for commits
-    final files = words.isEmpty ? const <_Item>[] : _files;
-    final some = fitting.take((_commits.isEmpty ? _most : (words.isEmpty ? _most - 3 : _most - 2)) - files.length).toList();
-    return [...some, ..._commits.take(_most - some.length - files.length), ...files];
+    // until the search is done, what an earlier one found only counts if it fits
+    List<_Item> found(List<_Item> all) => _looking ? all.where((i) => i.fits(words)).toList() : all;
+    final commits = found(_commits), files = words.isEmpty ? const <_Item>[] : found(_files);
+    final some = fitting.take((commits.isEmpty ? _most : (words.isEmpty ? _most - 3 : _most - 2)) - files.length).toList();
+    return [...some, ...commits.take(_most - some.length - files.length), ...files];
   }
 
   void _run(_Item item) {
@@ -216,17 +233,26 @@ class _FindState extends State<_Find> {
         children: [
           SizedBox(
             height: 76,
-            child: Center(
-              child: Field(
-                controller: _text,
-                focus: _focus,
-                autofocus: true,
-                label: 'Find a commit, branch, tag, file or action',
-                hint: 'Commit, branch, tag, file or action',
-                style: Type.display(26, weight: FontWeight.w500, height: 1.3, color: Ink.ink),
-                padding: const EdgeInsets.symmetric(horizontal: 28),
-                onChanged: _type,
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Field(
+                    controller: _text,
+                    focus: _focus,
+                    autofocus: true,
+                    label: 'Find a commit, branch, tag, file or action',
+                    hint: 'Commit, branch, tag, file or action',
+                    style: Type.display(26, weight: FontWeight.w500, height: 1.3, color: Ink.ink),
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    onChanged: _type,
+                  ),
+                ),
+                if (_looking)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 28),
+                    child: Dots(color: Ink.dim, size: 6),
+                  ),
+              ],
             ),
           ),
           Container(height: 1.5, color: Ink.hairline),
@@ -234,7 +260,7 @@ class _FindState extends State<_Find> {
             child: items.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
-                    child: Text('Nothing matches that.', style: Type.ui(color: Ink.dim)),
+                    child: Text(_looking ? 'Searching' : 'Nothing matches that.', style: Type.ui(color: Ink.dim)),
                   )
                 : ListView.builder(shrinkWrap: true, padding: const EdgeInsets.all(8), itemCount: items.length, itemBuilder: (_, i) => _line(items[i], i)),
           ),
@@ -395,6 +421,12 @@ class _AskState extends State<_Ask> {
             children: [
               PaperButton(q.button, accent: true, height: 48, onTap: _busy ? null : _done),
               PaperButton('Cancel', height: 48, onTap: () => Navigator.of(context).pop()),
+              if (_busy)
+                const SizedBox(
+                  height: 48,
+                  width: 50,
+                  child: Center(child: Dots(color: Ink.dim, size: 6)),
+                ),
             ],
           ),
         ],

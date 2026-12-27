@@ -5,6 +5,7 @@ import '../look/field.dart';
 import '../look/ink.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -193,7 +194,10 @@ class FilterField extends StatelessWidget {
               },
             ),
           ),
-          if (hits != null) ...[
+          if (desk.searching) ...[
+            const SizedBox(width: 8),
+            const Dots(color: Ink.haze),
+          ] else if (hits != null) ...[
             const SizedBox(width: 8),
             Semantics(
               liveRegion: true,

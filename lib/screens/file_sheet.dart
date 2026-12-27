@@ -9,6 +9,7 @@ import '../look/code.dart';
 import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/tap.dart';
+import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -272,6 +273,11 @@ class _FileStoryState extends State<_FileStory> {
     ),
   );
 
+  Widget _reads(String text) => Align(
+    alignment: Alignment.topLeft,
+    child: Padding(padding: const EdgeInsets.fromLTRB(28, 22, 28, 22), child: Reading(text)),
+  );
+
   static String _who(bool you, String author, int time) => '${you ? 'You' : author}, ${ago(time)}';
 
   // ---- the commits ----
@@ -279,9 +285,9 @@ class _FileStoryState extends State<_FileStory> {
   Widget _story(BoxConstraints box) {
     final history = _history;
     if (_trouble case final text? when history == null) return _says(text);
-    if (history == null && _change == null) return _says('Reading the history');
+    if (history == null && _change == null) return _reads('Reading the history');
     if (history != null && history.steps.isEmpty && _change == null) return _says('No commit has this file yet.');
-    final list = history == null ? _says('Reading the history') : _steps(history);
+    final list = history == null ? _reads('Reading the history') : _steps(history);
     if (box.maxWidth < 820) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -422,6 +428,7 @@ class _FileStoryState extends State<_FileStory> {
                 onAll: () => _open(c, all: true),
                 pictures: () => desk.session.commitPictures(id: c.id, path: c.path),
               ),
+            if (diff == null && _diffTrouble == null) SliverToBoxAdapter(child: _reads('Reading the change')),
             const SliverPadding(padding: EdgeInsets.only(bottom: 32)),
           ],
         ),
@@ -453,7 +460,7 @@ class _FileStoryState extends State<_FileStory> {
 
   Widget _lines(double width) {
     final blame = _blame;
-    if (blame == null) return _says(_trouble ?? 'Finding out who changed each line');
+    if (blame == null) return _trouble == null ? _reads('Finding out who changed each line') : _says(_trouble!);
     if (blame.note case final note?) return _says(note);
     final digits = '${blame.lines.length + blame.hidden}'.length, numbers = max(34.0, 10 + digits * 14 * codeWidth), told = width < 820 ? 170.0 : 330.0;
     final times = [

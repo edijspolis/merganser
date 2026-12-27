@@ -230,10 +230,10 @@ class _ChangeSheetState extends State<ChangeSheet> {
                 container: true,
                 explicitChildNodes: true,
                 label: 'Diff layout',
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(color: Ink.soft, borderRadius: BorderRadius.circular(16)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [_way('Unified', !split, false), _way('Side by side', split, true)]),
+                child: Choices(
+                  const {false: 'Unified', true: 'Side by side'},
+                  value: split,
+                  onPick: (v) => widget.shell.showDiffs(sideBySide: v),
                 ),
               ),
           ],
@@ -241,20 +241,6 @@ class _ChangeSheetState extends State<ChangeSheet> {
       ],
     );
   }
-
-  Widget _way(String text, bool on, bool split) => Tap(
-    onTap: () => widget.shell.showDiffs(sideBySide: split),
-    selected: on,
-    color: on ? const Color(0xffffffff) : null,
-    radius: 13,
-    height: 44,
-    center: true,
-    padding: const EdgeInsets.symmetric(horizontal: 18),
-    child: Text(
-      text,
-      style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
-    ),
-  );
 
   List<Widget> _lines(ChangeInfo change, DiffInfo diff, bool split) {
     if (diff.note case final note?) {

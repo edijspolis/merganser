@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `fresh_stop`, `id_of`, `joined`, `remember`, `start_reading`, `step`, `turn`
+// These functions are ignored because they are not marked as `pub`: `fresh_stop`, `id_of`, `joined`, `make_way`, `remember`, `start_reading`, `step`, `turn`
 
 Future<Session> openSession({required String path}) =>
     RustLib.instance.api.crateApiSessionOpenSession(path: path);
@@ -26,7 +26,9 @@ abstract class Look implements RustOpaqueInterface {
   List<CommitRow> rows({required int start, required int count});
 
   /// Rows whose message, author or hash contains every word of `text`.
-  Future<Uint32List> search({required String text});
+  /// Each new search ends the one before it, as only the last thing typed matters. The filter and the finder don't
+  /// get in each other's way.
+  Future<Uint32List> search({required String text, required bool finder});
 
   RepoState state();
 }
@@ -120,6 +122,10 @@ abstract class Session implements RustOpaqueInterface {
   });
 
   Future<void> fetch();
+
+  /// Fetches without getting in the way of anything: other work goes on, and whatever else talks to a server stops
+  /// this first. Then the problem is [`super::types::ProblemKind::Stopped`].
+  Future<void> fetchQuietly();
 
   Future<void> fetchRemote({required String name});
 
@@ -263,6 +269,9 @@ abstract class Session implements RustOpaqueInterface {
 
   /// Stops the running fetch, pull or push.
   void stop();
+
+  /// Stops [`Session::fetch_quietly`].
+  void stopFetchingQuietly();
 
   /// Ends what [`Session::file_history`] or [`Session::blame`] is doing.
   Future<void> stopReading();

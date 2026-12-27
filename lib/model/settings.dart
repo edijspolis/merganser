@@ -35,6 +35,10 @@ class Settings {
   String? cloneInto;
   bool sideBySide = false, ignoreSpaces = false, stillWater = false;
 
+  /// Minutes between two fetches that nobody asked for, or 0 for none.
+  int fetchEvery = 10;
+  static const fetchChoices = [0, 5, 10, 30, 60];
+
   /// Unfinished commit messages by repository.
   final drafts = <String, String>{};
 
@@ -49,6 +53,7 @@ class Settings {
       sideBySide = all['sideBySide'] == true;
       ignoreSpaces = all['ignoreSpaces'] == true;
       stillWater = all['stillWater'] == true;
+      if (all['fetchEvery'] case final int n when fetchChoices.contains(n)) fetchEvery = n;
       drafts.addAll((all['drafts'] as Map? ?? {}).cast<String, String>());
     } on FileSystemException {
       // the first run
@@ -75,6 +80,7 @@ class Settings {
     'sideBySide': sideBySide,
     'ignoreSpaces': ignoreSpaces,
     'stillWater': stillWater,
+    'fetchEvery': fetchEvery,
     'drafts': drafts,
   });
 
