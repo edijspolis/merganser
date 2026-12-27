@@ -10,7 +10,7 @@ use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
 use super::repo::{doing, Repo};
-use super::{branches, keys, lines, stashes, tags, Fault, FaultKind, Outcome};
+use super::{branches, keys, lines, remotes, stashes, tags, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +43,12 @@ pub enum Undo {
     Rename { name: String, to: String },
     /// Move a branch you're not on back to where it was.
     Point { name: String, from: ObjectId, to: ObjectId },
+    /// Forget a new server.
+    Unremote(String),
+    /// Give a server its old name and addresses.
+    Remote(remotes::Before),
+    /// Bring back a server, or some of its branches.
+    Gone(remotes::Gone),
     /// Several of these, one after the other.
     All(Vec<Undo>),
 }
@@ -91,8 +97,13 @@ pub fn switch(repo: &Repo, name: &str, remote_only: bool, stash_first: bool) -> 
     let mut c = git(&repo.root);
     c.args(["switch", "--quiet"]);
     if remote_only {
-        let local = name.split_once('/').map_or(name, |(_, l)| l);
-        c.args(["--track", "-c", local]).arg(format!("refs/remotes/{name}"));
+        let lib = repo.gix()?;
+        let names = remotes::names(&lib);
+        let (server, bare) = remotes::split(&names, name).unwrap_or(("copy", name));
+        // yours of that name may follow another server
+        let taken = lib.try_find_reference(&format!("refs/heads/{bare}")).map_err(unreadable)?.is_some();
+        let local = if taken { format!("{server}-{bare}") } else { bare.into() };
+        c.args(["--track", "-c", &local]).arg(format!("refs/remotes/{name}"));
     } else {
         c.arg(name);
     }
@@ -297,6 +308,9 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
                 .map_err(|f| Fault { kind: FaultKind::Stale, message: format!("{name} has moved on, so this can't be undone here any more."), ..f })?;
             Ok(())
         }
+        Undo::Unremote(name) => remotes::remove(repo, name).map(|_| ()),
+        Undo::Remote(before) => remotes::change_back(repo, before),
+        Undo::Gone(gone) => remotes::put_back(repo, gone),
         Undo::All(steps) => steps.iter().try_for_each(|s| undo(repo, s, stop)),
     }
 }
@@ -372,6 +386,19 @@ pub fn push_branch(repo: &Repo, name: String, stop: &Stop, step: impl FnMut(f64)
     way.send(repo, &first, stop, step)
 }
 
+/// Sends the current branch to a server of your choice. It goes on following what it followed; if that was nothing,
+/// it follows this from now on.
+pub fn push_to(repo: &Repo, remote: &str, stop: &Stop, step: impl FnMut(f64)) -> Outcome<String> {
+    let branch = repo.here()?;
+    let way = Way::of(repo, branch.clone())?;
+    if way.remote == remote {
+        return push(repo, stop, step);
+    }
+    let follows = repo.gix()?.config_snapshot().string(format!("branch.{branch}.merge").as_str()).is_some();
+    let first = if follows { vec![] } else { vec!["--set-upstream".into()] };
+    Way { to: format!("refs/heads/{branch}"), remote: remote.into(), follows, branch }.send(repo, &first, stop, step)
+}
+
 /// What the server would lose if the current branch took the place of the one there.
 #[derive(Clone, Debug)]
 pub struct Lost {
@@ -436,13 +463,18 @@ pub fn clone(url: &str, parent: &Path, stop: &Stop, mut step: impl FnMut(f64)) -
     if let Err(fault) = ran {
         // it wasn't there before, so whatever is left of it is ours to clear away
         let _ = std::fs::remove_dir_all(&to);
-        return Err(if fault.detail.contains("not found") || fault.detail.contains("does not exist") || fault.detail.contains("not appear to be a git repository") {
-            Fault { message: "There's no repository at that address, or you aren't allowed to see it.".into(), ..fault }
-        } else {
-            fault
-        });
+        return Err(no_repository(fault));
     }
     Ok(to)
+}
+
+/// Says it plainly when there is nothing at an address.
+pub(super) fn no_repository(fault: Fault) -> Fault {
+    if ["not found", "does not exist", "not appear to be a git repository"].iter().any(|s| fault.detail.contains(s)) {
+        Fault { message: "There's no repository at that address, or you aren't allowed to see it.".into(), ..fault }
+    } else {
+        fault
+    }
 }
 
 /// Turns git's separate steps into one number that only grows.

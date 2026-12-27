@@ -259,6 +259,61 @@ class Shell extends ChangeNotifier {
     );
   }
 
+  /// Asks for the name and address of another server.
+  void askAddRemote() {
+    final d = desk!, known = d.state.remotes;
+    ask?.call(
+      Question(
+        title: 'Add a remote',
+        note: known.isEmpty
+            ? 'Another place for this repository, such as an empty one you made on GitHub.'
+            : 'Another place for this repository, such as the project you forked. Its branches show up in the river.',
+        fields: [
+          ('Name', ['origin', 'upstream'].where((n) => !known.contains(n)).firstOrNull ?? ''),
+          ('Address', ''),
+        ],
+        button: 'Add',
+        onDone: (answers, _) async {
+          final [name, url] = answers.map((a) => a.trim()).toList();
+          return name.isEmpty ? 'Write a name first.' : d.addRemote(name, url);
+        },
+      ),
+    );
+  }
+
+  void askEditRemote(RemoteInfo r) => ask?.call(
+    Question(
+      title: 'Change ${r.name}',
+      note: r.secret ? 'There is a password in the address, which isn\'t shown here. It stays unless you change that address.' : '',
+      fields: [('Name', r.name), ('Address', r.url), ('Address for pushing, if it\'s another one', r.pushUrl ?? '')],
+      button: 'Save',
+      onDone: (answers, _) async {
+        final [name, url, push] = answers.map((a) => a.trim()).toList();
+        if (name.isEmpty) return 'Write a name first.';
+        if (name == r.name && url == r.url && push == (r.pushUrl ?? '')) return null;
+        return desk!.editRemote(r, name: name, url: url, pushUrl: push);
+      },
+    ),
+  );
+
+  void askRemoveRemote(RemoteInfo r) => ask?.call(
+    Question(
+      title: 'Remove ${r.name}?',
+      note: [
+        'Nothing changes on the server.',
+        if (r.branches > 0) 'Its ${plural(r.branches, 'branch')} ${r.branches == 1 ? 'goes' : 'go'} out of the river.',
+        if (r.followers.isNotEmpty) '${r.followers.length > 3 ? plural(r.followers.length, 'branch') : r.followers.join(', ')} of yours won\'t follow anything after that.',
+        'You can undo this right after.',
+      ].join(' '),
+      fields: const [],
+      button: 'Remove',
+      onDone: (_, _) async {
+        unawaited(desk!.removeRemote(r.name));
+        return null;
+      },
+    ),
+  );
+
   void askRename(BranchInfo b) => ask?.call(
     Question(
       title: 'Rename ${b.name}',

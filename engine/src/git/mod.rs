@@ -12,6 +12,7 @@ pub mod lex;
 pub mod library;
 pub mod lines;
 pub mod ops;
+pub mod remotes;
 pub mod repo;
 pub mod sample;
 pub mod signs;

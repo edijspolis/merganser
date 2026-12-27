@@ -12,6 +12,7 @@ use super::cli::{self, look};
 use super::fault::unreadable;
 use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
 use super::history::{History, Known, Mark, MarkKind};
+use super::remotes;
 use super::stashes::{self, Stash};
 use super::{Fault, FaultKind, Outcome};
 
@@ -39,6 +40,8 @@ pub struct Head {
 pub struct Branch {
     /// `storm-alerts`, or `origin/storm-alerts` when it exists only there.
     pub name: String,
+    /// The same without the server, as long as that leaves no doubt.
+    pub short: String,
     pub remote_only: bool,
     pub here: bool,
     pub main: bool,
@@ -75,6 +78,8 @@ pub struct Snapshot {
     pub head: Head,
     pub branches: Vec<Branch>,
     pub remote: Option<String>,
+    /// All servers it knows.
+    pub remotes: Vec<String>,
     pub doing: Option<Doing>,
     /// Changes put aside, newest first.
     pub stashes: Vec<Stash>,
@@ -187,14 +192,16 @@ impl Repo {
             }
         }
 
-        let remotes: Vec<String> = repo.remote_names().iter().map(|n| n.to_str_lossy().into_owned()).collect();
+        let remotes = remotes::names(&repo);
         let upstream_of = |name: &str| -> Option<String> {
             let full = gix::refs::FullName::try_from(format!("refs/heads/{name}")).ok()?;
             let up = repo.branch_remote_tracking_ref_name(full.as_ref(), gix::remote::Direction::Fetch)?.ok()?;
             Some(up.as_bstr().to_str_lossy().strip_prefix("refs/remotes/")?.to_string())
         };
         // `origin/fix` → `fix`
-        let bare = |name: &str| remotes.iter().find_map(|r| name.strip_prefix(r.as_str())?.strip_prefix('/')).unwrap_or(name).to_string();
+        let bare = |name: &str| remotes::split(&remotes, name).map_or(name, |(_, b)| b).to_string();
+        let mut same_name: HashMap<String, u32> = HashMap::new();
+        tips.iter().for_each(|t| *same_name.entry(if t.remote { bare(&t.name) } else { t.name.clone() }).or_default() += 1);
 
         let main = self.main_branch(&repo, &tips, remote_main.as_deref().map(bare).as_deref(), &head);
         let ups: HashMap<String, String> =
@@ -286,6 +293,8 @@ impl Repo {
             let ids: HashMap<&str, ObjectId> = tips.iter().filter(|t| t.remote).map(|t| (t.name.as_str(), t.id)).collect();
             tips.iter().filter(|t| !t.remote).filter_map(|t| Some((ups.get(&t.name)?.as_str(), t.id))).filter(|(u, id)| ids.get(u) == Some(id)).map(|(u, _)| u).collect()
         };
+        // yours follows another server, such as your fork, and this one has something it lacks
+        let brings_news = |name: &str, row: Option<u32>| ups.contains_key(name) && row.zip(row_of(name)).is_some_and(|(there, here)| !graph.reach([here]).get(there));
         let mut branches = Vec::new();
         for (t, drawn) in shown.iter().map(|t| (t, true)).chain(hidden.iter().map(|t| (t, false))) {
             let up = ups.get(&t.name).filter(|_| !t.remote);
@@ -293,10 +302,10 @@ impl Repo {
             if drawn && !(t.remote && same.contains(t.name.as_str())) {
                 mark(&t.id, &t.name, if t.remote { MarkKind::Remote } else { MarkKind::Local }, color_of(t));
             }
-            if tracked || (t.remote && own.contains(bare(&t.name).as_str())) {
+            let row = graph.row(&t.id);
+            if tracked || (t.remote && own.contains(bare(&t.name).as_str()) && !brings_news(&bare(&t.name), row)) {
                 continue;
             }
-            let row = graph.row(&t.id);
             let (mut ahead, mut behind, mut rewritten) = (0, 0, false);
             if let (Some(r), Some(u)) = (row, up.and_then(|u| row_of(u))) {
                 if r != u {
@@ -311,6 +320,7 @@ impl Repo {
             }
             branches.push(Branch {
                 name: t.name.clone(),
+                short: Some(bare(&t.name)).filter(|b| t.remote && same_name[b] == 1).unwrap_or_else(|| t.name.clone()),
                 remote_only: t.remote,
                 here: is_here(t),
                 main: is_main(t),
@@ -336,7 +346,7 @@ impl Repo {
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(history.clone());
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
-        Ok(Snapshot { head, branches, remote, doing: doing(&repo), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, tags: tags.len() as u32, history })
+        Ok(Snapshot { head, branches, remote, remotes, doing: doing(&repo), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, tags: tags.len() as u32, history })
     }
 
     /// The commits that were amended on a branch, as they were before, and where it was right before each rebase.

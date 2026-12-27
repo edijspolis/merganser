@@ -253,6 +253,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RefName> dco_decode_list_ref_name(dynamic raw);
 
   @protected
+  List<RemoteInfo> dco_decode_list_remote_info(dynamic raw);
+
+  @protected
   List<ServerTag> dco_decode_list_server_tag(dynamic raw);
 
   @protected
@@ -320,6 +323,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RefName dco_decode_ref_name(dynamic raw);
+
+  @protected
+  RemoteInfo dco_decode_remote_info(dynamic raw);
 
   @protected
   RepoPeek dco_decode_repo_peek(dynamic raw);
@@ -593,6 +599,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RefName> sse_decode_list_ref_name(SseDeserializer deserializer);
 
   @protected
+  List<RemoteInfo> sse_decode_list_remote_info(SseDeserializer deserializer);
+
+  @protected
   List<ServerTag> sse_decode_list_server_tag(SseDeserializer deserializer);
 
   @protected
@@ -662,6 +671,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RefName sse_decode_ref_name(SseDeserializer deserializer);
+
+  @protected
+  RemoteInfo sse_decode_remote_info(SseDeserializer deserializer);
 
   @protected
   RepoPeek sse_decode_repo_peek(SseDeserializer deserializer);
@@ -985,6 +997,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_ref_name(List<RefName> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_remote_info(
+    List<RemoteInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_server_tag(
     List<ServerTag> self,
     SseSerializer serializer,
@@ -1082,6 +1100,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_ref_name(RefName self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_remote_info(RemoteInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_repo_peek(RepoPeek self, SseSerializer serializer);

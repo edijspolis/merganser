@@ -33,6 +33,8 @@ abstract class Look implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Session>>
 abstract class Session implements RustOpaqueInterface {
+  Future<int> addRemote({required String name, required String url});
+
   /// Puts a new version in the place of the newest commit, which has to be `last`.
   Future<JoinResult> amend({
     required String last,
@@ -104,7 +106,17 @@ abstract class Session implements RustOpaqueInterface {
     required PlatformInt64 stamp,
   });
 
+  /// Gives a server another name or other addresses. One that is still the way [`Session::remotes`] shows it stays.
+  Future<int> editRemote({
+    required String name,
+    required String to,
+    required String url,
+    required String pushUrl,
+  });
+
   Future<void> fetch();
+
+  Future<void> fetchRemote({required String name});
 
   /// Gets the tags of a server that aren't here yet.
   Future<void> fetchTags({required String server});
@@ -152,6 +164,9 @@ abstract class Session implements RustOpaqueInterface {
   /// How far the running fetch, pull or push is, from 0 to 1.
   double progress();
 
+  /// Fetches, and forgets branches that were deleted on that server.
+  Future<DeletedInfo> pruneRemote({required String name});
+
   Future<JoinResult> pull();
 
   /// Brings a branch you're not on up to date. Nothing comes back when there was nothing new.
@@ -171,12 +186,21 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<void> pushTags({required String server, required List<String> names});
 
+  /// Sends the current branch to this server, and says where it went.
+  Future<String> pushTo({required String remote});
+
   /// Moves the commits only the current branch has on top of another one.
   Future<JoinResult> rebase({
     required String name,
     required bool remoteOnly,
     required bool stashFirst,
   });
+
+  /// The servers this repository knows.
+  Future<List<RemoteInfo>> remotes();
+
+  /// Forgets a server. Nothing changes over there.
+  Future<int> removeRemote({required String name});
 
   Future<int> renameBranch({required String name, required String to});
 

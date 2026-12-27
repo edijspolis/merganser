@@ -53,6 +53,7 @@ class _MenuRoute extends PopupRoute<void> {
               decoration: BoxDecoration(
                 color: Ink.paper,
                 borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Ink.hairline, width: 1.5),
                 boxShadow: const [BoxShadow(color: Color(0x73000000), blurRadius: 50, offset: Offset(0, 20))],
               ),
               child: SingleChildScrollView(

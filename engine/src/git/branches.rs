@@ -6,7 +6,7 @@ use gix::ObjectId;
 use super::cli::{self, git, look, Stop};
 use super::ops::{self, Joined, Undo};
 use super::repo::Repo;
-use super::{keys, stashes, Fault, FaultKind, Outcome};
+use super::{keys, remotes, stashes, Fault, FaultKind, Outcome};
 
 /// A branch that has to go.
 #[derive(Clone, Debug)]
@@ -111,14 +111,13 @@ pub fn delete_here(repo: &Repo, name: &str) -> Outcome<Undo> {
 /// Deletes a branch on the server, as long as it still is where we last saw it.
 fn delete_there(repo: &Repo, name: &str, stop: &Stop) -> Outcome<Option<Undo>> {
     let lib = repo.gix()?;
-    let remotes: Vec<String> = lib.remote_names().iter().map(|n| n.to_str_lossy().into_owned()).collect();
-    let split = remotes.iter().filter_map(|r| Some((r, name.strip_prefix(r.as_str())?.strip_prefix('/')?))).max_by_key(|(r, _)| r.len());
-    let (remote, branch) = split.ok_or_else(|| Fault::other(format!("No server is known for {name}.")))?;
+    let remotes = remotes::names(&lib);
+    let (remote, branch) = remotes::split(&remotes, name).ok_or_else(|| Fault::other(format!("No server is known for {name}.")))?;
     let ours = format!("refs/remotes/{name}");
     let Some(id) = at(repo, &ours)? else { return Ok(None) };
     let full = format!("refs/heads/{branch}");
     if delete_ref(repo, remote, &full, id, name, stop)? {
-        return Ok(Some(Undo::There { remote: remote.clone(), to: full, id }));
+        return Ok(Some(Undo::There { remote: remote.into(), to: full, id }));
     }
     cli::done(git(&repo.root).args(["update-ref", "-d", &ours]), None)?;
     Ok(None)

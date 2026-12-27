@@ -15,6 +15,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   Open it from a file in History or Changes, or find any file with Ctrl+K.
 - **Tags** (Ctrl+T): name a commit, with a message if you like, and find any tag again. Compare them with the server's, push
   yours, get the missing ones, and delete them here or there.
+- **Remotes**: add, rename, change or remove the servers of a repository, from the Branches window or Ctrl+K. Fetch from or
+  push to any one of them, and forget branches that were deleted there. With a fork, what's new in the original shows up as `upstream/main`.
 - **Signatures**: a shield on every signed commit, with a tick when git can verify it and a cross when something is wrong.
   Click the badge on a commit to see who signed it and what is missing.
 - **Stashes**: everything you put aside, from the button under the commit message. Look inside, bring any of them back,

@@ -668,13 +668,12 @@ class Desk extends ChangeNotifier {
 
   Future<void> switchTo(BranchInfo b, {bool stashFirst = false}) async {
     if (_stuck()) return;
-    final local = shortName(b);
     await _run('Switching', () async {
       final step = await session.switchBranch(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
       selected = b.id;
       place = Place.history;
       await refresh();
-      say(Message(stashFirst ? 'Now on $local, your changes are stashed' : 'Now on $local', action: 'Undo', onAction: () => undo(step)));
+      say(Message(stashFirst ? 'Now on $hereName, your changes are stashed' : 'Now on $hereName', action: 'Undo', onAction: () => undo(step)));
     }, instead: (p) => p.kind != ProblemKind.localChanges ? null : Message(p.message, action: 'Stash and switch', onAction: () => switchTo(b, stashFirst: true), trouble: true));
   }
 
@@ -920,8 +919,76 @@ class Desk extends ChangeNotifier {
   Future<void> fetch() => _run('Fetching', () async {
     await session.fetch();
     await refresh();
-    say(Message(behind > 0 ? '${plural(behind, 'new commit')} on ${here!.upstream}' : 'Nothing new on ${state.remote}'));
+    say(
+      Message(
+        behind > 0 ? '${plural(behind, 'new commit')} on ${here!.upstream}' : (state.remotes.length > 1 ? 'Fetched from ${plural(state.remotes.length, 'remote')}' : 'Nothing new on ${state.remote}'),
+      ),
+    );
   });
+
+  // ---- the list of servers ----
+
+  /// Adds a server and gets its branches. Says what is wrong if it can't be added.
+  Future<String?> addRemote(String name, String url) async {
+    if (busy != null) return 'Merganser is still busy with something else. Try again in a moment.';
+    final int step;
+    try {
+      step = await session.addRemote(name: name, url: url);
+    } on Problem catch (p) {
+      return p.message;
+    }
+    await refresh();
+    void back() => undo(step);
+    unawaited(
+      _run('Fetching', () async {
+        await session.fetchRemote(name: name);
+        await refresh();
+        final n = (await session.remotes()).where((r) => r.name == name).firstOrNull?.branches ?? 0;
+        say(Message(n == 0 ? 'Added $name, which has no branches yet' : 'Added $name with ${plural(n, 'branch')}', action: 'Undo', onAction: back));
+      }, instead: (p) => Message('Added $name, but its branches aren\'t here yet. ${p.message}', detail: p.detail, action: 'Undo', onAction: back, trouble: true)),
+    );
+    return null;
+  }
+
+  /// Gives a server another name or other addresses. Says what is wrong if that doesn't work.
+  Future<String?> editRemote(RemoteInfo r, {required String name, required String url, required String pushUrl}) async {
+    if (busy != null) return 'Merganser is still busy with something else. Try again in a moment.';
+    final int step;
+    try {
+      step = await session.editRemote(name: r.name, to: name, url: url, pushUrl: pushUrl);
+    } on Problem catch (p) {
+      return p.message;
+    }
+    await refresh();
+    say(Message(name == r.name ? 'Changed the address of $name' : '${r.name} is now $name', action: 'Undo', onAction: () => undo(step)));
+    return null;
+  }
+
+  Future<void> removeRemote(String name) => _run('Working', () async {
+    final step = await session.removeRemote(name: name);
+    await refresh();
+    say(Message('Removed $name', action: 'Undo', onAction: () => undo(step)));
+  });
+
+  Future<void> fetchRemote(String name) => _run('Fetching', () async {
+    await session.fetchRemote(name: name);
+    await refresh();
+    say(Message('Fetched from $name'));
+  });
+
+  /// Fetches, and forgets the branches that were deleted over there.
+  Future<void> pruneRemote(String name) => _run('Fetching', () async {
+    final gone = await session.pruneRemote(name: name), n = gone.names.length;
+    await refresh();
+    say(n == 0 ? Message('Nothing was deleted on $name') : Message('Forgot ${n > 2 ? plural(n, 'deleted branch') : gone.names.join(' and ')}', action: 'Undo', onAction: () => undo(gone.undo)));
+  });
+
+  /// Sends the current branch to a server of your choice.
+  Future<void> pushTo(String name) => _run('Pushing', () async {
+    final to = await session.pushTo(remote: name);
+    await refresh();
+    say(Message('Pushed to $to'));
+  }, instead: (p) => p.kind != ProblemKind.behind ? null : Message('$name has commits on this branch that yours lacks, so nothing was pushed.', detail: p.detail, trouble: true));
 
   Future<void> push() => _run('Pushing', () async {
     final to = await session.push();
@@ -1114,8 +1181,8 @@ class Desk extends ChangeNotifier {
   });
 }
 
-/// A branch's name without the server it is on.
-String shortName(BranchInfo b) => b.remoteOnly && b.name.contains('/') ? b.name.substring(b.name.indexOf('/') + 1) : b.name;
+/// A branch's name without the server it is on, unless another branch has that name, too.
+String shortName(BranchInfo b) => b.short;
 
 String underwayWord(Underway? u) => switch (u) {
   Underway.merge => 'merge',

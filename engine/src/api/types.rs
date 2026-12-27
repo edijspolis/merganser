@@ -1,6 +1,6 @@
 use flutter_rust_bridge::frb;
 
-use crate::git::{commit, conflict, diff, fault, files, history, keys, library, repo, signs, stashes::Stash, status, tags};
+use crate::git::{commit, conflict, diff, fault, files, history, keys, library, remotes, repo, signs, stashes::Stash, status, tags};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -138,6 +138,8 @@ impl From<Side> for conflict::Take {
 #[derive(Debug, Clone)]
 pub struct BranchInfo {
     pub name: String,
+    /// The same without the server, as long as that leaves no doubt.
+    pub short: String,
     pub remote_only: bool,
     pub here: bool,
     pub main: bool,
@@ -164,6 +166,7 @@ impl From<&repo::Branch> for BranchInfo {
     fn from(b: &repo::Branch) -> Self {
         BranchInfo {
             name: b.name.clone(),
+            short: b.short.clone(),
             remote_only: b.remote_only,
             here: b.here,
             main: b.main,
@@ -240,6 +243,28 @@ impl From<tags::Tag> for TagInfo {
     }
 }
 
+/// A server the repository knows.
+#[derive(Debug, Clone)]
+pub struct RemoteInfo {
+    pub name: String,
+    /// The address, without a password that may be in it.
+    pub url: String,
+    /// Where pushes go, when that is another address.
+    pub push_url: Option<String>,
+    /// There is a password in the address, which isn't shown.
+    pub secret: bool,
+    /// How many of its branches are known here.
+    pub branches: u32,
+    /// Your branches that follow one of those.
+    pub followers: Vec<String>,
+}
+
+impl From<remotes::Remote> for RemoteInfo {
+    fn from(r: remotes::Remote) -> Self {
+        RemoteInfo { name: r.name, url: r.url, push_url: r.push_url, secret: r.secret, branches: r.branches, followers: r.followers }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ServerTag {
     pub name: String,
@@ -256,6 +281,8 @@ pub struct RepoState {
     pub head_row: Option<u32>,
     pub branches: Vec<BranchInfo>,
     pub remote: Option<String>,
+    /// All servers it knows.
+    pub remotes: Vec<String>,
     pub underway: Option<Underway>,
     /// Newest first.
     pub stashes: Vec<StashInfo>,

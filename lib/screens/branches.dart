@@ -12,6 +12,7 @@ import '../model/shell.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
 import 'history.dart';
+import 'remotes.dart';
 import 'tags.dart';
 
 /// Where a branch stands, in two or three words.
@@ -156,7 +157,7 @@ class _BranchesState extends State<_Branches> {
       final rows = <Widget>[
         if (own.isNotEmpty) _group('Yours, ${own.length}'),
         for (final (i, b) in own.indexed) _line(desk, b, i),
-        if (all.length > own.length) _group('Only on the server, ${all.length - own.length}'),
+        if (all.length > own.length) _group('${desk.state.remotes.length > 1 ? 'On the servers' : 'Only on the server'}, ${all.length - own.length}'),
         for (final (i, b) in all.indexed.skip(own.length)) _line(desk, b, i),
       ];
       return Focus(
@@ -200,6 +201,7 @@ class _BranchesState extends State<_Branches> {
                 children: [
                   if (desk.state.head != null) PaperButton('New branch', onTap: () => _close(shell.askBranch)),
                   PaperButton(desk.state.tags == 0 ? 'Tags' : plural(desk.state.tags, 'tag'), onTap: () => _close(() => showTags(context, shell))),
+                  PaperButton(desk.state.remotes.isEmpty ? 'Remotes' : plural(desk.state.remotes.length, 'remote'), onTap: () => _close(() => showRemotes(context, shell))),
                   if (done > 0) PaperButton('Clean up $done merged', onTap: () => _close(shell.askCleanUp)),
                 ],
               ),

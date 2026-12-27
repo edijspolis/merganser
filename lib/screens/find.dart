@@ -17,6 +17,7 @@ import 'branches.dart';
 import 'commit_sheet.dart';
 import 'file_sheet.dart';
 import 'history.dart';
+import 'remotes.dart';
 import 'stashes.dart';
 import 'tags.dart';
 
@@ -115,7 +116,10 @@ class _FindState extends State<_Find> {
         if (d.ahead > 0 && d.behind > 0) _Item('Force push ${d.hereName}', 'Action', shell.askReplace, also: 'replace overwrite'),
         if (d.behind > 0) _Item('Pull ${plural(d.behind, 'commit')}', 'Action', d.pull),
         if (d.ahead > 0 && !d.rewritten) _Item('Push ${plural(d.ahead, 'commit')}', 'Action', d.push) else if (d.unpublished) _Item('Publish ${d.hereName} on ${d.state.remote}', 'Action', d.push),
-        if (d.state.remote != null && (d.ahead == 0 || words.isNotEmpty)) _Item('Fetch from ${d.state.remote}', 'Action', d.fetch),
+        if (d.state.remote != null && (d.ahead == 0 || words.isNotEmpty))
+          _Item(d.state.remotes.length > 1 ? 'Fetch from all ${d.state.remotes.length} remotes' : 'Fetch from ${d.state.remote}', 'Action', d.fetch),
+        if (d.state.remotes.length > 1 && words.isNotEmpty)
+          for (final r in d.state.remotes) _Item('Fetch from $r', 'Remote', () => d.fetchRemote(r)),
         for (final b in others) _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b)),
         for (final b in others) _Item('Merge ${shortName(b)} into ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => d.merge(b)),
         if (d.state.head != null && !d.merging) _Item('Amend the last commit', 'Action', d.startAmending, also: 'edit change message'),
@@ -127,6 +131,9 @@ class _FindState extends State<_Find> {
         if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
         if (d.state.head != null) _Item('Tag the last commit', 'Action', shell.askTag, also: 'new create version release'),
         if (d.state.tags > 0 && words.isNotEmpty) _Item('Look at ${plural(d.state.tags, 'tag')}', 'Action', () => showTags(context, shell), also: 'all list tags'),
+        if (d.state.remotes.isEmpty || words.isNotEmpty) _Item('Add a remote', 'Action', shell.askAddRemote, also: 'server origin upstream github publish connect'),
+        if (d.state.remotes.isNotEmpty && words.isNotEmpty)
+          _Item('Look at ${plural(d.state.remotes.length, 'remote')}', 'Action', () => showRemotes(context, shell), also: 'remotes servers origin address url'),
         if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
         if (d.state.stashes case [final s, ...]) ...[
           _Item('Bring back the stash', s.name, () => d.unstash(s)),

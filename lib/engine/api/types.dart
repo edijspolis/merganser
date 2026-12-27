@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `of`, `of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 class BlameInfo {
@@ -60,6 +60,9 @@ class BlameInfo {
 
 class BranchInfo {
   final String name;
+
+  /// The same without the server, as long as that leaves no doubt.
+  final String short;
   final bool remoteOnly;
   final bool here;
   final bool main;
@@ -88,6 +91,7 @@ class BranchInfo {
 
   const BranchInfo({
     required this.name,
+    required this.short,
     required this.remoteOnly,
     required this.here,
     required this.main,
@@ -108,6 +112,7 @@ class BranchInfo {
   @override
   int get hashCode =>
       name.hashCode ^
+      short.hashCode ^
       remoteOnly.hashCode ^
       here.hashCode ^
       main.hashCode ^
@@ -130,6 +135,7 @@ class BranchInfo {
       other is BranchInfo &&
           runtimeType == other.runtimeType &&
           name == other.name &&
+          short == other.short &&
           remoteOnly == other.remoteOnly &&
           here == other.here &&
           main == other.main &&
@@ -969,6 +975,56 @@ class RefName {
           color == other.color;
 }
 
+/// A server the repository knows.
+class RemoteInfo {
+  final String name;
+
+  /// The address, without a password that may be in it.
+  final String url;
+
+  /// Where pushes go, when that is another address.
+  final String? pushUrl;
+
+  /// There is a password in the address, which isn't shown.
+  final bool secret;
+
+  /// How many of its branches are known here.
+  final int branches;
+
+  /// Your branches that follow one of those.
+  final List<String> followers;
+
+  const RemoteInfo({
+    required this.name,
+    required this.url,
+    this.pushUrl,
+    required this.secret,
+    required this.branches,
+    required this.followers,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      url.hashCode ^
+      pushUrl.hashCode ^
+      secret.hashCode ^
+      branches.hashCode ^
+      followers.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RemoteInfo &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          url == other.url &&
+          pushUrl == other.pushUrl &&
+          secret == other.secret &&
+          branches == other.branches &&
+          followers == other.followers;
+}
+
 /// What the list of repositories says about one of them.
 class RepoPeek {
   final String name;
@@ -1027,6 +1083,9 @@ class RepoState {
   final int? headRow;
   final List<BranchInfo> branches;
   final String? remote;
+
+  /// All servers it knows.
+  final List<String> remotes;
   final Underway? underway;
 
   /// Newest first.
@@ -1049,6 +1108,7 @@ class RepoState {
     this.headRow,
     required this.branches,
     this.remote,
+    required this.remotes,
     this.underway,
     required this.stashes,
     required this.tags,
@@ -1065,6 +1125,7 @@ class RepoState {
       headRow.hashCode ^
       branches.hashCode ^
       remote.hashCode ^
+      remotes.hashCode ^
       underway.hashCode ^
       stashes.hashCode ^
       tags.hashCode ^
@@ -1083,6 +1144,7 @@ class RepoState {
           headRow == other.headRow &&
           branches == other.branches &&
           remote == other.remote &&
+          remotes == other.remotes &&
           underway == other.underway &&
           stashes == other.stashes &&
           tags == other.tags &&

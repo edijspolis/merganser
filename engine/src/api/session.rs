@@ -7,7 +7,7 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
-use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, lines, ops, repo::Repo, repo::Snapshot, signs, stashes, status, tags, Fault};
+use crate::git::{branches, cli::Stop, commit, conflict, diff, files, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, Fault};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -48,6 +48,7 @@ impl Look {
             head_row: self.history.head_row,
             branches: s.branches.iter().map(Into::into).collect(),
             remote: s.remote.clone(),
+            remotes: s.remotes.clone(),
             underway: s.doing.map(Into::into),
             stashes: s.stashes.iter().map(Into::into).collect(),
             tags: s.tags,
@@ -310,6 +311,49 @@ impl Session {
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(tags::fetch(&self.repo, &server, &stop, |p| self.step(p))?)
+    }
+
+    /// The servers this repository knows.
+    pub fn remotes(&self) -> Result<Vec<RemoteInfo>, Problem> {
+        Ok(remotes::list(&self.repo)?.into_iter().map(Into::into).collect())
+    }
+
+    pub fn add_remote(&self, name: String, url: String) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        Ok(self.remember(remotes::add(&self.repo, &name, &url)?))
+    }
+
+    /// Gives a server another name or other addresses. One that is still the way [`Session::remotes`] shows it stays.
+    pub fn edit_remote(&self, name: String, to: String, url: String, push_url: String) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        Ok(self.remember(remotes::edit(&self.repo, &name, &to, &url, &push_url)?))
+    }
+
+    /// Forgets a server. Nothing changes over there.
+    pub fn remove_remote(&self, name: String) -> Result<u32, Problem> {
+        let _turn = self.turn();
+        Ok(self.remember(remotes::remove(&self.repo, &name)?))
+    }
+
+    pub fn fetch_remote(&self, name: String) -> Result<(), Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(remotes::fetch(&self.repo, &name, &stop, |p| self.step(p))?)
+    }
+
+    /// Fetches, and forgets branches that were deleted on that server.
+    pub fn prune_remote(&self, name: String) -> Result<DeletedInfo, Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        let (names, undo) = remotes::prune(&self.repo, &name, &stop, |p| self.step(p))?;
+        Ok(DeletedInfo { undo: self.remember(undo), names, trouble: None })
+    }
+
+    /// Sends the current branch to this server, and says where it went.
+    pub fn push_to(&self, remote: String) -> Result<String, Problem> {
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(ops::push_to(&self.repo, &remote, &stop, |p| self.step(p))?)
     }
 
     /// Puts all changes aside. Nothing comes back when there were none.
