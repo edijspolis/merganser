@@ -1,0 +1,280 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi' show Abi;
+import 'dart:io';
+
+import 'opener.dart';
+import 'settings.dart';
+import 'words.dart';
+
+/// A version of Merganser that is newer than this one.
+class Update {
+  const Update(this.version, this.notes, this.file, this.size, this.sum);
+  final String version, notes;
+
+  /// The package for this kind of computer: its name, how many bytes it has, and their SHA-256.
+  final String file, sum;
+  final int size;
+
+  static final _number = RegExp(r'^\d{1,5}\.\d{1,5}\.\d{1,5}$'), _hash = RegExp(r'^[0-9a-f]{64}$');
+
+  /// Whether [a] is a later version than [b]. What isn't a version is never later.
+  static bool later(String a, String b) {
+    if (!_number.hasMatch(a) || !_number.hasMatch(b)) return false;
+    final x = a.split('.').map(int.parse).toList(), y = b.split('.').map(int.parse).toList();
+    for (var i = 0; i < 3; i++) {
+      if (x[i] != y[i]) return x[i] > y[i];
+    }
+    return false;
+  }
+
+  /// Reads `latest.json`, which `tool/release.sh` writes. Nothing when it doesn't make sense.
+  static Update? read(String text, String arch) {
+    try {
+      final all = jsonDecode(text) as Map<String, dynamic>, version = all['version'] as String;
+      final package = (all['packages'] as Map<String, dynamic>)[arch] as Map<String, dynamic>;
+      final size = package['size'] as int, sum = package['sha256'] as String;
+      if (!_number.hasMatch(version) || !_hash.hasMatch(sum) || size <= 0 || size > 500 << 20) return null;
+      // the name isn't taken from there, as it becomes a file on this computer
+      return Update(version, (all['notes'] as String? ?? '').trim(), 'merganser_${version}_$arch.deb', size, sum);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+enum UpdateState { idle, looking, getting, got }
+
+/// Finds out about new versions, and fetches one when asked to. It never installs anything.
+class Updates {
+  Updates(this.settings, this.opener, {required this.tell});
+  final Settings settings;
+  final Opener opener;
+  final void Function() tell;
+
+  /// Which version this is. Only packages know; one built to work on it is empty and never looks.
+  String version = const String.fromEnvironment('MERGANSER_VERSION');
+
+  /// Where the releases are.
+  static const page = 'https://github.com/edijspolis/merganser/releases';
+  String place = page;
+
+  String arch = switch (Abi.current()) {
+    Abi.linuxX64 => 'amd64',
+    Abi.linuxArm64 => 'arm64',
+    _ => '',
+  };
+
+  bool get able => version.isNotEmpty && arch.isNotEmpty;
+
+  /// A newer version, whether or not you want to hear about it.
+  Update? found;
+  UpdateState state = UpdateState.idle;
+
+  /// What went wrong the last time you asked for something.
+  String? trouble;
+
+  /// How much of the package is here, from 0 to 1.
+  double part = 0;
+
+  /// The package that was fetched, and whether a program here installs those by clicking.
+  String? file;
+  bool clicks = false;
+
+  bool _later = false, _gone = false;
+  DateTime? _tried;
+  HttpClient? _client;
+
+  /// The version to tell about at the edge of the window.
+  Update? get news => _later || !settings.checkUpdates || found == null || found!.version == settings.skipVersion ? null : found;
+
+  void later() {
+    _later = true;
+    tell();
+  }
+
+  void skip() {
+    settings
+      ..skipVersion = found?.version
+      ..save();
+    tell();
+  }
+
+  void setCheck(bool on) {
+    settings
+      ..checkUpdates = on
+      ..save();
+    tell();
+  }
+
+  void dispose() {
+    _gone = true;
+    _client?.close(force: true);
+  }
+
+  static const _day = Duration(days: 1);
+
+  /// Looks after the start and then once a day, or after an hour again when nobody answered.
+  Future<void> lookIfDue() async {
+    final now = DateTime.now(), at = DateTime.fromMillisecondsSinceEpoch(settings.checkedAt * 1000);
+    if (!able || !settings.checkUpdates || state != UpdateState.idle) return;
+    if (_tried case final t? when !t.isAfter(now) && now.difference(t) < const Duration(hours: 1)) return;
+    // a clock that was set back doesn't keep anyone waiting
+    if (_tried != null && !at.isAfter(now) && now.difference(at) < _day) return;
+    await look(quietly: true);
+  }
+
+  Future<void> look({bool quietly = false}) async {
+    if (!able || state != UpdateState.idle) return;
+    _tried = DateTime.now();
+    state = UpdateState.looking;
+    trouble = null;
+    tell();
+    String? wrong;
+    try {
+      final text = await _read(Uri.parse('$place/latest/download/latest.json'));
+      final all = Update.read(text, arch);
+      if (all == null) {
+        wrong = 'The answer about new versions made no sense.';
+      } else {
+        found = Update.later(all.version, version) ? all : null;
+        settings
+          ..checkedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000
+          ..save();
+      }
+    } on _Refused catch (r) {
+      wrong = r.text;
+    } catch (_) {
+      wrong = _silent;
+    }
+    if (_gone) return;
+    state = UpdateState.idle;
+    if (!quietly) trouble = wrong;
+    tell();
+  }
+
+  static const _silent = 'GitHub can\'t be reached.';
+
+  Future<String> _read(Uri from) async {
+    final bytes = <int>[];
+    await for (final some in await _open(from)) {
+      bytes.addAll(some);
+      if (bytes.length > 1 << 20) throw const _Refused('The answer about new versions made no sense.');
+    }
+    return utf8.decode(bytes);
+  }
+
+  Future<Stream<List<int>>> _open(Uri from) async {
+    _client?.close(force: true);
+    final client = _client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15)
+      ..userAgent = 'Merganser';
+    final got = await (await client.getUrl(from)).close().timeout(const Duration(seconds: 30));
+    // GitHub sends on to where it keeps files, which must be as safe as itself
+    if (from.isScheme('https') && got.redirects.any((r) => r.location.hasScheme && !r.location.isScheme('https'))) throw const _Refused('There is no safe connection to GitHub.');
+    if (got.statusCode == 404) throw const _Refused('There is no release to be found.');
+    if (got.statusCode != 200) throw _Refused('GitHub couldn\'t do that (error ${got.statusCode}).');
+    return got.timeout(const Duration(seconds: 30));
+  }
+
+  /// The folder for downloads; the tests put another one here.
+  Future<String> Function() folder = _downloads;
+
+  static Future<String> _downloads() async {
+    try {
+      final r = await Process.run('xdg-user-dir', ['DOWNLOAD']), dir = '${r.stdout}'.trim();
+      if (r.exitCode == 0 && dir.isNotEmpty && await Directory(dir).exists()) return dir;
+    } on ProcessException {
+      // not every desktop has it
+    }
+    return Settings.home();
+  }
+
+  /// Whether a click on a package does something here.
+  Future<bool> Function() installer = _installer;
+
+  static Future<bool> _installer() async {
+    try {
+      final r = await Process.run('xdg-mime', ['query', 'default', 'application/vnd.debian.binary-package']);
+      return r.exitCode == 0 && '${r.stdout}'.trim().isNotEmpty;
+    } on ProcessException {
+      return false;
+    }
+  }
+
+  static Future<String> _sum(File f) async => '${(await Process.run('sha256sum', ['--', f.path])).stdout}'.replaceFirst(r'\', '').split(' ').first;
+
+  /// Fetches the package, makes sure that it is whole, and hands it to the program that installs packages.
+  Future<void> get() async {
+    final u = found;
+    if (u == null || state != UpdateState.idle) return;
+    state = UpdateState.getting;
+    trouble = null;
+    part = 0;
+    tell();
+    File? half;
+    try {
+      final to = File('${await folder()}/${u.file}');
+      if (!await to.exists() || await _sum(to) != u.sum) {
+        half = File('${to.path}.part');
+        final body = await _open(Uri.parse('$place/download/v${u.version}/${u.file}')), out = await half.open(mode: FileMode.write);
+        try {
+          var have = 0;
+          await for (final some in body) {
+            have += some.length;
+            if (have > u.size) throw const _Refused(_broken);
+            await out.writeFrom(some);
+            final now = have / u.size;
+            if (now - part < .01 && now < 1) continue;
+            part = now;
+            if (!_gone) tell();
+          }
+        } finally {
+          await out.close();
+        }
+        if (await _sum(half) != u.sum) throw const _Refused(_broken);
+        await half.rename(to.path);
+      }
+      clicks = await installer();
+      if (_gone) return;
+      file = to.path;
+      state = UpdateState.got;
+      tell();
+      if (clicks) await open();
+      return;
+    } on _Refused catch (r) {
+      trouble = r.text;
+    } on FileSystemException catch (e) {
+      trouble = 'It couldn\'t be saved. ${e.osError?.message ?? e.message}';
+    } catch (_) {
+      trouble = _silent;
+    }
+    try {
+      await half?.delete();
+    } on FileSystemException {
+      // there was nothing yet
+    }
+    if (_gone) return;
+    state = UpdateState.idle;
+    tell();
+  }
+
+  static const _broken = 'What came isn\'t what was published, so it was thrown away.';
+
+  Future<void> open() async {
+    try {
+      await opener.start(['xdg-open', file!], folderName(file!));
+    } on ProcessException {
+      clicks = false;
+      if (!_gone) tell();
+    }
+  }
+
+  /// Installs it from a terminal.
+  String get command => 'sudo apt install \'${file!.replaceAll("'", r"'\''")}\'';
+}
+
+class _Refused implements Exception {
+  const _Refused(this.text);
+  final String text;
+}

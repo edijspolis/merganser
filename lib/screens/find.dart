@@ -33,6 +33,7 @@ import 'settings.dart';
 import 'shelf.dart';
 import 'stashes.dart';
 import 'tags.dart';
+import 'updates.dart';
 import 'tidy.dart';
 import 'trees.dart';
 
@@ -236,6 +237,7 @@ class _FindState extends State<_Find> {
           also: 'diff whitespace view',
         ),
       ],
+      if (shell.updates.found case final u?) _Item('Get Merganser ${u.version}', 'Action', () => showUpdate(context, shell), also: 'update upgrade new version'),
       if (words.isNotEmpty) _Item('Settings', 'Action', () => showSettings(context, shell), also: 'preferences options configure fetch background name email identity'),
       if (words.isNotEmpty)
         _Item(motion.still ? 'Let the water flow' : 'Still the water', 'Action', () {

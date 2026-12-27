@@ -11,6 +11,7 @@ import 'forge.dart';
 import 'forges.dart';
 import 'opener.dart';
 import 'settings.dart';
+import 'updates.dart';
 import 'words.dart';
 
 enum Screen { history, changes, merge, repositories }
@@ -48,6 +49,7 @@ class Shell extends ChangeNotifier {
       _rounds = Timer.periodic(const Duration(seconds: 15), (_) {
         unawaited(fetchIfDue());
         unawaited(forges.look());
+        unawaited(updates.lookIfDue());
       });
     }
   }
@@ -59,6 +61,9 @@ class Shell extends ChangeNotifier {
 
   /// GitHub, GitLab and your accounts there.
   late final forges = Forges(settings, tell: _tell, say: say);
+
+  /// New versions of this program.
+  late final updates = Updates(settings, opener, tell: _tell);
 
   /// Whether to keep looking for changes made by other programs.
   final bool watch;
@@ -122,6 +127,7 @@ class Shell extends ChangeNotifier {
     _rounds?.cancel();
     settings.saveNow();
     forges.dispose();
+    updates.dispose();
     desk?.dispose();
     url.dispose();
     super.dispose();

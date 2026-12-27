@@ -46,6 +46,8 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await lab.rest();
     await lab.tap('Gust warnings');
+    await lab.until(() => find.text('notes.txt').evaluate().isNotEmpty, 'the files of the stash');
+    await lab.rest();
     await lab.shot('stash-inside');
     await lab.tap(find.text('notes.txt').first);
     expect(find.textContaining('ask Mara', findRichText: true), findsWidgets);
@@ -54,6 +56,8 @@ void main() {
     await lab.rest();
     expect(find.text('Stashes'), findsOneWidget);
     await lab.tap('No units');
+    await lab.until(() => find.text('žagars.md').evaluate().isNotEmpty, 'the files of the stash');
+    await lab.rest();
     await lab.tap('žagars.md');
     await lab.tap('Bring it back');
     expect(find.text('Stashes'), findsNothing);

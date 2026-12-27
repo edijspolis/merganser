@@ -55,6 +55,11 @@ class Settings {
   /// The commands of the editor and the terminal you chose, or nothing for the likeliest ones.
   String? editor, terminal;
 
+  /// Looks for new versions of Merganser, when it last did, in seconds, and the version you don't want to hear about.
+  bool checkUpdates = true;
+  int checkedAt = 0;
+  String? skipVersion;
+
   /// Unfinished commit messages by repository.
   final drafts = <String, String>{};
 
@@ -76,6 +81,9 @@ class Settings {
       cloneOverSsh = all['cloneOverSsh'] == true;
       editor = all['editor'] as String?;
       terminal = all['terminal'] as String?;
+      checkUpdates = all['checkUpdates'] != false;
+      checkedAt = all['checkedAt'] as int? ?? 0;
+      skipVersion = all['skipVersion'] as String?;
       drafts.addAll((all['drafts'] as Map? ?? {}).cast<String, String>());
     } on FileSystemException {
       // the first run
@@ -109,6 +117,9 @@ class Settings {
     'cloneOverSsh': cloneOverSsh,
     'editor': editor,
     'terminal': terminal,
+    'checkUpdates': checkUpdates,
+    'checkedAt': checkedAt,
+    'skipVersion': skipVersion,
     'drafts': drafts,
   });
 

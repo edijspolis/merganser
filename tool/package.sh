@@ -4,13 +4,14 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 . tool/env.sh
 
-flutter build linux --release
+version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)
+# only a package knows its version, and looks for newer ones
+flutter build linux --release --dart-define=MERGANSER_VERSION="$version"
 
 # The part that runs on servers brings everything it needs, as they may be older than this computer.
 target=x86_64-unknown-linux-gnu
 (cd engine && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked --bin merganser-server --target $target)
 
-version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)
 arch=$(dpkg --print-architecture)
 package=build/merganser_${version}_$arch.deb
 

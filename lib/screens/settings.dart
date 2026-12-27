@@ -9,8 +9,10 @@ import '../look/tap.dart';
 import '../model/opener.dart';
 import '../model/settings.dart';
 import '../model/shell.dart';
+import '../model/updates.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
+import 'updates.dart';
 
 /// Shows what can be set, all on one page. Every choice counts at once.
 Future<void> showSettings(BuildContext context, Shell shell) => showPaper(context, label: 'Settings', width: 780, builder: (_) => _Settings(shell));
@@ -123,6 +125,17 @@ class _SettingsState extends State<_Settings> {
     if (here != null && here != you) 'In ${shell.desk?.name}: ${_name(here)}',
   ].join('\n');
 
+  Widget _updates() {
+    final u = shell.updates, set = shell.settings, looking = u.state == UpdateState.looking;
+    final last = set.checkedAt == 0 ? '' : ' Last looked ${ago(set.checkedAt)}.';
+    final about = u.found != null ? 'Version ${u.found!.version} is out.' : (set.checkedAt == 0 ? 'Nobody has looked for a newer one yet.' : 'This is the newest version.');
+    return _Line(
+      'Merganser ${u.version}',
+      looking ? 'Asking GitHub.' : (u.trouble ?? '$about$last'),
+      u.found != null ? PaperButton('What\'s new', onTap: () => showUpdate(context, shell)) : PaperButton('Look now', onTap: looking ? null : u.look),
+    );
+  }
+
   String _fetching() {
     final d = shell.desk;
     if (d == null) return 'Finds out what is new on the servers of the open repository.';
@@ -211,6 +224,15 @@ class _SettingsState extends State<_Settings> {
                       _Line('Editor', 'Opens files from a commit or from your changes.', _program('editor', _editor, _editors, set.editor, (v) => set.editor = v)),
                       _Line('Terminal', 'Opens in the folder of the repository, from Ctrl+K.', _program('terminal', _terminal, _terminals, set.terminal, (v) => set.terminal = v)),
                     ]),
+                    if (shell.updates.able)
+                      _Section('New versions', [
+                        _updates(),
+                        _Line(
+                          'Look by itself',
+                          'Asks GitHub at the start and once a day which version is the newest, and says nothing about you or your repositories.',
+                          Choices(const {true: 'On', false: 'Off'}, value: set.checkUpdates, onPick: shell.updates.setCheck),
+                        ),
+                      ]),
                     _Section('You and your folders', [
                       _Line('Name and email', _trouble ?? _who(you, here), PaperButton('Change', onTap: you == null ? null : () => shell.askIdentity(you, _read))),
                       _Line('Clones go into', shell.cloneInto, PaperButton('Choose a folder', onTap: shell.chooseCloneInto)),

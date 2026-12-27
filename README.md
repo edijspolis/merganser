@@ -58,6 +58,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
 - **Signs of work**: whatever takes longer than a moment shows it, with a line along the edge of the view that is waiting, dots
   in the field that searches, or a word in the corner.
 - **Dark look**: follows your system, or is chosen in Settings or from Ctrl+K. The water is dark either way.
+- **New versions**: an installed Merganser asks GitHub at the start and once a day whether there is a newer one, and says so at the edge
+  of the window. It shows what is new and downloads the package, but you install it. Settings switches the asking off.
 - **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
 - **Signatures**: a shield on every signed commit, with a tick when git can verify it and a cross when something is wrong.
   Click the badge on a commit to see who signed it and what is missing.
@@ -97,6 +99,15 @@ which nobody has tried yet.
 This makes a package for Debian, Ubuntu, Mint and their relatives in `build/`, and prints the command that installs it.
 After that Merganser is in the menu, and in a terminal `merganser .` opens the repository you are in. `sudo apt remove
 merganser` takes it off again; your settings stay in `~/.local/share/merganser`. Making the package needs `dpkg-dev`.
+
+## Publish a version
+
+Raise the version in `pubspec.yaml`, write down what is new in `CHANGELOG.md`, commit and push to `main`. Then
+
+    tool/release.sh
+
+builds the package and `latest.json`, the small file by which others hear about it, and says how to publish both on GitHub.
+Only packages look for new versions; a program started with `tool/run.sh` never does.
 
 ## Keys
 
