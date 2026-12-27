@@ -58,6 +58,12 @@ pub fn sign_in(server: String, user: String, password: String, keep: bool) -> Re
     Ok(keys::sign_in(&server, &user, &password, keep)?)
 }
 
+/// Forgets the name and password for a server. What git keeps itself stays there.
+#[frb(sync)]
+pub fn sign_out(server: String) {
+    keys::sign_out(&server);
+}
+
 /// The name and email address git writes into commits: in this repository, or usually. Empty when it has none.
 pub fn git_identity(path: Option<String>) -> Result<Identity, Problem> {
     if let Some(who) = path.as_deref().and_then(|p| link::about(Path::new(p), "identity", ())) {

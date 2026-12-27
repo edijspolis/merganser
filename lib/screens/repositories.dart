@@ -14,6 +14,7 @@ import '../look/working.dart';
 import '../model/settings.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'online.dart';
 
 /// Every repository the app knows, each with a sketch of its river.
 class RepositoriesScreen extends StatelessWidget {
@@ -77,7 +78,11 @@ class RepositoriesScreen extends StatelessWidget {
     final buttons = Wrap(
       spacing: 10,
       runSpacing: 10,
-      children: [_Side('Open a folder', shell.chooseFolder), if (!sample) _Side(shell.making ? 'Making it' : 'Try a sample repository', shell.making ? null : shell.openSample)],
+      children: [
+        _Side('Open a folder', shell.chooseFolder),
+        _Side('Yours on GitHub and GitLab', () => showOnline(context, shell)),
+        if (!sample) _Side(shell.making ? 'Making it' : 'Try a sample repository', shell.making ? null : shell.openSample),
+      ],
     );
     final clone = _Clone(shell);
     return Padding(

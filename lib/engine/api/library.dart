@@ -48,6 +48,10 @@ void signIn({
   keep: keep,
 );
 
+/// Forgets the name and password for a server. What git keeps itself stays there.
+void signOut({required String server}) =>
+    RustLib.instance.api.crateApiLibrarySignOut(server: server);
+
 /// The name and email address git writes into commits: in this repository, or usually. Empty when it has none.
 Future<Identity> gitIdentity({String? path}) =>
     RustLib.instance.api.crateApiLibraryGitIdentity(path: path);

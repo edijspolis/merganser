@@ -49,6 +49,11 @@ pub fn sign_in(server: &str, user: &str, password: &str, keep: bool) -> Outcome<
     Ok(())
 }
 
+/// Forgets who you are on a server.
+pub fn sign_out(server: &str) {
+    keys().retain(|k| k.server != server);
+}
+
 /// Whether git can be told these.
 pub fn check(server: &str, user: &str, password: &str) -> Outcome<()> {
     let known = address(server).filter(|(s, _)| s == server).is_some();

@@ -14,6 +14,7 @@ import '../model/shell.dart';
 import 'branches.dart';
 import 'change_sheet.dart';
 import 'changes.dart';
+import 'checks.dart';
 import 'compare.dart';
 import 'commit_sheet.dart';
 import 'find.dart';
@@ -21,6 +22,7 @@ import 'header.dart';
 import 'history.dart';
 import 'merge.dart';
 import 'repositories.dart';
+import 'requests.dart';
 import 'settings.dart';
 import 'tags.dart';
 
@@ -63,6 +65,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       ..addListener(_changed)
       ..ask = ((q) => showQuestion(context, q))
       ..compare = ((from, to) => showCompare(context, shell, from: from, to: to))
+      ..forges.onChecks = ((id) => showChecks(context, shell, id))
       ..showCommit = (id) {
         shell.goTo(Place.history);
         shell.desk!.select(id);
@@ -136,6 +139,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         showBranches(context, shell, _list);
       case LogicalKeyboardKey.keyT when desk?.state.head != null:
         showTags(context, shell);
+      case LogicalKeyboardKey.keyR when desk != null:
+        showRequests(context, shell);
       case LogicalKeyboardKey.keyE when _large || shell.canEnlarge:
         shell.enlarge(!_large);
       case LogicalKeyboardKey.comma:
@@ -394,6 +399,21 @@ class _Actions extends StatelessWidget {
       child: Row(
         spacing: 10,
         children: [
+          if (roomy && !water && shell.forges.home != null)
+            Tap(
+              onTap: () => showRequests(context, shell),
+              label: '${requestsTitle(shell.forges.home!.kind)} and issues',
+              tip: '${requestsTitle(shell.forges.home!.kind)} and issues (Ctrl+R)',
+              line: ink,
+              hover: ink.withValues(alpha: .1),
+              radius: 99,
+              height: 48,
+              center: true,
+              child: SizedBox(
+                width: 48,
+                child: Center(child: MarkIcon(Mark.proposal, size: 18, width: 1.8, color: ink)),
+              ),
+            ),
           if (roomy)
             Tap(
               onTap: () => showSettings(context, shell),

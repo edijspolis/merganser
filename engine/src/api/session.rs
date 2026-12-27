@@ -404,6 +404,19 @@ impl Session {
         Ok(DeletedInfo { undo: self.remember(gone.undo), names: gone.names, trouble: gone.trouble.map(Into::into) })
     }
 
+    /// Gets a pull request from someone's fork and switches to it.
+    pub fn take_request(&self, from: String, theirs: String, name: String) -> Result<TakenInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.take_request(from, theirs, name);
+        }
+        let _turn = self.turn();
+        self.make_way();
+        let stop = self.fresh_stop();
+        let taken = branches::take(&self.repo, &from, &theirs, &name, &stop, |p| self.step(p))?;
+        let undo = taken.undo.map(|u| self.remember(u));
+        Ok(TakenInfo { undo, name: taken.name, made: taken.made })
+    }
+
     pub fn rename_branch(&self, name: String, to: String) -> Result<u32, Problem> {
         if let Some(far) = &self.far {
             return far.rename_branch(name, to);

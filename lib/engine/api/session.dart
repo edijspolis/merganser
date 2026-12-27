@@ -325,6 +325,13 @@ abstract class Session implements RustOpaqueInterface {
   /// All tags on commits, newest first.
   Future<List<TagInfo>> tags();
 
+  /// Gets a pull request from someone's fork and switches to it.
+  Future<TakenInfo> takeRequest({
+    required String from,
+    required String theirs,
+    required String name,
+  });
+
   /// Makes those commits into these, oldest first. The ones that aren't in any step go away.
   Future<JoinResult> tidy({
     required String head,

@@ -42,6 +42,12 @@ class Settings {
   /// Servers with folders that are mounted here, as `user@host`, and whether git runs there for those.
   final servers = <String, bool>{};
 
+  /// Servers of your own, and whether they are GitHub or GitLab.
+  final forges = <String, String>{};
+
+  /// Clones from the list of your repositories go over SSH.
+  bool cloneOverSsh = false;
+
   /// Unfinished commit messages by repository.
   final drafts = <String, String>{};
 
@@ -58,6 +64,8 @@ class Settings {
       stillWater = all['stillWater'] == true;
       if (all['fetchEvery'] case final int n when fetchChoices.contains(n)) fetchEvery = n;
       servers.addAll((all['servers'] as Map? ?? {}).cast<String, bool>());
+      forges.addAll((all['forges'] as Map? ?? {}).cast<String, String>());
+      cloneOverSsh = all['cloneOverSsh'] == true;
       drafts.addAll((all['drafts'] as Map? ?? {}).cast<String, String>());
     } on FileSystemException {
       // the first run
@@ -86,6 +94,8 @@ class Settings {
     'stillWater': stillWater,
     'fetchEvery': fetchEvery,
     'servers': servers,
+    'forges': forges,
+    'cloneOverSsh': cloneOverSsh,
     'drafts': drafts,
   });
 

@@ -15,11 +15,14 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'branches.dart';
+import 'checks.dart';
 import 'commit_sheet.dart';
 import 'file_sheet.dart';
 import 'history.dart';
+import 'online.dart';
 import 'recover.dart';
 import 'remotes.dart';
+import 'requests.dart';
 import 'settings.dart';
 import 'stashes.dart';
 import 'tags.dart';
@@ -160,6 +163,17 @@ class _FindState extends State<_Find> {
         if (d.state.remotes.isEmpty || words.isNotEmpty) _Item('Add a remote', 'Action', shell.askAddRemote, also: 'server origin upstream github publish connect'),
         if (d.state.remotes.isNotEmpty && words.isNotEmpty)
           _Item('Look at ${plural(d.state.remotes.length, 'remote')}', 'Action', () => showRemotes(context, shell), also: 'remotes servers origin address url'),
+        if (words.isNotEmpty) ...[
+          if (shell.forges.home case final p?) ...[
+            _Item('Look at ${p.kind.request}s', p.path, () => showRequests(context, shell), also: 'pull merge requests pr mr review github gitlab'),
+            _Item('Look at issues', p.path, () => showRequests(context, shell, issues: true), also: 'bugs tickets github gitlab'),
+            if (d.here != null) _Item('New ${p.kind.request} from ${d.hereName}', 'Action', shell.askPropose, also: 'open create pr mr propose'),
+            _Item('New issue', 'Action', () => shell.askIssue(p), also: 'open create report bug'),
+          ] else if (shell.forges.unknown != null)
+            _Item('Look at pull requests and issues', 'Action', () => showRequests(context, shell), also: 'merge requests pr mr github gitlab'),
+          if (d.info case final c? when shell.forges.home != null)
+            _Item('Look at the checks of ${c.short}', c.title, () => showChecks(context, shell, c.id), also: 'ci tests pipeline status build actions'),
+        ],
         if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
         if (d.state.stashes case [final s, ...]) ...[
           _Item('Bring back the stash', s.name, () => d.unstash(s)),
@@ -171,6 +185,7 @@ class _FindState extends State<_Find> {
     all.addAll([
       _Item('Open another repository', 'Action', shell.showLibrary),
       _Item('Open a folder', 'Action', shell.chooseFolder),
+      if (words.isNotEmpty) _Item('Clone one of yours from GitHub or GitLab', 'Action', () => showOnline(context, shell), also: 'online repositories sign in list'),
       if (words.isNotEmpty && (shell.large || shell.canEnlarge))
         _Item(shell.large ? 'Make the details small again' : 'Open the details large', 'Action', () => shell.enlarge(!shell.large), also: 'branch commit info bigger full window expand'),
       if (d != null && words.isNotEmpty) ...[
@@ -382,6 +397,7 @@ class _AskState extends State<_Ask> {
                 focus: _focus[i],
                 label: label,
                 autofocus: i == max(0, q.fields.indexWhere((f) => f.$2.isEmpty)),
+                lines: q.long && i == q.fields.length - 1 ? 6 : 1,
                 secret: q.secret && i == q.fields.length - 1,
                 style: Type.ui(size: 17, color: Ink.ink),
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),

@@ -13,6 +13,7 @@ import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'checks.dart';
 import 'file_sheet.dart';
 import 'pictures.dart';
 import 'signature.dart';
@@ -175,6 +176,7 @@ class _CommitSheetState extends State<CommitSheet> {
         for (final r in widget.desk.row(row).refs)
           if (r.kind == RefKind.tag) r.name,
     ];
+    final checks = widget.shell.forges.checks(info.id);
     final desk = widget.desk, body = info.body.trim(), long = body.length > 420 || '\n'.allMatches(body).length > 6;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -223,13 +225,14 @@ class _CommitSheetState extends State<CommitSheet> {
             ),
           ],
         ),
-        if (tags.isNotEmpty || info.signed != null) ...[
+        if (tags.isNotEmpty || info.signed != null || checks?.state != null) ...[
           const SizedBox(height: 14),
           SelectionOff(
             child: Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
+                if (checks?.state != null) ChecksPill(shell: widget.shell, commit: info.id, checks: checks!),
                 if (info.signed case final kind?) SignPill(shell: widget.shell, kind: kind, sign: desk.signs[info.id]),
                 for (final t in tags.length > 9 ? tags.take(8) : tags)
                   Tap(

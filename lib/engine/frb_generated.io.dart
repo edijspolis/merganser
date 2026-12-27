@@ -395,6 +395,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TagInfo dco_decode_tag_info(dynamic raw);
 
   @protected
+  TakenInfo dco_decode_taken_info(dynamic raw);
+
+  @protected
   TickedFile dco_decode_ticked_file(dynamic raw);
 
   @protected
@@ -785,6 +788,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TagInfo sse_decode_tag_info(SseDeserializer deserializer);
+
+  @protected
+  TakenInfo sse_decode_taken_info(SseDeserializer deserializer);
 
   @protected
   TickedFile sse_decode_ticked_file(SseDeserializer deserializer);
@@ -1265,6 +1271,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_tag_info(TagInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_taken_info(TakenInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_ticked_file(TickedFile self, SseSerializer serializer);

@@ -14,9 +14,11 @@ import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
 import '../model/desk.dart';
+import '../model/forge.dart' show Checks;
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'branches.dart';
+import 'checks.dart';
 import 'signature.dart';
 
 /// The history of a repository as a river, with your duck on it.
@@ -97,7 +99,11 @@ class BranchPills extends StatelessWidget {
       bool going(BranchInfo b) => desk.busy == 'Switching to ${shortName(b)}';
       double width(BranchInfo b) {
         final note = branchNote(b, desk);
-        return (b.here ? 15 : 12 + (going(b) ? 20 : 10) + 9) + min(_longest, _wide(b.name, _name, scaler)) + (note.isEmpty ? 0 : 9 + _wide(note, _note, scaler)) + 15;
+        return (b.here ? 15 : 12 + (going(b) ? 20 : 10) + 9) +
+            min(_longest, _wide(b.name, _name, scaler)) +
+            (note.isEmpty ? 0 : 9 + _wide(note, _note, scaler)) +
+            (shell.forges.checksOn(b)?.state == null ? 0 : 9 + 16) +
+            15;
       }
 
       // without a branch, the commit you're on takes the place of its pill
@@ -129,6 +135,7 @@ class BranchPills extends StatelessWidget {
               name: b.name,
               note: branchNote(b, desk),
               here: b.here,
+              checks: shell.forges.checksOn(b),
               going: going(b),
               color: Ink.lane(b.color),
               onTap: b.here ? _showHead : () => _menu(context, b),
@@ -236,9 +243,12 @@ class BranchPills extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({required this.name, required this.note, required this.here, this.going = false, required this.color, required this.onTap, this.onRightTap});
+  const _Pill({required this.name, required this.note, required this.here, this.going = false, this.checks, required this.color, required this.onTap, this.onRightTap});
   final String name, note;
   final bool here;
+
+  /// What the server tried with its newest commit.
+  final Checks? checks;
 
   /// You are on your way there.
   final bool going;
@@ -253,7 +263,7 @@ class _Pill extends StatelessWidget {
     color: here ? Ink.accent : Ink.pill,
     height: 44,
     padding: EdgeInsets.only(left: here ? 15 : 12, right: 15),
-    label: here ? '$name, the branch you are on, $note' : '$name, $note',
+    label: '$name, ${here ? 'the branch you are on, ' : ''}$note${checks?.state == null ? '' : ', ${checks!.words}'}',
     child: Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 9,
@@ -278,6 +288,7 @@ class _Pill extends StatelessWidget {
           ),
         ),
         if (note.isNotEmpty) Text(note, maxLines: 1, style: BranchPills._note.copyWith(color: (here ? Ink.onAccent : Ink.foam).withValues(alpha: .88))),
+        if (checks?.state case final s?) CheckMark(s, onPaper: false, color: here ? Ink.onAccent : null),
       ],
     ),
   );

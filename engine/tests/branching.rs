@@ -287,3 +287,48 @@ fn run_at(b: &Bench, date: &str, args: &[&str]) {
     let ok = std::process::Command::new("git").current_dir(&b.repo.root).args(args).env("GIT_AUTHOR_DATE", date).env("GIT_COMMITTER_DATE", date).status().unwrap();
     assert!(ok.success());
 }
+
+#[test]
+fn takes_what_a_fork_proposes() {
+    let lab = Lab::new();
+    let (a, mara) = two(&lab);
+    // the server keeps it apart from the branches, as GitHub does
+    mara.git(&["switch", "-q", "-c", "idea"]);
+    mara.write("idea.txt", "one\n");
+    mara.save("Idea");
+    let propose = || mara.git(&["push", "-q", "-f", "origin", "idea:refs/pull/7/head"]);
+    propose();
+    let take = |name: &str| branches::take(&a.repo, "origin", "refs/pull/7/head", name, &Stop::default(), quiet);
+    let on = || a.git(&["branch", "--show-current"]);
+    let tip = |name: &str| a.git(&["log", "-1", "--format=%s", name]);
+
+    let first = take("idea-7").unwrap();
+    assert_eq!((first.name.as_str(), first.made, on().as_str(), tip("HEAD").as_str()), ("idea-7", true, "idea-7", "Idea"));
+    assert_eq!(a.git(&["for-each-ref", "refs/pull"]), "");
+    undo(&a, &first.undo.unwrap());
+    assert_eq!(on(), "fix");
+
+    // more came in: the branch follows, and undoing brings all of it back
+    mara.write("idea.txt", "two\n");
+    mara.save("Better idea");
+    propose();
+    let second = take("idea-7").unwrap();
+    assert_eq!((second.made, on().as_str(), tip("HEAD").as_str()), (false, "idea-7", "Better idea"));
+    undo(&a, &second.undo.unwrap());
+    assert_eq!((on().as_str(), tip("idea-7").as_str()), ("fix", "Idea"));
+    take("idea-7").unwrap();
+    assert!(take("idea-7").unwrap().undo.is_none(), "already there");
+
+    // it was rewritten, so yours stays the way it is
+    a.git(&["switch", "-q", "fix"]);
+    mara.git(&["commit", "-q", "--amend", "-m", "Another idea"]);
+    propose();
+    assert!(take("idea-7").unwrap_err().message.contains("went different ways"));
+    assert_eq!((on().as_str(), tip("idea-7").as_str()), ("fix", "Better idea"));
+
+    // names and places nobody should be able to slip in
+    assert_eq!(take("--orphan").unwrap().name, "request-7");
+    for (from, theirs) in [("--upload-pack=x", "refs/pull/7/head"), ("origin", "refs/heads/fix"), ("origin", "refs/pull/7/head:refs/heads/main"), ("origin", "refs/pull//head")] {
+        assert!(branches::take(&a.repo, from, theirs, "x", &Stop::default(), quiet).is_err());
+    }
+}

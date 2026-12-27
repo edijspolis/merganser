@@ -162,6 +162,52 @@ pub fn pull(repo: &Repo, name: &str, stop: &Stop, mut step: impl FnMut(f64)) -> 
     Ok(from.zip(to).filter(|(from, to)| from != to).map(|(from, to)| Undo::Point { name: name.into(), from, to }))
 }
 
+/// Where someone's proposed changes ended up.
+#[derive(Debug)]
+pub struct Taken {
+    /// Nothing, when you were on that branch already.
+    pub undo: Option<Undo>,
+    pub name: String,
+    /// The branch is new, so undoing has to delete it, too.
+    pub made: bool,
+}
+
+/// Gets what someone proposes from a fork and switches to it. `from` is a remote or an address, `theirs` is where that
+/// server keeps it, such as `refs/pull/12/head`, and `name` is what the branch should be called here. A branch you got
+/// earlier is brought up to date, unless one of you went another way since.
+pub fn take(repo: &Repo, from: &str, theirs: &str, name: &str, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<Taken> {
+    repo.nothing_under_way()?;
+    let number = ["refs/pull/", "refs/merge-requests/"].iter().find_map(|p| theirs.strip_prefix(p)?.strip_suffix("/head"));
+    let number = number.filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).ok_or_else(|| Fault::other("That isn't a pull request."))?;
+    if from.is_empty() || from.starts_with('-') {
+        return Err(Fault::other("That doesn't look like the address of a repository."));
+    }
+    // whoever proposed it chose the name, and git may not like it
+    let name = if check_name(repo, name).is_ok() { name.to_string() } else { format!("request-{number}") };
+    let args = ["fetch", "--progress", "--no-tags", "--", from, theirs];
+    keys::talk(&repo.root, &args, stop, |s| step(ops::progress(s).unwrap_or(0.0))).map_err(ops::no_repository)?;
+    let new = at(repo, "FETCH_HEAD")?.ok_or_else(|| Fault::other("The server didn't send anything."))?;
+    let Some(old) = at(repo, &format!("refs/heads/{name}"))? else {
+        return Ok(Taken { undo: Some(ops::new_branch(repo, &name, Some(&new.to_string()))?), name, made: true });
+    };
+    let within = |a: ObjectId, b: ObjectId| Ok::<_, Fault>(cli::run(look(&repo.root).args(["merge-base", "--is-ancestor", &a.to_string(), &b.to_string()]), None)?.ok());
+    let behind = !within(new, old)?;
+    if behind && !within(old, new)? {
+        return Err(Fault::other(format!("Your branch {name} and the pull request went different ways. Rename or delete {name}, then try again.")));
+    }
+    let back = ops::switch(repo, &name, false, false)?;
+    let same = matches!(&back, Undo::Switch { to, detached: false, .. } if *to == name);
+    if !behind {
+        return Ok(Taken { undo: Some(back).filter(|_| !same), name, made: false });
+    }
+    if let Err(fault) = cli::done(git(&repo.root).args(["merge", "--ff-only", "--quiet", "--no-stat", &new.to_string()]), None) {
+        ops::undo(repo, &back, stop)?;
+        return Err(fault);
+    }
+    let undo = (!same).then(|| Undo::All(vec![back, Undo::Point { name: name.clone(), from: old, to: new }]));
+    Ok(Taken { undo, name, made: false })
+}
+
 /// Moves the commits only this branch has on top of another branch.
 pub fn rebase(repo: &Repo, onto: &str, remote: bool, stash_first: bool) -> Outcome<(Joined, Option<ObjectId>)> {
     repo.nothing_under_way()?;

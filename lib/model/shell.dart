@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import '../engine/api/library.dart';
 import '../engine/api/types.dart';
 import 'desk.dart';
+import 'forge.dart';
+import 'forges.dart';
 import 'settings.dart';
 import 'words.dart';
 
@@ -14,7 +16,7 @@ enum Screen { history, changes, merge, repositories }
 
 /// Something the app has to know before it can go on, asked in a small dialog.
 class Question {
-  const Question({required this.title, this.note = '', required this.fields, this.secret = false, this.check, this.checked = true, required this.button, required this.onDone});
+  const Question({required this.title, this.note = '', required this.fields, this.secret = false, this.long = false, this.check, this.checked = true, required this.button, required this.onDone});
   final String title, note, button;
 
   /// What each field is called and what is in it already.
@@ -22,6 +24,9 @@ class Question {
 
   /// Nobody may read along in the last field.
   final bool secret;
+
+  /// The last field takes several lines.
+  final bool long;
 
   /// The text of a box to tick, if there is one.
   final String? check;
@@ -38,10 +43,18 @@ class Shell extends ChangeNotifier {
   Shell(this.settings, {this.watch = true}) {
     settings.servers.forEach((host, on) => useServer(host: host, on_: on));
     unawaited(peekAll());
-    if (watch) _rounds = Timer.periodic(const Duration(seconds: 15), (_) => fetchIfDue());
+    if (watch) {
+      _rounds = Timer.periodic(const Duration(seconds: 15), (_) {
+        unawaited(fetchIfDue());
+        unawaited(forges.look());
+      });
+    }
   }
 
   final Settings settings;
+
+  /// GitHub, GitLab and your accounts there.
+  late final forges = Forges(settings, tell: _tell, say: say);
 
   /// Whether to keep looking for changes made by other programs.
   final bool watch;
@@ -97,6 +110,7 @@ class Shell extends ChangeNotifier {
     _clock?.cancel();
     _rounds?.cancel();
     settings.saveNow();
+    forges.dispose();
     desk?.dispose();
     url.dispose();
     super.dispose();
@@ -121,6 +135,7 @@ class Shell extends ChangeNotifier {
     desk?.focused = on;
     if (!on) return;
     unawaited(desk?.refresh());
+    unawaited(forges.look());
     if (screen == Screen.repositories) unawaited(peekAll());
   }
 
@@ -293,10 +308,153 @@ class Shell extends ChangeNotifier {
             return p.message;
           }
           again();
+          unawaited(forges.adopt(who.server, password));
           return null;
         },
       ),
     );
+  }
+
+  /// Asks for a token, and goes on once it works.
+  void askToken(ForgeKind kind, {String? server, VoidCallback? then}) {
+    final own = server == null, name = server == null ? 'your own ${kind.title}' : server.substring(server.indexOf('://') + 3);
+    ask?.call(
+      Question(
+        title: 'Sign in to $name',
+        note: [
+          switch (kind) {
+            ForgeKind.gitHub => 'Merganser needs a personal access token. You make one on the website, under Settings, Developer settings. A classic one needs the scope "repo". A fine-grained one needs these permissions: Contents, Pull requests, Issues, Actions and Commit statuses.',
+            ForgeKind.gitLab => 'Merganser needs a personal access token with the scope "api". You make one on the website, under Preferences, Access tokens.',
+          },
+          if (server?.startsWith('http://') ?? false) 'The connection isn\'t encrypted, so others on the network could read your token.',
+          'Merganser forgets it when you close it.',
+        ].join('\n\n'),
+        fields: [if (own) ('Address', 'https://'), const ('Personal access token', '')],
+        secret: true,
+        check: 'Use it to fetch and push over https, too',
+        button: 'Sign in',
+        onDone: (answers, git) async {
+          final token = answers.last.trim(), typed = own ? Uri.tryParse(answers.first.trim()) : null;
+          if (own && (typed == null || !isWebLink('$typed'))) return 'Write the address of the server first, such as https://git.example.com.';
+          if (token.isEmpty) return 'Paste your token first.';
+          if (token.contains(RegExp(r'\s'))) return 'That doesn\'t look like a token.';
+          final to = server ?? typed!.origin, wrong = await forges.signIn(kind, to, token, git: git);
+          if (wrong != null) return wrong;
+          try {
+            if (git) signIn(server: to, user: forges.accounts[to]?.name ?? 'git', password: token, keep: false);
+          } on Problem catch (p) {
+            return p.message;
+          }
+          then?.call();
+          return null;
+        },
+      ),
+    );
+  }
+
+  /// Proposes to merge the branch you are on, and pushes it first when the server lacks something of it.
+  Future<void> askPropose() async {
+    final d = desk!, here = d.here, into = forges.home;
+    if (here == null || into == null) return;
+    final what = into.kind.request;
+    if (!forges.accounts.containsKey(into.server)) return askToken(into.kind, server: into.server, then: () => unawaited(askPropose()));
+    if (d.rewritten || d.behind > 0) return say(Message('The server has another version of ${here.name}. ${d.rewritten ? 'Force push' : 'Pull'} first.', trouble: true));
+    final remote = here.upstream == null ? d.state.remote : d.state.remotes.where((r) => here.upstream!.startsWith('$r/')).fold<String?>(null, (a, r) => a == null || r.length > a.length ? r : a);
+    final from = forges.places.where((p) => p.remote == remote).firstOrNull;
+    if (from == null || from.server != into.server) return say(Message('${here.name} isn\'t on ${into.server.split('://').last}, so there is nothing to propose.', trouble: true));
+    final About about;
+    final String first;
+    try {
+      about = await _wait('Asking ${into.kind.title}', forges.about(into));
+      first = d.state.head == null ? '' : (await d.commitInfo(d.state.head!)).title;
+    } on ForgeTrouble catch (t) {
+      return say(Message(t.message, trouble: true));
+    } on Problem catch (p) {
+      return say(Message(p.message, detail: p.detail, trouble: true));
+    }
+    if (_gone || desk != d) return;
+    // it turned out to be a fork
+    if (!into.same(forges.home!)) return askPropose();
+    final branch = here.upstream?.substring(remote!.length + 1) ?? here.name;
+    if (from.same(into) && branch == about.main) return say(Message('You\'re on $branch itself. Start a branch for your commits first.', action: 'New branch', onAction: askBranch));
+    final push = d.unpublished || d.ahead > 0;
+    ask?.call(
+      Question(
+        title: 'New $what',
+        note: '${push ? 'Pushes ${here.name}, then asks' : 'Asks'} ${into.path} to merge it. Everyone who can see that project can read this.',
+        fields: [('Title', first), ('Merge into', about.main), const ('Description, if you like', '')],
+        long: true,
+        check: 'It\'s a draft',
+        checked: false,
+        button: push ? 'Push and create' : 'Create',
+        onDone: (answers, draft) async {
+          final [title, base, body] = answers.map((a) => a.trim()).toList();
+          if (title.isEmpty) return 'Write a title first.';
+          if (base.isEmpty) return 'Write the name of a branch first.';
+          if (desk != d || d.state.branch != here.name) return 'You\'re on another branch now.';
+          if ((d.unpublished || d.ahead > 0) && !await d.push()) return '${here.name} couldn\'t be pushed. ${(message?.trouble ?? false) ? message!.text : ''}'.trim();
+          final String page;
+          try {
+            page = await propose(forges.to(into), from: from, branch: branch, into: into, base: base, title: title, body: body, draft: draft);
+          } on ForgeTrouble catch (t) {
+            return t.message;
+          }
+          say(Message('Created the $what', action: 'Open it', onAction: () => unawaited(browse(page))));
+          return null;
+        },
+      ),
+    );
+  }
+
+  /// Asks for a new issue.
+  void askIssue(Project p, {VoidCallback? then}) {
+    if (!forges.accounts.containsKey(p.server)) {
+      void again() => askIssue(p, then: then);
+      return askToken(p.kind, server: p.server, then: again);
+    }
+    ask?.call(
+      Question(
+        title: 'New issue',
+        note: 'Everyone who can see ${p.path} can read this.',
+        fields: const [('Title', ''), ('Description, if you like', '')],
+        long: true,
+        button: 'Create',
+        onDone: (answers, _) async {
+          final [title, body] = answers.map((a) => a.trim()).toList();
+          if (title.isEmpty) return 'Write a title first.';
+          final String page;
+          try {
+            page = await report(forges.to(p), p, title: title, body: body);
+          } on ForgeTrouble catch (t) {
+            return t.message;
+          }
+          say(Message('Created the issue', action: 'Open it', onAction: () => unawaited(browse(page))));
+          then?.call();
+          return null;
+        },
+      ),
+    );
+  }
+
+  /// Switches to the branch of a pull request, and gets it first.
+  Future<void> checkOut(Topic t) async {
+    final d = desk!, r = t.request!;
+    // a branch in a place that is a remote already is one like any other
+    final place = r.home == null ? null : forges.places.where((p) => p.remote != null && p.same(Project(t.place.kind, t.place.server, r.home!))).firstOrNull;
+    if (place != null) {
+      if (!await d.fetchRemote(place.remote!) || desk != d) return;
+      final full = '${place.remote}/${r.from}';
+      final b = d.state.branches.where((b) => !b.remoteOnly && b.upstream == full).firstOrNull ?? d.state.branches.where((b) => b.remoteOnly && b.name == full).firstOrNull;
+      if (b != null) return b.here ? say(Message('You\'re on ${b.name} already')) : d.switchTo(b);
+    }
+    final theirs = t.place.kind == ForgeKind.gitHub ? 'refs/pull/${t.number}/head' : 'refs/merge-requests/${t.number}/head';
+    // its name may be that of a branch of yours, such as main
+    await d.takeRequest(from: forges.source(t.place), theirs: theirs, name: '${r.from}-${t.number}');
+  }
+
+  /// Opens a page in the browser.
+  Future<void> browse(String url) async {
+    if (!await openPage(url)) say(Message('No browser opened for this address', detail: url, trouble: true));
   }
 
   /// Deals with a server that wants to know who you are. False when a username and password can't help.
@@ -587,7 +745,7 @@ class Shell extends ChangeNotifier {
     final d = desk!, lost = await _wait('Comparing with the server', d.lost());
     if (lost == null || _gone || desk != d) return;
     // nothing to lose, so an ordinary push will do
-    if (lost.count == 0) return d.push();
+    if (lost.count == 0) return unawaited(d.push());
     final up = d.here?.upstream ?? 'the server', rest = lost.count - lost.some.length;
     final names = [for (final c in lost.some) '"${c.summary}" by ${c.you ? 'you' : c.who}', if (rest > 0) '$rest more'];
     ask?.call(
@@ -732,10 +890,12 @@ class Shell extends ChangeNotifier {
       final next = await Desk.open(path, say: say, watch: watch, loose: settings.ignoreSpaces);
       if (_gone) return next.dispose();
       desk
-        ?..removeListener(_tell)
+        ?..removeListener(_follow)
+        ..removeListener(_tell)
         ..dispose();
       desk = next
         ..addListener(_tell)
+        ..addListener(_follow)
         ..onNoIdentity = askWho
         ..onSignIn = ((p, then) => _signIn(p, then, on: next.server))
         ..onReplace = askReplace;
@@ -752,6 +912,7 @@ class Shell extends ChangeNotifier {
       hush();
       host = null;
       unawaited(_lookForServer(next));
+      _follow();
     } on Problem catch (p) {
       final there = await Directory(path).exists();
       say(switch (p.kind) {
@@ -774,6 +935,8 @@ class Shell extends ChangeNotifier {
       _tell();
     }
   }
+
+  void _follow() => forges.follow(desk);
 
   Future<void> _then(Future<void> Function() work, String path) async {
     try {

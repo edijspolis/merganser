@@ -905,6 +905,28 @@ class Desk extends ChangeNotifier {
     });
   }
 
+  /// Gets a pull request from someone's fork and switches to it.
+  Future<void> takeRequest({required String from, required String theirs, required String name}) async {
+    if (_stuck()) return;
+    await _run('Fetching', () async {
+      final got = await session.takeRequest(from: from, theirs: theirs, name: name), undo = got.undo;
+      await _arrive();
+      say(
+        Message(
+          undo == null ? '${got.name} is up to date' : 'Now on ${got.name}',
+          action: undo == null ? null : 'Undo',
+          onAction: undo == null
+              ? null
+              : () => _run('Undoing it', () async {
+                  await session.undo(step: undo);
+                  if (got.made) await session.deleteBranch(name: got.name);
+                  await _arrive();
+                }, settled: false),
+        ),
+      );
+    }, settled: false);
+  }
+
   /// Your branches that can go, because the main one has everything that is in them.
   List<BranchInfo> get finished => [
     for (final b in state.branches)
@@ -1212,7 +1234,7 @@ class Desk extends ChangeNotifier {
   Future<void> sync() async {
     if (rewritten) return onReplace?.call();
     if (behind > 0) return pull();
-    if (ahead > 0 || unpublished) return push();
+    if (ahead > 0 || unpublished) return unawaited(push());
     return fetch();
   }
 
@@ -1265,6 +1287,9 @@ class Desk extends ChangeNotifier {
 
   // ---- the list of servers ----
 
+  /// Goes up when an address may have changed.
+  int remoteEdits = 0;
+
   /// Adds a server and gets its branches. Says what is wrong if it can't be added.
   Future<String?> addRemote(String name, String url) async {
     if (busy != null) return 'Merganser is still busy with something else. Try again in a moment.';
@@ -1293,6 +1318,7 @@ class Desk extends ChangeNotifier {
     final int step;
     try {
       step = await session.editRemote(name: r.name, to: name, url: url, pushUrl: pushUrl);
+      remoteEdits++;
     } on Problem catch (p) {
       return p.message;
     }
@@ -1307,7 +1333,7 @@ class Desk extends ChangeNotifier {
     say(Message('Removed $name', action: 'Undo', onAction: () => undo(step)));
   });
 
-  Future<void> fetchRemote(String name) => _run('Fetching', () async {
+  Future<bool> fetchRemote(String name) => _run('Fetching', () async {
     await session.fetchRemote(name: name);
     await refresh();
     say(Message('Fetched from $name'));
@@ -1327,7 +1353,7 @@ class Desk extends ChangeNotifier {
     say(Message('Pushed to $to'));
   }, instead: (p) => p.kind != ProblemKind.behind ? null : Message('$name has commits on this branch that yours lacks, so nothing was pushed.', detail: p.detail, trouble: true));
 
-  Future<void> push() => _run('Pushing', () async {
+  Future<bool> push() => _run('Pushing', () async {
     final to = await session.push();
     await refresh();
     say(Message('Pushed to $to'));
@@ -1534,6 +1560,7 @@ class Desk extends ChangeNotifier {
 
   Future<void> undo(int step, {FutureOr<void> Function()? after}) => _run('Undoing it', () async {
     await session.undo(step: step);
+    remoteEdits++;
     // a look that began before this still tells how it was
     await _looking;
     await after?.call();

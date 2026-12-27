@@ -56,6 +56,7 @@ List<MenuEntry> branchMenu(Shell shell, Desk desk, BranchInfo b, {required void 
       b.here
           ? MenuEntry('Compare $name', note: 'With another branch, a tag or a commit', onTap: () => shell.compare?.call(null, now))
           : MenuEntry('Compare with $here', note: 'Which commits and files differ', onTap: () => shell.compare?.call(now, Version.branch(b))),
+    if (b.here && !b.main && shell.forges.home != null) MenuEntry('New ${shell.forges.home!.kind.request}', note: 'Asks ${shell.forges.home!.path} to merge $name', onTap: shell.askPropose),
     if (b.row != null) ...[
       MenuEntry(
         'Show it in the river',

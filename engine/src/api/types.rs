@@ -217,6 +217,16 @@ pub struct DeletedInfo {
     pub trouble: Option<Problem>,
 }
 
+/// A pull request that is a branch here now.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct TakenInfo {
+    /// Goes back to where you were. Nothing, when you were on that branch already.
+    pub undo: Option<u32>,
+    pub name: String,
+    /// The branch is new, and stays after undoing until someone deletes it.
+    pub made: bool,
+}
+
 /// Changes put aside for later.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct StashInfo {

@@ -379,3 +379,15 @@ fn leaves_nothing_behind() {
     assert!(s.changes().is_ok());
     assert!(open_session(far.here("tidewatch").to_string_lossy().into_owned()).is_err(), "git runs here again, where nothing is");
 }
+
+#[test]
+fn takes_a_pull_request_there() {
+    let far = Far::sample();
+    let (s, there) = (far.open("tidewatch"), far.there("tidewatch"));
+    run(&there, &["stash", "-u", "-q"]);
+    run(&there, &["push", "-q", "origin", "main:refs/pull/7/head"]);
+    let taken = s.take_request("origin".into(), "refs/pull/7/head".into(), "moon-7".into()).map_err(|p| p.message).unwrap();
+    assert_eq!((taken.name.as_str(), taken.made, run(&there, &["branch", "--show-current"]).trim()), ("moon-7", true, "moon-7"));
+    s.undo(taken.undo.unwrap()).map_err(|p| p.message).unwrap();
+    assert_eq!(run(&there, &["branch", "--show-current"]).trim(), "storm-alerts");
+}

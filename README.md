@@ -40,6 +40,12 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
 - **Stashes**: everything you put aside, from the button under the commit message. Look inside, bring any of them back,
   keep a copy, open one on a new branch, or delete it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it.
+- **Pull requests and issues** (Ctrl+R) of GitHub and GitLab, also on a server of your own: read them with their checks and
+  comments, switch to the branch of one, also when it comes from someone's fork, and create new ones. When yours is a fork,
+  you see those of the original.
+- **Checks (CI)**: a sign on every branch and commit that passed, failed or is still running, and a word when they fail on the
+  branch you are on. Click it to see all of them.
+- **Your repositories online**: a list of everything you have on GitHub and GitLab, to clone with a click.
 - **Repositories**: all of them with a small sketch of their recent history, and a field to clone more.
 
 Almost everything can be undone with the button that appears right after you did it.
@@ -77,6 +83,7 @@ merganser` takes it off again; your settings stay in `~/.local/share/merganser`.
 | Ctrl+0 | Repositories |
 | Ctrl+O | Open a folder |
 | Ctrl+, | Settings |
+| Ctrl+R | Pull requests and issues |
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
 | Ctrl+Enter | Commit |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
@@ -102,7 +109,7 @@ The screens are Flutter (`lib/`). The engine is Rust (`engine/`), and the two ta
 | `engine/src/git/` | history, lanes, diffs, status, commits, merges |
 | `engine/src/far/` | the same engine on a server, and the connection to it |
 | `engine/src/api/` | what the app can ask for; generates `lib/engine/` |
-| `lib/model/` | what is open, what is ticked, what is going on |
+| `lib/model/` | what is open, what is ticked, what is going on, and GitHub and GitLab (`forge.dart`) |
 | `lib/screens/` | the four screens and the window around them |
 | `lib/look/` | colours, the river, the duck, everything that is drawn |
 
@@ -124,6 +131,9 @@ real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/te
   a question. Commits get your name and email address from this computer, unless the repository has its own. They aren't
   signed, because your signing key stays here. When you sign in to fetch or push, the password is sent to that server and
   kept in its memory only, for as long as Merganser is connected.
+- For GitHub and GitLab, Merganser needs a personal access token. It stays in memory until you close Merganser, and only goes
+  to the server it is for. Without one, public projects can still be read, and GitHub allows 60 questions an hour, so checks
+  then only show up on the branch you are on. "Never" for fetching also stops Merganser from asking for checks by itself.
 - `tool/package.sh` builds the program for servers. `tool/run.sh` doesn't, so there you don't get the offer.
 - On Linux with X11, Flutter copies every frame through memory. The moving river costs a bit more than half of one
   processor core there while you use the window. It comes to rest after 15 seconds without input and when another

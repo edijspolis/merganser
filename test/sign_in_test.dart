@@ -22,33 +22,39 @@ Future<HttpServer> serve(String folder) async {
       to.statusCode = 403;
       return to.close();
     }
-    final git = await Process.start(
-      'git',
-      ['http-backend'],
-      environment: {
-        'GIT_PROJECT_ROOT': folder,
-        'GIT_HTTP_EXPORT_ALL': '1',
-        'REMOTE_USER': 'someone',
-        'REQUEST_METHOD': ask.method,
-        'PATH_INFO': ask.uri.path,
-        'QUERY_STRING': ask.uri.query,
-        'CONTENT_TYPE': ask.headers.value('content-type') ?? '',
-        'CONTENT_LENGTH': '${body.length}',
-        'HTTP_CONTENT_ENCODING': ask.headers.value('content-encoding') ?? '',
-      },
-    );
-    git.stdin.add(body);
-    await git.stdin.close();
-    final out = await git.stdout.fold(<int>[], (all, some) => all..addAll(some));
-    final end = latin1.decode(out).indexOf('\r\n\r\n');
-    for (final line in latin1.decode(out.sublist(0, end)).split('\r\n')) {
-      final [name, value] = line.split(': ');
-      to.headers.set(name, value);
-    }
-    to.add(out.sublist(end + 4));
-    await to.close();
+    await answerGit(ask, body, folder);
   });
   return server;
+}
+
+/// Has git itself answer a question about the repositories in a folder.
+Future<void> answerGit(HttpRequest ask, List<int> body, String folder) async {
+  final to = ask.response;
+  final git = await Process.start(
+    'git',
+    ['http-backend'],
+    environment: {
+      'GIT_PROJECT_ROOT': folder,
+      'GIT_HTTP_EXPORT_ALL': '1',
+      'REMOTE_USER': 'someone',
+      'REQUEST_METHOD': ask.method,
+      'PATH_INFO': ask.uri.path,
+      'QUERY_STRING': ask.uri.query,
+      'CONTENT_TYPE': ask.headers.value('content-type') ?? '',
+      'CONTENT_LENGTH': '${body.length}',
+      'HTTP_CONTENT_ENCODING': ask.headers.value('content-encoding') ?? '',
+    },
+  );
+  git.stdin.add(body);
+  await git.stdin.close();
+  final out = await git.stdout.fold(<int>[], (all, some) => all..addAll(some));
+  final end = latin1.decode(out).indexOf('\r\n\r\n');
+  for (final line in latin1.decode(out.sublist(0, end)).split('\r\n')) {
+    final [name, value] = line.split(': ');
+    to.headers.set(name, value);
+  }
+  to.add(out.sublist(end + 4));
+  await to.close();
 }
 
 /// Signing in to a server with a username and password.
