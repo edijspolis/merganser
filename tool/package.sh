@@ -57,6 +57,7 @@ Maintainer: $(git config user.name || id -un)
 Installed-Size: $(du -ks "$root/usr" | cut -f1)
 Depends: $needs, git (>= 1:2.34)
 Recommends: openssh-client
+Suggests: git-lfs
 Section: vcs
 Priority: optional
 Description: fast git client where your history is a river

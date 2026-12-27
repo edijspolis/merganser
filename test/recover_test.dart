@@ -36,7 +36,7 @@ void main() {
     await lab.t.sendKeyEvent(LogicalKeyboardKey.keyK);
     await lab.t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await lab.rest();
-    await lab.t.enterText(find.byType(EditableText).last, 'reflog');
+    await lab.t.enterText(find.byType(EditableText).last, 'lost commits');
     await lab.rest();
     await lab.t.sendKeyEvent(LogicalKeyboardKey.enter);
     await lab.until(() => find.text('Searching').evaluate().isEmpty, 'the search');

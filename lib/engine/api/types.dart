@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `of`, `of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `from`
 
 /// A commit as one line of a list.
@@ -45,6 +45,203 @@ class BareCommit {
           author == other.author &&
           you == other.you &&
           time == other.time;
+}
+
+class BeenInfo {
+  /// Newest first.
+  final List<BeenStep> steps;
+  final bool more;
+
+  const BeenInfo({required this.steps, required this.more});
+
+  @override
+  int get hashCode => steps.hashCode ^ more.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BeenInfo &&
+          runtimeType == other.runtimeType &&
+          steps == other.steps &&
+          more == other.more;
+}
+
+/// One step you, or a branch, took.
+class BeenStep {
+  /// The commit it led to.
+  final BareCommit commit;
+  final String? before;
+  final PlatformInt64 time;
+  final BeenWhat what;
+
+  /// The branch it was about, or what git wrote down when nothing else is known.
+  final String? name;
+  final String? from;
+
+  const BeenStep({
+    required this.commit,
+    this.before,
+    required this.time,
+    required this.what,
+    this.name,
+    this.from,
+  });
+
+  @override
+  int get hashCode =>
+      commit.hashCode ^
+      before.hashCode ^
+      time.hashCode ^
+      what.hashCode ^
+      name.hashCode ^
+      from.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BeenStep &&
+          runtimeType == other.runtimeType &&
+          commit == other.commit &&
+          before == other.before &&
+          time == other.time &&
+          what == other.what &&
+          name == other.name &&
+          from == other.from;
+}
+
+enum BeenWhat {
+  committed,
+  amended,
+  switched,
+  merged,
+  pulled,
+  rebased,
+  tidied,
+  cherryPicked,
+  reverted,
+  moved,
+  undone,
+  started,
+  renamed,
+  cloned,
+  other,
+}
+
+/// A big file that is kept in LFS.
+class BigFile {
+  final String path;
+  final PlatformInt64 size;
+
+  /// The file is in its folder, and not only what points to it.
+  final bool here;
+
+  const BigFile({required this.path, required this.size, required this.here});
+
+  @override
+  int get hashCode => path.hashCode ^ size.hashCode ^ here.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BigFile &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          size == other.size &&
+          here == other.here;
+}
+
+class BigInfo {
+  /// Git LFS is there, where git runs.
+  final bool installed;
+  final List<BigFile> files;
+  final List<BigKind> kinds;
+
+  const BigInfo({
+    required this.installed,
+    required this.files,
+    required this.kinds,
+  });
+
+  @override
+  int get hashCode => installed.hashCode ^ files.hashCode ^ kinds.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BigInfo &&
+          runtimeType == other.runtimeType &&
+          installed == other.installed &&
+          files == other.files &&
+          kinds == other.kinds;
+}
+
+/// Files that go into LFS, such as `*.psd`.
+class BigKind {
+  final String pattern;
+
+  /// Whoever wants to change such a file should lock it first.
+  final bool lockable;
+
+  const BigKind({required this.pattern, required this.lockable});
+
+  @override
+  int get hashCode => pattern.hashCode ^ lockable.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BigKind &&
+          runtimeType == other.runtimeType &&
+          pattern == other.pattern &&
+          lockable == other.lockable;
+}
+
+/// A file that someone has locked on the server.
+class BigLock {
+  final String path;
+  final String owner;
+  final String id;
+  final bool yours;
+
+  const BigLock({
+    required this.path,
+    required this.owner,
+    required this.id,
+    required this.yours,
+  });
+
+  @override
+  int get hashCode =>
+      path.hashCode ^ owner.hashCode ^ id.hashCode ^ yours.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BigLock &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          owner == other.owner &&
+          id == other.id &&
+          yours == other.yours;
+}
+
+/// Old versions that can be deleted here, because a server has them.
+class BigOld {
+  final int count;
+  final String size;
+
+  const BigOld({required this.count, required this.size});
+
+  @override
+  int get hashCode => count.hashCode ^ size.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BigOld &&
+          runtimeType == other.runtimeType &&
+          count == other.count &&
+          size == other.size;
 }
 
 class BlameInfo {
@@ -122,6 +319,9 @@ class BranchInfo {
   /// Too old to be drawn, so nothing is known about its commits.
   final bool hidden;
 
+  /// Another folder of this repository where it is open.
+  final String? elsewhere;
+
   /// The branch on the server that can go when this one goes, because nothing else needs it.
   final String? server;
 
@@ -142,6 +342,7 @@ class BranchInfo {
     required this.fresh,
     required this.merged,
     required this.hidden,
+    this.elsewhere,
     this.server,
   });
 
@@ -163,6 +364,7 @@ class BranchInfo {
       fresh.hashCode ^
       merged.hashCode ^
       hidden.hashCode ^
+      elsewhere.hashCode ^
       server.hashCode;
 
   @override
@@ -186,6 +388,7 @@ class BranchInfo {
           fresh == other.fresh &&
           merged == other.merged &&
           hidden == other.hidden &&
+          elsewhere == other.elsewhere &&
           server == other.server;
 }
 
@@ -197,16 +400,24 @@ class ChangeInfo {
   final Uint32List leftOut;
   final PlatformInt64 stamp;
 
+  /// A submodule that isn't as new as the one that belongs here.
+  final bool older;
+
   const ChangeInfo({
     required this.file,
     required this.staged,
     required this.leftOut,
     required this.stamp,
+    required this.older,
   });
 
   @override
   int get hashCode =>
-      file.hashCode ^ staged.hashCode ^ leftOut.hashCode ^ stamp.hashCode;
+      file.hashCode ^
+      staged.hashCode ^
+      leftOut.hashCode ^
+      stamp.hashCode ^
+      older.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -216,7 +427,8 @@ class ChangeInfo {
           file == other.file &&
           staged == other.staged &&
           leftOut == other.leftOut &&
-          stamp == other.stamp;
+          stamp == other.stamp &&
+          older == other.older;
 }
 
 class ChangesInfo {
@@ -541,6 +753,9 @@ class DiffInfo {
   /// Changes when the diff does.
   final PlatformInt64 stamp;
 
+  /// What a submodule gained and lost, if that is known.
+  final PartMove? moved;
+
   const DiffInfo({
     required this.path,
     this.oldPath,
@@ -551,6 +766,7 @@ class DiffInfo {
     this.note,
     required this.picture,
     required this.stamp,
+    this.moved,
   });
 
   @override
@@ -563,7 +779,8 @@ class DiffInfo {
       widest.hashCode ^
       note.hashCode ^
       picture.hashCode ^
-      stamp.hashCode;
+      stamp.hashCode ^
+      moved.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -578,7 +795,8 @@ class DiffInfo {
           widest == other.widest &&
           note == other.note &&
           picture == other.picture &&
-          stamp == other.stamp;
+          stamp == other.stamp &&
+          moved == other.moved;
 }
 
 class DiffLine {
@@ -845,6 +1063,87 @@ enum GoneWhy {
   unknown,
 }
 
+/// The search for the commit that broke something.
+class HuntInfo {
+  final String? broken;
+  final List<String> works;
+  final List<String> skipped;
+
+  /// The commit to try now.
+  final String? at;
+
+  /// How many commits may still be the one, and about how many more have to be tried.
+  final int left;
+  final int steps;
+  final String? found;
+
+  /// It is one of these, but none of them can be tried.
+  final List<String> either;
+
+  /// The branch or commit this began on.
+  final String home;
+
+  /// There is an answer to take back.
+  final bool back;
+
+  /// The rows of the commits that may still be the one, in order.
+  final Uint32List rows;
+
+  const HuntInfo({
+    this.broken,
+    required this.works,
+    required this.skipped,
+    this.at,
+    required this.left,
+    required this.steps,
+    this.found,
+    required this.either,
+    required this.home,
+    required this.back,
+    required this.rows,
+  });
+
+  @override
+  int get hashCode =>
+      broken.hashCode ^
+      works.hashCode ^
+      skipped.hashCode ^
+      at.hashCode ^
+      left.hashCode ^
+      steps.hashCode ^
+      found.hashCode ^
+      either.hashCode ^
+      home.hashCode ^
+      back.hashCode ^
+      rows.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HuntInfo &&
+          runtimeType == other.runtimeType &&
+          broken == other.broken &&
+          works == other.works &&
+          skipped == other.skipped &&
+          at == other.at &&
+          left == other.left &&
+          steps == other.steps &&
+          found == other.found &&
+          either == other.either &&
+          home == other.home &&
+          back == other.back &&
+          rows == other.rows;
+}
+
+/// What you found out about a commit.
+enum HuntMark {
+  works,
+  broken,
+
+  /// It can't be tried.
+  skip,
+}
+
 /// Who commits.
 class Identity {
   final String name;
@@ -889,6 +1188,25 @@ class JoinResult {
           kind == other.kind &&
           id == other.id &&
           undo == other.undo;
+}
+
+/// A branch that was made in a submodule so that commits don't get lost.
+class KeptPart {
+  final String path;
+  final String branch;
+
+  const KeptPart({required this.path, required this.branch});
+
+  @override
+  int get hashCode => path.hashCode ^ branch.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KeptPart &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          branch == other.branch;
 }
 
 /// Where some lines of a file come from.
@@ -1102,6 +1420,126 @@ class MovedInfo {
           runtimeType == other.runtimeType &&
           undo == other.undo &&
           stashed == other.stashed;
+}
+
+/// A commit in a submodule.
+class PartCommit {
+  final String id;
+  final String title;
+  final String author;
+  final PlatformInt64 time;
+
+  const PartCommit({
+    required this.id,
+    required this.title,
+    required this.author,
+    required this.time,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ title.hashCode ^ author.hashCode ^ time.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PartCommit &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          author == other.author &&
+          time == other.time;
+}
+
+/// Another repository inside this one.
+class PartInfo {
+  final String path;
+  final String url;
+
+  /// The commit that belongs here.
+  final String? wanted;
+
+  /// The commit that is here. Nothing, when it wasn't downloaded.
+  final String? at;
+  final String? branch;
+
+  /// The commit that belongs here was downloaded.
+  final bool known;
+
+  /// Commits that are here but don't belong here, and the other way round.
+  final int ahead;
+  final int behind;
+
+  /// Commits that are on no branch.
+  final int loose;
+
+  /// Files in it were changed.
+  final bool changed;
+
+  const PartInfo({
+    required this.path,
+    required this.url,
+    this.wanted,
+    this.at,
+    this.branch,
+    required this.known,
+    required this.ahead,
+    required this.behind,
+    required this.loose,
+    required this.changed,
+  });
+
+  @override
+  int get hashCode =>
+      path.hashCode ^
+      url.hashCode ^
+      wanted.hashCode ^
+      at.hashCode ^
+      branch.hashCode ^
+      known.hashCode ^
+      ahead.hashCode ^
+      behind.hashCode ^
+      loose.hashCode ^
+      changed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PartInfo &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          url == other.url &&
+          wanted == other.wanted &&
+          at == other.at &&
+          branch == other.branch &&
+          known == other.known &&
+          ahead == other.ahead &&
+          behind == other.behind &&
+          loose == other.loose &&
+          changed == other.changed;
+}
+
+/// What a submodule gained and lost when it went from one commit to another.
+class PartMove {
+  final List<PartCommit> came;
+  final List<PartCommit> left;
+
+  /// Those that aren't listed.
+  final int more;
+
+  const PartMove({required this.came, required this.left, required this.more});
+
+  @override
+  int get hashCode => came.hashCode ^ left.hashCode ^ more.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PartMove &&
+          runtimeType == other.runtimeType &&
+          came == other.came &&
+          left == other.left &&
+          more == other.more;
 }
 
 class PeekRow {
@@ -1342,6 +1780,12 @@ class RepoState {
   final bool complete;
   final int widest;
 
+  /// There are submodules.
+  final bool parts;
+
+  /// Big files are kept in LFS.
+  final bool big;
+
   const RepoState({
     this.branch,
     this.head,
@@ -1357,6 +1801,8 @@ class RepoState {
     required this.commits,
     required this.complete,
     required this.widest,
+    required this.parts,
+    required this.big,
   });
 
   @override
@@ -1374,7 +1820,9 @@ class RepoState {
       hidden.hashCode ^
       commits.hashCode ^
       complete.hashCode ^
-      widest.hashCode;
+      widest.hashCode ^
+      parts.hashCode ^
+      big.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1394,7 +1842,9 @@ class RepoState {
           hidden == other.hidden &&
           commits == other.commits &&
           complete == other.complete &&
-          widest == other.widest;
+          widest == other.widest &&
+          parts == other.parts &&
+          big == other.big;
 }
 
 class ServerTag {
@@ -1690,7 +2140,97 @@ class TidyStep {
           message == other.message;
 }
 
-enum Underway { merge, cherryPick, revert, rebase, cleanUp, other }
+/// A folder of the repository, with a branch of its own.
+class TreeInfo {
+  /// What git calls it. On a server, that is the folder there.
+  final String path;
+
+  /// The same as it can be opened here, unless there is no way to it.
+  final String? near;
+  final String? branch;
+  final String? id;
+
+  /// The folder the others came from.
+  final bool main;
+  final bool here;
+  final bool locked;
+
+  /// The folder isn't there any more.
+  final bool gone;
+
+  const TreeInfo({
+    required this.path,
+    this.near,
+    this.branch,
+    this.id,
+    required this.main,
+    required this.here,
+    required this.locked,
+    required this.gone,
+  });
+
+  @override
+  int get hashCode =>
+      path.hashCode ^
+      near.hashCode ^
+      branch.hashCode ^
+      id.hashCode ^
+      main.hashCode ^
+      here.hashCode ^
+      locked.hashCode ^
+      gone.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TreeInfo &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          near == other.near &&
+          branch == other.branch &&
+          id == other.id &&
+          main == other.main &&
+          here == other.here &&
+          locked == other.locked &&
+          gone == other.gone;
+}
+
+/// What goes when a folder goes.
+class TreeStake {
+  final List<String> changed;
+
+  /// Commits that are on no branch.
+  final int loose;
+
+  /// A merge or similar isn't finished.
+  final bool doing;
+
+  /// Submodules were downloaded there.
+  final bool nested;
+
+  const TreeStake({
+    required this.changed,
+    required this.loose,
+    required this.doing,
+    required this.nested,
+  });
+
+  @override
+  int get hashCode =>
+      changed.hashCode ^ loose.hashCode ^ doing.hashCode ^ nested.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TreeStake &&
+          runtimeType == other.runtimeType &&
+          changed == other.changed &&
+          loose == other.loose &&
+          doing == other.doing &&
+          nested == other.nested;
+}
+
+enum Underway { merge, cherryPick, revert, rebase, cleanUp, bisect, other }
 
 /// The commit behind one side of a decision.
 class WhoSaid {

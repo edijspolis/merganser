@@ -91,12 +91,23 @@ fn quiet_ssh(command: Option<String>, other: bool) -> Option<String> {
 
 fn talk_by(mut c: Command, dir: &Path, args: &[&str], stop: &Stop, step: impl FnMut(&str)) -> Outcome<Ran> {
     let lent = lend(&mut c);
-    match cli::watched(c.args(args), stop, step) {
+    let aloud = args.first() == Some(&"lfs");
+    if aloud {
+        c.env("GIT_LFS_FORCE_PROGRESS", "1");
+    }
+    match if aloud { cli::watched_aloud(c.args(args), stop, step) } else { cli::watched(c.args(args), stop, step) } {
         Ok(ran) => {
             keep(dir, &lent);
             Ok(ran)
         }
         Err(mut fault) => {
+            // git-lfs doesn't say which server turned it away, which is clear only when there is just one
+            if fault.ask.is_none() && fault.detail.contains("too many authentication attempts") {
+                fault.kind = FaultKind::SignIn;
+                if let [server] = lent.as_slice() {
+                    fault.ask = Some(Ask { server: server.clone(), user: String::new(), wrong: true, denied: false, can_keep: false });
+                }
+            }
             if let Some(ask) = &mut fault.ask {
                 if ask.wrong {
                     keys().retain(|k| k.server != ask.server);

@@ -14,6 +14,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'checks.dart';
+import 'parts.dart';
 import 'file_sheet.dart';
 import 'pictures.dart';
 import 'signature.dart';
@@ -151,7 +152,7 @@ class _CommitSheetState extends State<CommitSheet> {
               ),
             ),
             const SizedBox(width: 8),
-            if (!(widget.desk.diff?.picture ?? false)) DiffWays(widget.shell),
+            if (!(widget.desk.diff?.picture ?? false) && f.state != FileState.submodule) DiffWays(widget.shell),
             QuietButton(
               'History',
               tip: 'The commits that changed this file',
@@ -177,7 +178,7 @@ class _CommitSheetState extends State<CommitSheet> {
           if (r.kind == RefKind.tag) r.name,
     ];
     final checks = widget.shell.forges.checks(info.id);
-    final desk = widget.desk, body = info.body.trim(), long = body.length > 420 || '\n'.allMatches(body).length > 6;
+    final desk = widget.desk, hunt = desk.hunt, body = info.body.trim(), long = body.length > 420 || '\n'.allMatches(body).length > 6;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -272,10 +273,14 @@ class _CommitSheetState extends State<CommitSheet> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (!info.mine && info.parents.length < 2) PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info)),
-              if (info.mine && info.parents.isNotEmpty) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
-              if (info.id == desk.state.head) PaperButton('Amend', onTap: desk.busy != null ? null : desk.startAmending),
-              if (desk.state.loose.contains(info.id) && !desk.merging) PaperButton('Clean up', onTap: desk.busy != null ? null : () => showTidy(context, widget.shell, at: info.id)),
+              if (hunt != null && (info.id != hunt.at || widget.shell.large) && hunt.found == null) ...[
+                PaperButton('This one works', solid: true, onTap: desk.busy != null ? null : () => desk.markHunt(info.id, HuntMark.works)),
+                PaperButton('This one is broken', solid: true, onTap: desk.busy != null ? null : () => desk.markHunt(info.id, HuntMark.broken)),
+              ],
+              if (hunt == null && !info.mine && info.parents.length < 2) PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info)),
+              if (hunt == null && info.mine && info.parents.isNotEmpty) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
+              if (hunt == null && info.id == desk.state.head) PaperButton('Amend', onTap: desk.busy != null ? null : desk.startAmending),
+              if (hunt == null && desk.state.loose.contains(info.id) && !desk.merging) PaperButton('Clean up', onTap: desk.busy != null ? null : () => showTidy(context, widget.shell, at: info.id)),
               PaperButton(
                 'Copy hash',
                 onTap: () {
@@ -283,11 +288,12 @@ class _CommitSheetState extends State<CommitSheet> {
                   widget.shell.say(Message('Copied ${info.short}'));
                 },
               ),
-              PaperButton(
-                'Branch from here',
-                onTap: desk.busy != null ? null : () => widget.shell.askBranch(at: info.id, from: info.title),
-              ),
-              if (desk.state.branch != null && desk.state.head != null && info.id != desk.state.head && !desk.merging)
+              if (hunt == null)
+                PaperButton(
+                  'Branch from here',
+                  onTap: desk.busy != null ? null : () => widget.shell.askBranch(at: info.id, from: info.title),
+                ),
+              if (hunt == null && desk.state.branch != null && desk.state.head != null && info.id != desk.state.head && !desk.merging)
                 PaperButton('Move ${desk.hereName} here', onTap: desk.busy != null ? null : () => widget.shell.askMove(info)),
               if (desk.hereVersion case final now?)
                 PaperButton(
@@ -301,6 +307,11 @@ class _CommitSheetState extends State<CommitSheet> {
                 'Tag it',
                 onTap: desk.busy != null ? null : () => widget.shell.askTag(at: info.id, from: info.title),
               ),
+              if (desk.hereVersion case final now? when hunt == null && !desk.merging && info.mine && info.id != now.id)
+                PaperButton(
+                  'Find what broke since',
+                  onTap: desk.busy != null ? null : () => widget.shell.askHunt(works: Version.commit(info.id, info.title), broken: now),
+                ),
             ],
           ),
         ),
@@ -545,11 +556,11 @@ class _DiffLinesState extends State<DiffLines> {
   @override
   Widget build(BuildContext context) {
     final diff = widget.diff, lines = diff.lines, sideways = widget.sideways;
-    if (diff.note case final note?) {
+    if (diff.note != null) {
       return SliverPadding(
         padding: const EdgeInsets.fromLTRB(40, 14, 40, 0),
         sliver: SliverToBoxAdapter(
-          child: diff.picture ? PictureDiff(diff: diff, load: widget.pictures) : Text(note, style: Type.ui(color: Ink.dim)),
+          child: diff.picture ? PictureDiff(diff: diff, load: widget.pictures) : DiffNote(diff),
         ),
       );
     }

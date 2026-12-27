@@ -12,6 +12,10 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   uncommitted work is never overwritten.
 - **Lost commits**: find commits that are on no branch any more, after a reset, an amend or a deleted branch, look at them
   and bring them back. Deleted stashes, too.
+- **Where you've been** (reflog): every step you took, such as a switch, a commit, a pull or a reset, with a way back to each.
+  Open it from the Branches window or Ctrl+K.
+- **Find what broke** (bisect): pick a commit that works and one that doesn't. Merganser takes you to the ones in between, you
+  say whether each works, and a few steps later it shows the commit that broke it. Then you go back to where you began.
 - **Compare** any two branches, tags or commits: which commits only one of them has, and which files differ. It is in the menu
   of a branch or tag, on every commit, and in Ctrl+K. Or select a commit and click another one while holding Ctrl.
 - **Diffs** mark the words that changed within a line, in one column or side by side, and can ignore spaces.
@@ -26,6 +30,13 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   yours, get the missing ones, and delete them here or there.
 - **Remotes**: add, rename, change or remove the servers of a repository, from the Branches window or Ctrl+K. Fetch from or
   push to any one of them, and forget branches that were deleted there. With a fork, what's new in the original shows up as `upstream/main`.
+- **Several folders** (worktrees): open a branch in a folder of its own, next to what you're working on, and remove the folder
+  again. What was changed there can be stashed first.
+- **Submodules**: download them or bring them to the commit that belongs here, one or all. Merganser offers that after a clone,
+  a switch or a pull, and never does it by itself. A changed submodule lists its commits, and commits of yours that are on no
+  branch get one before anything moves.
+- **Big files** (Git LFS): choose which types of files stay on the server until they are needed, download the missing ones, lock
+  a file while you change it, and clear old versions from this computer once the server is sure to have them.
 - **Fetching by itself**: every ten minutes, or as often as you like, Merganser asks the servers of the open repository what
   is new. It never asks for a password then, and waits while you talk to a server yourself. As with any program that does
   this, name the commit you expect when you use `git push --force-with-lease` in a terminal.
@@ -134,6 +145,10 @@ real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/te
 - For GitHub and GitLab, Merganser needs a personal access token. It stays in memory until you close Merganser, and only goes
   to the server it is for. Without one, public projects can still be read, and GitHub allows 60 questions an hour, so checks
   then only show up on the branch you are on. "Never" for fetching also stops Merganser from asking for checks by itself.
+- Big files need `git-lfs`, on this computer or on the server where git runs. Clearing asks the server about each file first and
+  keeps those it doesn't have. When a big file can't be downloaded, git leaves a short text in its place, and Merganser offers to
+  get it. Files that are already in old commits can't be moved into LFS here. Locks need a server that supports them.
+- Submodules can't be added or removed here, only downloaded and updated.
 - `tool/package.sh` builds the program for servers. `tool/run.sh` doesn't, so there you don't get the offer.
 - On Linux with X11, Flutter copies every frame through memory. The moving river costs a bit more than half of one
   processor core there while you use the window. It comes to rest after 15 seconds without input and when another

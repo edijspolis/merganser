@@ -391,3 +391,87 @@ fn takes_a_pull_request_there() {
     s.undo(taken.undo.unwrap()).map_err(|p| p.message).unwrap();
     assert_eq!(run(&there, &["branch", "--show-current"]).trim(), "storm-alerts");
 }
+
+#[test]
+fn looks_for_what_broke_there() {
+    let far = Far::sample();
+    let dir = far.there("tidewatch");
+    run(&dir, &["stash", "-u", "-q"]);
+    let s = far.open("tidewatch");
+    let ids: Vec<String> = run(&dir, &["rev-list", "--first-parent", "HEAD"]).lines().map(String::from).collect();
+    s.start_hunt(ids[4].clone(), ids[0].clone(), false).unwrap();
+    let look = s.look(0).unwrap();
+    let h = s.hunt(&look).unwrap().unwrap();
+    assert!(h.left > 1 && h.rows.len() == h.left as usize);
+    s.mark_hunt(h.at.unwrap(), HuntMark::Works, false).unwrap();
+    s.back_hunt().unwrap();
+    s.stop_hunt(false).unwrap();
+    assert!(s.hunt(&s.look(0).unwrap()).unwrap().is_none());
+    let been = s.been(&look, None, 50).unwrap();
+    assert!(!been.steps.is_empty());
+}
+
+#[test]
+fn has_several_folders_there() {
+    let far = Far::sample();
+    let s = far.open("tidewatch");
+    let made = s.add_tree("offline-tables".into(), false, false, far.here("tidewatch-other").to_string_lossy().into_owned()).unwrap();
+    assert_eq!(made, far.here("tidewatch-other").to_string_lossy());
+    assert!(far.there("tidewatch-other/.git").exists());
+    let all = s.trees().unwrap();
+    assert_eq!(all.iter().map(|t| t.near.clone().unwrap()).collect::<Vec<_>>(), [far.here("tidewatch"), far.here("tidewatch-other")].map(|p| p.to_string_lossy().into_owned()));
+    std::fs::create_dir_all(far.here("tidewatch-other")).unwrap();
+    assert_eq!(far.open("tidewatch-other").here().unwrap().0.as_deref(), Some("offline-tables"));
+    let p = s.add_tree("main".into(), false, false, far.lab.path("near").to_string_lossy().into_owned()).unwrap_err();
+    assert!(p.message.contains("Choose a folder on far.test"), "{p:?}");
+    std::fs::write(far.there("tidewatch-other/new.txt"), "x").unwrap();
+    let path = all[1].path.clone();
+    assert_eq!(s.tree_stake(path.clone()).unwrap().changed, ["new.txt"]);
+    assert!(s.remove_tree(path, true, false).unwrap());
+    assert!(!far.there("tidewatch-other").exists());
+}
+
+#[test]
+fn downloads_submodules_there() {
+    let far = Far::sample();
+    run(&far.there(""), &["init", "-q", "part"]);
+    std::fs::write(far.there("part/x"), "x").unwrap();
+    run(&far.there("part"), &["add", "x"]);
+    run(&far.there("part"), &["commit", "-qm", "x"]);
+    run(&far.there("tidewatch"), &["submodule", "--quiet", "add", far.there("part").to_str().unwrap(), "part"]);
+    run(&far.there("tidewatch"), &["commit", "-qm", "With a part"]);
+    run(&far.there("tidewatch"), &["submodule", "--quiet", "deinit", "-f", "part"]);
+    let s = far.open("tidewatch");
+    assert!(s.look(1).unwrap().state().parts);
+    assert_eq!(s.parts().unwrap()[0].at, None);
+    s.update_parts(vec!["part".into()]).unwrap();
+    let p = s.parts().unwrap().remove(0);
+    assert!(p.at.is_some() && p.at == p.wanted);
+    assert!(far.there("tidewatch/part/x").exists());
+}
+
+#[test]
+fn keeps_big_files_there() {
+    let far = Far::sample();
+    if !merganser_engine::git::big::installed() {
+        return;
+    }
+    let s = far.open("tidewatch");
+    s.track_big("*.bin".into()).unwrap();
+    std::fs::write(far.there("tidewatch/a.bin"), vec![7; 5000]).unwrap();
+    run(&far.there(""), &["init", "-q", "--bare", "hub.git"]);
+    for args in [&["remote", "set-url", "origin", far.there("hub.git").to_str().unwrap()][..], &["add", "a.bin", ".gitattributes"], &["commit", "-qm", "Big"], &["push", "-q", "origin", "HEAD"]] {
+        run(&far.there("tidewatch"), args);
+    }
+    assert!(s.look(1).unwrap().state().big);
+    let all = s.big().unwrap();
+    assert_eq!((all.installed, all.files.len(), all.files[0].size, all.files[0].here), (true, 1, 5000, true));
+    std::fs::remove_dir_all(far.there("tidewatch/.git/lfs/objects")).unwrap();
+    std::fs::remove_file(far.there("tidewatch/a.bin")).unwrap();
+    run(&far.there("tidewatch"), &["-c", "lfs.fetchexclude=*", "checkout", "--", "a.bin"]);
+    assert_eq!(s.big_missing().unwrap().len(), 1);
+    s.download_big(vec![]).unwrap();
+    assert!(s.big_missing().unwrap().is_empty());
+    assert_eq!(std::fs::read(far.there("tidewatch/a.bin")).unwrap().len(), 5000);
+    assert_eq!(s.old_big().unwrap().count, 0);
+}

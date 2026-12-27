@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use lab::{run, Lab};
 use merganser_engine::git::cli::Stop;
 use merganser_engine::git::repo::Repo;
-use merganser_engine::git::{keys, ops, Fault, FaultKind};
+use merganser_engine::git::{keys, ops, parts, Fault, FaultKind};
 
 /// Serves the repositories in a folder to `ann` with the password `it's "50%" $HOME \n`, and remembers who asked.
 struct Server {
@@ -151,4 +151,46 @@ fn lets_git_remember_what_works() {
     keys::sign_in(&ask.server, "ann", PASSWORD, true).unwrap();
     fetch().unwrap();
     assert!(std::fs::read_to_string(&store).unwrap().starts_with("http://ann:it"));
+}
+
+#[test]
+fn signs_in_for_submodules_and_stops_them() {
+    let lab = Lab::new();
+    let part = lab.sample();
+    let server = Server::start(&lab.path("."));
+    let all = lab.empty("all");
+    // it came from the same place over there
+    run(&all.repo.root, &["submodule", "--quiet", "add", part.repo.root.to_str().unwrap(), "part"]);
+    all.git(&["config", "--file", ".gitmodules", "submodule.part.url", &format!("{}/tidewatch-server.git", server.address)]);
+    all.git(&["submodule", "--quiet", "sync"]);
+    all.save("With part");
+    run(&lab.path(""), &["clone", "-q", "all", "copy"]);
+    let copy = lab.open("copy");
+    all.git(&["-C", "part", "push", "-q", part.repo.root.with_file_name("tidewatch-server.git").to_str().unwrap(), "HEAD:refs/heads/for-all"]);
+    let bring = |stop: &Stop| parts::update(&copy.repo, &["part".into()], stop, |_| {});
+    let ask = wants(bring(&Stop::default()).unwrap_err());
+    assert_eq!(ask.server, server.address);
+    keys::sign_in(&ask.server, "ann", PASSWORD, false).unwrap();
+    bring(&Stop::default()).unwrap();
+    assert!(copy.repo.root.join("part/package.json").exists() || copy.repo.root.join("part/src").exists());
+
+    // one that never answers
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    all.git(&["config", "--file", ".gitmodules", "submodule.part.url", &format!("http://{}/x.git", door.local_addr().unwrap())]);
+    all.save("Elsewhere");
+    run(&lab.path(""), &["clone", "-q", "all", "other"]);
+    let other = lab.open("other");
+    let (stop, start) = (Stop::default(), std::time::Instant::now());
+    std::thread::scope(|s| {
+        let work = s.spawn(|| parts::update(&other.repo, &["part".into()], &stop, |_| {}));
+        let guest = door.accept().unwrap();
+        stop.stop();
+        assert_eq!(work.join().unwrap().unwrap_err().kind, FaultKind::Stopped);
+        drop(guest);
+    });
+    assert!(start.elapsed().as_secs() < 5);
+    // and it can be tried again
+    other.git(&["submodule", "--quiet", "deinit", "-f", "--all"]);
+    other.git(&["config", "--file", ".gitmodules", "submodule.part.url", &format!("{}/tidewatch-server.git", server.address)]);
+    parts::update(&other.repo, &["part".into()], &Stop::default(), |_| {}).unwrap();
 }

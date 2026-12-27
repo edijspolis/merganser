@@ -10,17 +10,22 @@ import '../look/tap.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'been.dart';
+import 'big.dart';
 import 'commit_sheet.dart';
 import 'history.dart';
+import 'parts.dart';
 import 'recover.dart';
 import 'remotes.dart';
 import 'tags.dart';
+import 'trees.dart';
 
 /// Where a branch stands, in two or three words.
 String branchNote(BranchInfo b, Desk desk) {
   if (b.rewritten) return 'rewritten';
   if (b.behind > 0) return '${grouped(b.behind)} to pull';
   if (b.ahead > 0) return '${grouped(b.ahead)} to push';
+  if (b.elsewhere != null) return 'in another folder';
   if (b.here) return b.upstream != null ? 'in sync' : (desk.state.remote == null ? '' : 'not published');
   if (desk.settling) return '';
   if (b.hidden) return 'old';
@@ -28,12 +33,17 @@ String branchNote(BranchInfo b, Desk desk) {
 }
 
 /// Everything that can be done to a branch.
-List<MenuEntry> branchMenu(Shell shell, Desk desk, BranchInfo b, {required void Function(String id) onShow}) {
+List<MenuEntry> branchMenu(BuildContext context, Shell shell, Desk desk, BranchInfo b, {required void Function(String id) onShow}) {
   final here = desk.hereName, name = shortName(b), on = desk.state.branch != null;
   return [
     if (!b.here) ...[
-      MenuEntry('Switch to $name', note: b.remoteOnly ? 'Makes your own copy of ${b.name}' : 'Your files change to match it', onTap: () => desk.switchTo(b)),
-      if (b.behind > 0 && b.ahead == 0) MenuEntry('Pull $name', note: 'Brings in ${plural(b.behind, 'commit')}, and you stay on $here', onTap: () => desk.pullBranch(b)),
+      if (b.elsewhere case final folder?)
+        MenuEntry('Go to its folder', note: folder, onTap: () => desk.goToFolderOf(b))
+      else ...[
+        MenuEntry('Switch to $name', note: b.remoteOnly ? 'Makes your own copy of ${b.name}' : 'Your files change to match it', onTap: () => desk.switchTo(b)),
+        MenuEntry('Open in its own folder', note: 'Next to this one, which stays as it is', onTap: () => shell.askTree(b)),
+      ],
+      if (b.behind > 0 && b.ahead == 0 && b.elsewhere == null) MenuEntry('Pull $name', note: 'Brings in ${plural(b.behind, 'commit')}, and you stay on $here', onTap: () => desk.pullBranch(b)),
       if (b.ahead > 0 && b.behind == 0) MenuEntry('Push $name', note: 'Sends ${plural(b.ahead, 'commit')} to ${b.upstream}', onTap: () => desk.pushBranch(b)),
       if (!b.remoteOnly && b.upstream == null && desk.state.remote != null) MenuEntry('Publish $name', note: 'It isn\'t on ${desk.state.remote} yet', onTap: () => desk.pushBranch(b)),
       MenuEntry(
@@ -75,8 +85,14 @@ List<MenuEntry> branchMenu(Shell shell, Desk desk, BranchInfo b, {required void 
         },
       ),
     ],
+    if (!b.remoteOnly)
+      MenuEntry(
+        'Where it has been',
+        note: 'Every step git wrote down, to go back to',
+        onTap: () => showBeen(context, shell, branch: b.name),
+      ),
     if (!b.remoteOnly) MenuEntry('Rename $name', onTap: () => shell.askRename(b)),
-    if (!b.here && !b.main)
+    if (!b.here && !b.main && b.elsewhere == null)
       MenuEntry(
         b.remoteOnly ? 'Delete ${b.name}' : 'Delete $name',
         note: b.hidden
@@ -135,7 +151,7 @@ class _BranchesState extends State<_Branches> {
   void _go(BranchInfo b) => _close(() => b.here ? _show(b.id) : shell.desk!.switchTo(b));
 
   void _menu(BuildContext context, BranchInfo b, {Offset? at}) =>
-      showPaperMenu(context, at: at, [for (final e in branchMenu(shell, shell.desk!, b, onShow: _show)) MenuEntry(e.title, note: e.note, onTap: () => _close(e.onTap))]);
+      showPaperMenu(context, at: at, [for (final e in branchMenu(this.context, shell, shell.desk!, b, onShow: _show)) MenuEntry(e.title, note: e.note, onTap: () => _close(e.onTap))]);
 
   /// Moves the choice and keeps it in sight.
   void _step(int by, int count, int own) {
@@ -226,7 +242,11 @@ class _BranchesState extends State<_Branches> {
                   if (desk.state.head != null) PaperButton('New branch', onTap: () => _close(shell.askBranch)),
                   PaperButton(desk.state.tags == 0 ? 'Tags' : plural(desk.state.tags, 'tag'), onTap: () => _close(() => showTags(context, shell))),
                   PaperButton(desk.state.remotes.isEmpty ? 'Remotes' : plural(desk.state.remotes.length, 'remote'), onTap: () => _close(() => showRemotes(context, shell))),
+                  if (desk.state.head != null) PaperButton('Folders', onTap: () => _close(() => showTrees(context, shell))),
+                  if (desk.parts.isNotEmpty) PaperButton(plural(desk.parts.length, 'submodule'), onTap: () => _close(() => showParts(context, shell))),
+                  if (desk.state.big) PaperButton('Big files', onTap: () => _close(() => showBig(context, shell))),
                   PaperButton('Lost commits', onTap: () => _close(() => showRecover(context, shell))),
+                  if (desk.state.head != null) PaperButton('Where you\'ve been', onTap: () => _close(() => showBeen(context, shell))),
                   if (done > 0) PaperButton('Clean up $done merged', onTap: () => _close(shell.askCleanUp)),
                 ],
               ),

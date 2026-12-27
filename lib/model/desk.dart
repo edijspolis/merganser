@@ -319,6 +319,8 @@ class Desk extends ChangeNotifier {
       commits: s.commits,
       complete: s.complete,
       widest: s.widest,
+      parts: s.parts,
+      big: s.big,
     );
   }
 
@@ -335,6 +337,23 @@ class Desk extends ChangeNotifier {
       _take(next);
       await changes;
       if (_gone || arrivals != _arrivals) return;
+      if (state.underway == Underway.bisect) {
+        final now = await session.hunt(look: _look);
+        if (_gone || arrivals != _arrivals) return;
+        _setHunt(now);
+      } else if (hunt != null) {
+        _setHunt(null);
+      }
+      if (state.parts) {
+        final now = await session.parts();
+        if (_gone || arrivals != _arrivals) return;
+        _setParts(now);
+      } else {
+        parts = const [];
+      }
+      final missing = state.big ? await session.bigMissing() : const <BigFile>[];
+      if (_gone || arrivals != _arrivals) return;
+      bigMissing = missing;
       if (_joins.contains(state.underway) || clashes.isNotEmpty) {
         await _readClash();
       } else if (clash != null) {
@@ -637,7 +656,7 @@ class Desk extends ChangeNotifier {
       final known = ticks[c.file.path], old = before[c.file.path];
       if (known == null || (c.staged && old != null && !old.staged)) {
         // something staged elsewhere says what the next commit is about
-        ticks[c.file.path] = Ticks(on: c.staged || !anyStaged, out: c.leftOut, stamp: c.stamp);
+        ticks[c.file.path] = Ticks(on: c.staged || (!anyStaged && !c.older), out: c.leftOut, stamp: c.stamp);
       }
     }
     final now = {for (final c in next.changes) c.file.path};
@@ -760,6 +779,7 @@ class Desk extends ChangeNotifier {
   /// Why committing isn't possible right now, if so.
   String? get blocked {
     if (merging) return 'Finish the ${underwayWord(state.underway)} first';
+    if (hunt != null) return 'Stop looking for what broke first';
     if (ticked == 0 && amending == null) return 'Tick a file first';
     if (message.text.trim().isEmpty) return 'Write a message first';
     if (ticked == 0 && message.text.trim() == _before.trim()) return 'Change the message or tick a file';
@@ -866,9 +886,13 @@ class Desk extends ChangeNotifier {
 
   Future<void> switchTo(BranchInfo b, {bool stashFirst = false}) async {
     if (_stuck()) return;
+    if (b.elsewhere case final folder?) {
+      return say(Message('${b.name} is open in another folder, ${baseName(folder)}', action: 'Go there', onAction: () => goToFolderOf(b)));
+    }
     await _run(
       'Switching to ${shortName(b)}',
       () async {
+        await _bring(b.name);
         final step = await session.switchBranch(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
         await _arrive(copied: b.remoteOnly ? b : null, stashed: stashFirst);
         say(
@@ -884,6 +908,45 @@ class Desk extends ChangeNotifier {
     );
   }
 
+  /// Opens the folder where a branch is open.
+  Future<void> goToFolderOf(BranchInfo b) async {
+    String? near;
+    await _run('Looking for the folder', () async {
+      final tree = (await session.trees()).where((t) => t.branch == b.name && !t.here).firstOrNull;
+      near = tree?.near;
+      if (tree == null || tree.gone) {
+        near = null;
+        say(Message('The folder with ${b.name} is gone. Take it off the list of folders, and the branch is free again.', trouble: true));
+      } else if (near == null) {
+        say(Message('${b.name} is open in ${tree.path}, which isn\'t mounted here.', trouble: true));
+      }
+    });
+    if (near case final path? when !_gone) onOpen?.call(path);
+  }
+
+  /// Opens another repository.
+  void Function(String folder)? onOpen;
+
+  /// Makes a folder with a branch in it, a new one when [b] is nothing. Returns the folder.
+  Future<String?> addTree(String path, {BranchInfo? b, String? name}) async {
+    String? made;
+    await _run('Making a folder for ${name ?? shortName(b!)}', () async {
+      if (b != null) await _bring(b.name);
+      final to = made = await session.addTree(branch: name ?? b!.name, remoteOnly: b?.remoteOnly ?? false, fresh: b == null, path: path);
+      await refresh();
+      say(Message('${name ?? shortName(b!)} now has a folder, ${baseName(to)}', action: 'Go there', onAction: () => onOpen?.call(to)));
+    });
+    return made;
+  }
+
+  /// Removes a folder. What was changed there is stashed, or lost with [lose].
+  Future<bool> removeTree(TreeInfo t, {bool stash = false, bool lose = false}) => _run('Removing ${baseName(t.path)}', () async {
+    final stashed = await session.removeTree(path: t.path, stash: stash, lose: lose);
+    await refresh();
+    final name = baseName(t.path);
+    say(Message(t.gone ? 'Took $name off the list' : (stashed ? 'Removed $name. What was changed there is stashed' : 'Removed $name')));
+  });
+
   Future<void> _switchBack(int step, {required bool stashed}) => _run('Undoing it', () async {
     await session.undo(step: step);
     await _arrive(stashed: stashed);
@@ -892,6 +955,7 @@ class Desk extends ChangeNotifier {
   Future<bool> newBranch(String name, {String? at}) async {
     if (_stuck()) return false;
     return _run('Starting $name', () async {
+      if (at != null) await _bring(at);
       final step = await session.newBranch(name: name, at: at);
       selected = at ?? state.head;
       await refresh();
@@ -930,7 +994,7 @@ class Desk extends ChangeNotifier {
   /// Your branches that can go, because the main one has everything that is in them.
   List<BranchInfo> get finished => [
     for (final b in state.branches)
-      if (b.merged && !b.here && !b.remoteOnly) b,
+      if (b.merged && !b.here && !b.remoteOnly && b.elsewhere == null) b,
   ];
 
   Future<void> renameBranch(BranchInfo b, String name) => _run('Renaming ${b.name}', () async {
@@ -983,6 +1047,7 @@ class Desk extends ChangeNotifier {
     if (_stuck()) return;
     final name = shortName(b), mine = hereName;
     await _run('Rebasing $mine onto $name', () async {
+      await _bring(b.name);
       final how = await session.rebase(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
       await _joined(how, done: 'Rebased $mine onto $name', nothing: '$mine is on top of $name already');
       if (how.kind == JoinKind.clash && stashFirst) say(const Message('Your changes are stashed until this is done'));
@@ -998,6 +1063,7 @@ class Desk extends ChangeNotifier {
     await _run(
       'Moving $hereName',
       () async {
+        await _bring(c.id);
         final done = await session.moveBranch(head: head, to: c.id, keep: keep, stashFirst: stashFirst);
         if (keep) ticks.clear();
         stopAmending();
@@ -1023,6 +1089,216 @@ class Desk extends ChangeNotifier {
             ),
     );
   }
+
+  // ---- big files ----
+
+  /// The big files of this commit that aren't here.
+  List<BigFile> bigMissing = const [];
+
+  /// Those you don't want to hear about.
+  final _leftBig = <String>{};
+
+  List<BigFile> get bigDue => [
+    for (final f in bigMissing)
+      if (!_leftBig.contains(f.path)) f,
+  ];
+
+  void leaveBig() {
+    _leftBig.addAll([for (final f in bigMissing) f.path]);
+    _tell();
+  }
+
+  /// The commits whose big files needed a sign-in once.
+  final _refused = <String>{};
+
+  /// Downloads the big files of a commit before git needs them, where that can be watched and stopped.
+  Future<void> _bring(String rev) async {
+    if (!state.big) return;
+    final word = busy;
+    // mostly there is nothing to download
+    final slow = Timer(const Duration(milliseconds: 500), () {
+      busy = 'Downloading';
+      _tell();
+    });
+    try {
+      await session.bringBig(rev: rev);
+    } on Problem catch (p) {
+      // whoever didn't sign in when asked can still go there, without the files
+      if (p.kind != ProblemKind.signIn || p.ask?.wrong == true || _refused.add(rev)) rethrow;
+    } finally {
+      slow.cancel();
+      if (busy != null) busy = word;
+      _tell();
+    }
+  }
+
+  /// Downloads these big files, or all that are missing.
+  Future<void> downloadBig(List<String> paths) => _run('Downloading', () async {
+    await session.downloadBig(paths: paths);
+    await refresh();
+    say(
+      Message(
+        paths.length == 1
+            ? 'Downloaded ${baseName(paths.single)}'
+            : (bigMissing.isEmpty ? 'The big files are here' : '${plural(bigMissing.length, 'big file')} still missing. Your settings may leave them out.'),
+      ),
+    );
+  });
+
+  Future<void> trackBig(String pattern) => _run('Setting up LFS', () async {
+    await session.trackBig(pattern: pattern);
+    await refresh();
+    say(Message('$pattern files go into LFS from now on. Commit .gitattributes, so that this counts for everyone.'));
+  });
+
+  Future<void> untrackBig(String pattern) => _run('Changing .gitattributes', () async {
+    await session.untrackBig(pattern: pattern);
+    await refresh();
+    say(Message('New $pattern files go into the commits again. Commit .gitattributes, so that this counts for everyone.'));
+  });
+
+  Future<void> clearBig(BigOld old) => _run('Deleting', () async {
+    await session.clearBig();
+    say(Message('Cleared ${plural(old.count, 'old version')}, ${old.size}'));
+  });
+
+  /// Who has what locked. Nothing, when the server doesn't say.
+  Future<List<BigLock>?> bigLocks() async {
+    List<BigLock>? all;
+    await _run('Looking for locks', () async => all = await session.bigLocks());
+    return all;
+  }
+
+  Future<bool> lockBig(String path) => _run('Locking ${baseName(path)}', () async {
+    await session.lockBig(path: path);
+    say(Message('Locked ${baseName(path)}'));
+  });
+
+  Future<bool> unlockBig(BigLock lock) => _run('Unlocking ${baseName(lock.path)}', () async {
+    await session.unlockBig(id: lock.id, force: !lock.yours);
+    say(Message('Unlocked ${baseName(lock.path)}'));
+  });
+
+  // ---- submodules ----
+
+  /// The repositories inside this one, and whether they have been looked at.
+  List<PartInfo> parts = const [];
+  bool partsRead = false;
+
+  /// Those you don't want to hear about: ones you never downloaded, and ones you left as they are.
+  final _left = <(String, String?)>{};
+
+  /// It was cloned just now, so nobody decided against its submodules yet.
+  bool fresh = false;
+
+  void _setParts(List<PartInfo> now) {
+    if (!partsRead && !fresh) {
+      _left.addAll([
+        for (final p in now)
+          if (p.at == null) (p.path, null),
+      ]);
+    }
+    partsRead = true;
+    parts = now;
+  }
+
+  /// Those that a switch or a pull has left at an older commit, and new ones.
+  List<PartInfo> get partsDue => [
+    for (final p in parts)
+      if (p.at == null ? !_left.contains((p.path, null)) : (!p.known || p.behind > 0) && !_left.contains((p.path, p.wanted))) p,
+  ];
+
+  void leaveParts() {
+    _left.addAll([for (final p in partsDue) (p.path, p.at == null ? null : p.wanted)]);
+    _tell();
+  }
+
+  /// Downloads submodules, or moves them to the commits that belong here.
+  Future<void> updateParts(List<PartInfo> some) async {
+    final all = some.every((p) => p.at == null), what = some.length == 1 ? baseName(some.single.path) : plural(some.length, 'submodule');
+    await _run(all ? 'Downloading' : 'Updating', () async {
+      final kept = await session.updateParts(paths: [for (final p in some) p.path]);
+      await refresh();
+      final still = parts.where((p) => some.any((s) => s.path == p.path) && p.at != p.wanted).firstOrNull;
+      say(
+        still != null
+            ? Message('${still.path} stayed as it is. Its settings may tell git to leave it alone.', trouble: true)
+            : Message([all ? 'Downloaded $what' : 'Updated $what', for (final k in kept) 'Your commits in ${k.path} are on the branch ${k.branch}'].join('. ')),
+      );
+    });
+  }
+
+  /// The latest steps you took, or those of a branch.
+  Future<BeenInfo> been({String? branch, required int most}) => session.been(look: _look, branch: branch, most: most);
+
+  // ---- looking for what broke ----
+
+  /// The search for the commit that broke something, while there is one.
+  HuntInfo? hunt;
+  Set<int> _suspects = const {};
+  Map<String, HuntMark> _marks = const {};
+
+  void _setHunt(HuntInfo? h) {
+    hunt = h;
+    _suspects = {...?h?.rows};
+    _marks = {
+      if (h != null) ...{for (final id in h.skipped) id: HuntMark.skip, for (final id in h.works) id: HuntMark.works, if (h.found ?? h.broken case final id?) id: HuntMark.broken},
+    };
+  }
+
+  /// What you found out about a commit in that search.
+  HuntMark? markOf(String id) => _marks[id];
+
+  /// This commit can't be the one that broke it.
+  bool ruledOut(int row) => _suspects.isNotEmpty && !_suspects.contains(row);
+
+  /// What the button says that ends the search.
+  String get goHome {
+    final home = hunt?.home ?? '';
+    return RegExp(r'^[0-9a-f]{40}$').hasMatch(home) || home.isEmpty ? 'Stop' : 'Go back to $home';
+  }
+
+  /// What the engine calls the stash with your changes from before the search.
+  static const _aside = 'Before looking for what broke';
+
+  Message? _stashFor(Problem p, String action, VoidCallback again) => p.kind != ProblemKind.localChanges ? null : Message(p.message, detail: p.detail, action: action, onAction: again, trouble: true);
+
+  /// Looks for the commit that broke something, between one that works and one that doesn't.
+  Future<void> startHunt(String works, String broken, {bool stashFirst = false}) async {
+    if (_stuck()) return;
+    await _run('Looking for what broke', () async {
+      await session.startHunt(works: works, broken: broken, stashFirst: stashFirst);
+      stopAmending();
+      selected = null;
+      place = Place.history;
+      await refresh();
+      if (stashFirst) say(const Message('Your changes are stashed until this is done'));
+    }, instead: (p) => _stashFor(p, 'Stash and go on', () => startHunt(works, broken, stashFirst: true)));
+  }
+
+  /// Says what you found out about a commit, and goes to the next one to try.
+  Future<void> markHunt(String id, HuntMark mark, {bool stashFirst = false}) => _run('Going to the next commit', () async {
+    await session.markHunt(id: id, mark: mark, stashFirst: stashFirst);
+    selected = null;
+    await refresh();
+    if (hunt?.found case final found?) select(found);
+  }, instead: (p) => _stashFor(p, 'Stash and go on', () => markHunt(id, mark, stashFirst: true)));
+
+  Future<void> backHunt() => _run('Taking it back', () async {
+    await session.backHunt();
+    selected = null;
+    await refresh();
+  });
+
+  /// Ends the search and goes back to where it began.
+  Future<void> stopHunt({bool stashFirst = false}) => _run('Going back', () async {
+    final found = hunt?.found;
+    await session.stopHunt(stashFirst: stashFirst);
+    selected = found;
+    await refresh();
+    final mine = state.stashes.where((s) => s.name == _aside).firstOrNull;
+    say(mine == null ? Message('Back on $hereName') : Message('Back on $hereName. Your changes are still stashed', action: 'Bring them back', onAction: () => unstash(mine)));
+  }, instead: (p) => _stashFor(p, 'Stash and go back', () => stopHunt(stashFirst: true)));
 
   /// What moving the branch to a commit would mean, or nothing when that can't be found out.
   Future<SpanInfo?> span(String id) async {
@@ -1083,6 +1359,7 @@ class Desk extends ChangeNotifier {
   Future<void> merge(BranchInfo b) async {
     if (_stuck()) return;
     await _run('Merging ${shortName(b)} into $hereName', () async {
+      await _bring(b.name);
       final how = await session.merge(name: b.name, remoteOnly: b.remoteOnly);
       await _joined(how, done: 'Merged ${shortName(b)} into $hereName', nothing: '${shortName(b)} is already in $hereName');
     });
@@ -1092,7 +1369,7 @@ class Desk extends ChangeNotifier {
     if (_stuck()) return;
     await _run('Cherry-picking', () async {
       await _joined(
-        await session.cherryPick(id: c.id),
+        await _bring(c.id).then((_) => session.cherryPick(id: c.id)),
         done: 'Cherry-picked onto $hereName',
         nothing: '$hereName already has those changes',
       );
@@ -1506,7 +1783,7 @@ class Desk extends ChangeNotifier {
   String? busy;
 
   /// Work with a server, which the button at the top shows, with how far it is.
-  bool get talking => const {'Pushing', 'Fetching', 'Pulling', 'Deleting'}.contains(busy);
+  bool get talking => const {'Pushing', 'Fetching', 'Pulling', 'Deleting', 'Downloading', 'Updating'}.contains(busy);
 
   /// You asked for another look.
   bool looking = false;
@@ -1522,6 +1799,10 @@ class Desk extends ChangeNotifier {
   double get progress => session.progress();
 
   bool _stuck() {
+    if (hunt != null) {
+      say(Message('You\'re still looking for what broke', action: goHome, onAction: stopHunt));
+      return true;
+    }
     if (!merging) return false;
     say(Message('Finish or cancel the ${underwayWord(state.underway)} first', action: 'Show it', onAction: () => goTo(Place.merge)));
     return true;
@@ -1578,5 +1859,6 @@ String underwayWord(Underway? u) => switch (u) {
   Underway.revert => 'revert',
   Underway.rebase => 'rebase',
   Underway.cleanUp => 'clean-up',
+  Underway.bisect => 'search',
   _ => 'work',
 };

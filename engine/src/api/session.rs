@@ -10,7 +10,7 @@ use gix::ObjectId;
 use super::types::*;
 use crate::far::link::{self, Far, Seen, Snag};
 use crate::far::wire::Nudge;
-use crate::git::{branches, cli::Stop, commit, compare, conflict, diff, files, gone, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, Fault, FaultKind};
+use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, files, gone, history::History, lines, ops, parts, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, trees, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -88,6 +88,8 @@ impl Look {
             commits: self.history.graph.len() as u32,
             complete: self.history.graph.complete,
             widest: self.history.graph.widest as u32,
+            parts: s.parts,
+            big: s.big,
         }
     }
 
@@ -530,6 +532,259 @@ impl Session {
         let commit = |c: gone::Gone| BareCommit { id: c.id.to_string(), you: look.history.is_you(&c.email), title: c.title, author: c.author, time: c.time };
         let line = |l: gone::Line| GoneLine { why: l.why.into(), branch: l.branch, left: l.left, commits: l.commits.into_iter().map(commit).collect(), count: l.count };
         Ok(gone::find(&self.repo, deep)?.into_iter().map(line).collect())
+    }
+
+    /// The latest steps you took, or those of a branch.
+    pub fn been(&self, look: &Look, branch: Option<String>, most: u32) -> Result<BeenInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.been(look, branch, most);
+        }
+        let (steps, more) = been::steps(&self.repo, branch.as_deref(), most as usize)?;
+        let step = |s: been::Step| BeenStep {
+            commit: BareCommit { id: s.id.to_string(), you: look.history.is_you(&s.email), title: s.title, author: s.author, time: s.time },
+            before: s.before.map(|id| id.to_string()),
+            time: s.time,
+            what: s.what.into(),
+            name: s.name,
+            from: s.from,
+        };
+        Ok(BeenInfo { steps: steps.into_iter().map(step).collect(), more })
+    }
+
+    /// Where the search for a broken commit stands, if there is one.
+    pub fn hunt(&self, look: &Look) -> Result<Option<HuntInfo>, Problem> {
+        if let Some(far) = &self.far {
+            return far.hunt(look);
+        }
+        let Some(h) = bisect::read(&self.repo)? else { return Ok(None) };
+        let mut rows: Vec<u32> = bisect::suspects(&self.repo, &h)?.iter().filter_map(|id| look.history.graph.row(id)).collect();
+        rows.sort_unstable();
+        let (one, all) = (|id: Option<ObjectId>| id.map(|id| id.to_string()), |ids: &[ObjectId]| ids.iter().map(ToString::to_string).collect());
+        let (works, skipped, either) = (all(&h.works), all(&h.skipped), all(&h.either));
+        Ok(Some(HuntInfo { broken: one(h.broken), works, skipped, at: one(h.at), left: h.left, steps: h.steps, found: one(h.found), either, home: h.home, back: h.back, rows }))
+    }
+
+    /// Looks for the commit that broke something, between one that works and one that doesn't.
+    pub fn start_hunt(&self, works: String, broken: String, stash_first: bool) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.start_hunt(works, broken, stash_first);
+        }
+        let _turn = self.turn();
+        Ok(bisect::start(&self.repo, id_of(&works)?, id_of(&broken)?, stash_first)?)
+    }
+
+    /// Says what you found out about a commit, and goes to the next one to try.
+    pub fn mark_hunt(&self, id: String, mark: HuntMark, stash_first: bool) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.mark_hunt(id, mark, stash_first);
+        }
+        let _turn = self.turn();
+        Ok(bisect::mark(&self.repo, id_of(&id)?, mark.into(), stash_first)?)
+    }
+
+    /// Takes the last answer back.
+    pub fn back_hunt(&self) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.back_hunt();
+        }
+        let _turn = self.turn();
+        Ok(bisect::back(&self.repo)?)
+    }
+
+    /// Ends the search and goes back to where it began.
+    pub fn stop_hunt(&self, stash_first: bool) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.stop_hunt(stash_first);
+        }
+        let _turn = self.turn();
+        Ok(bisect::stop(&self.repo, stash_first)?)
+    }
+
+    /// The repositories inside this one and how they are.
+    pub fn parts(&self) -> Result<Vec<PartInfo>, Problem> {
+        if let Some(far) = &self.far {
+            return far.parts();
+        }
+        let id = |id: Option<ObjectId>| id.map(|id| id.to_string());
+        let one = |p: parts::Part| PartInfo {
+            path: p.path,
+            url: p.url,
+            wanted: id(p.wanted),
+            at: id(p.at),
+            branch: p.branch,
+            known: p.known,
+            ahead: p.ahead,
+            behind: p.behind,
+            loose: p.loose,
+            changed: p.changed,
+        };
+        Ok(parts::list(&self.repo)?.into_iter().map(one).collect())
+    }
+
+    /// Downloads submodules, or moves them to the commits that belong here. Returns the branches that keep your commits.
+    pub fn update_parts(&self, paths: Vec<String>) -> Result<Vec<KeptPart>, Problem> {
+        if let Some(far) = &self.far {
+            return far.update_parts(paths);
+        }
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(parts::update(&self.repo, &paths, &stop, |p| self.step(p))?.into_iter().map(|k| KeptPart { path: k.path, branch: k.branch }).collect())
+    }
+
+    /// The big files that are kept in LFS.
+    pub fn big(&self) -> Result<BigInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.big();
+        }
+        let a = big::read(&self.repo)?;
+        let files = a.files.into_iter().map(|f| BigFile { path: f.path, size: f.size as i64, here: f.here }).collect();
+        Ok(BigInfo { installed: a.installed, files, kinds: a.kinds.into_iter().map(|k| BigKind { pattern: k.pattern, lockable: k.lockable }).collect() })
+    }
+
+    /// Those that weren't downloaded.
+    pub fn big_missing(&self) -> Result<Vec<BigFile>, Problem> {
+        if let Some(far) = &self.far {
+            return far.big_missing();
+        }
+        Ok(big::files(&self.repo)?.into_iter().filter(|f| !f.here).map(|f| BigFile { path: f.path, size: f.size as i64, here: f.here }).collect())
+    }
+
+    /// Keeps files of a kind in LFS from now on.
+    pub fn track_big(&self, pattern: String) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.track_big(pattern);
+        }
+        let _turn = self.turn();
+        Ok(big::track(&self.repo, &pattern)?)
+    }
+
+    /// Goes back to keeping them in the commits.
+    pub fn untrack_big(&self, pattern: String) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.untrack_big(pattern);
+        }
+        let _turn = self.turn();
+        Ok(big::untrack(&self.repo, &pattern)?)
+    }
+
+    /// Downloads these big files, or all that are missing.
+    pub fn download_big(&self, paths: Vec<String>) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.download_big(paths);
+        }
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(big::download(&self.repo, &paths, &stop, |p| self.step(p))?)
+    }
+
+    /// Downloads the big files a commit needs before you go there.
+    pub fn bring_big(&self, rev: String) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.bring_big(rev);
+        }
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(big::bring(&self.repo, &rev, &stop, |p| self.step(p))?)
+    }
+
+    /// Finds out what [`Session::clear_big`] would delete.
+    pub fn old_big(&self) -> Result<BigOld, Problem> {
+        if let Some(far) = &self.far {
+            return far.old_big();
+        }
+        let old = big::old(&self.repo)?;
+        Ok(BigOld { count: old.count, size: old.size })
+    }
+
+    /// Deletes old versions here that the server has.
+    pub fn clear_big(&self) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.clear_big();
+        }
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(big::clear(&self.repo, &stop, |p| self.step(p))?)
+    }
+
+    /// Which files are locked on the server.
+    pub fn big_locks(&self) -> Result<Vec<BigLock>, Problem> {
+        if let Some(far) = &self.far {
+            return far.big_locks();
+        }
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(big::locks(&self.repo, &stop)?.into_iter().map(|l| BigLock { path: l.path, owner: l.owner, id: l.id, yours: l.yours }).collect())
+    }
+
+    /// Tells everyone that you're changing a file.
+    pub fn lock_big(&self, path: String) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.lock_big(path);
+        }
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(big::lock(&self.repo, &path, &stop)?)
+    }
+
+    /// Lets others change it again.
+    pub fn unlock_big(&self, id: String, force: bool) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.unlock_big(id, force);
+        }
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(big::unlock(&self.repo, &id, force, &stop)?)
+    }
+
+    /// The folders of this repository.
+    pub fn trees(&self) -> Result<Vec<TreeInfo>, Problem> {
+        if let Some(far) = &self.far {
+            return far.trees().map(|all| far.nearer(all));
+        }
+        let all = trees::list(&self.repo)?.into_iter().map(|t| TreeInfo {
+            near: Some(t.path.clone()),
+            path: t.path,
+            branch: t.branch,
+            id: t.id.map(|id| id.to_string()),
+            main: t.main,
+            here: t.here,
+            locked: t.locked.is_some(),
+            gone: t.gone,
+        });
+        Ok(all.collect())
+    }
+
+    /// Finds out what would be lost with a folder.
+    pub fn tree_stake(&self, path: String) -> Result<TreeStake, Problem> {
+        if let Some(far) = &self.far {
+            return far.tree_stake(path);
+        }
+        let s = trees::stake(&self.repo, &path)?;
+        Ok(TreeStake { changed: s.changed, loose: s.loose, doing: s.doing, nested: s.nested })
+    }
+
+    /// Makes a folder with a branch in it, which may be a new one. Returns the folder.
+    pub fn add_tree(&self, branch: String, remote_only: bool, fresh: bool, path: String) -> Result<String, Problem> {
+        if let Some(far) = &self.far {
+            let (from_there, near) = far.farther(&path)?;
+            return far.add_tree(branch, remote_only, fresh, from_there).map(|_| near);
+        }
+        let _turn = self.turn();
+        let start = match (remote_only, fresh) {
+            (_, true) => trees::Start::New(&branch),
+            (true, _) => trees::Start::Remote(&branch),
+            _ => trees::Start::Branch(&branch),
+        };
+        Ok(trees::add(&self.repo, start, &path)?)
+    }
+
+    /// Removes a folder. Changes in it are stashed first, or lost, or else they keep it from going. Says whether there is a stash.
+    pub fn remove_tree(&self, path: String, stash: bool, lose: bool) -> Result<bool, Problem> {
+        if let Some(far) = &self.far {
+            return far.remove_tree(path, stash, lose);
+        }
+        let _turn = self.turn();
+        Ok(trees::remove(&self.repo, &path, stash, lose)?.is_some())
     }
 
     /// Puts a deleted stash back on the list.

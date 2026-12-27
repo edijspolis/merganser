@@ -13,9 +13,9 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use super::mount::{self, Spot};
 use super::wire::{pack, receive, send, unpack, version, LookPack, Nudge, Opened, Reply, Say};
-use crate::api::types::{DeletedInfo, Problem, ProblemKind, RepoState};
+use crate::api::types::{DeletedInfo, Problem, ProblemKind, RepoState, TreeInfo};
 use crate::git::history::{History, Known};
-use crate::git::{ops, Fault, FaultKind};
+use crate::git::{ops, trees, Fault, FaultKind};
 
 /// How long a connection may take, with the program to be sent first.
 const PATIENCE: Duration = Duration::from_secs(120);
@@ -439,6 +439,29 @@ pub fn open(path: &Path) -> Option<Result<Far, Snag>> {
 }
 
 impl Far {
+    /// Says where folders over there are here. The one that is open is known at both ends.
+    pub fn nearer(&self, mut all: Vec<TreeInfo>) -> Vec<TreeInfo> {
+        let root = all.iter().find(|t| t.here).map(|t| PathBuf::from(&t.path));
+        for t in &mut all {
+            let near = root.as_ref().map(|r| trees::tidy(&self.root.join(trees::between(r, Path::new(&t.path)))));
+            t.near = near.filter(|n| self.has(n)).map(|n| n.to_string_lossy().into_owned());
+        }
+        all
+    }
+
+    /// The way from the repository to a folder on the same server, and that folder.
+    pub fn farther(&self, path: &str) -> Result<(String, String), Problem> {
+        let near = trees::tidy(&self.root.join(path.trim()));
+        if !self.has(&near) {
+            return Err(Fault::other(format!("Choose a folder on {}, where the repository is.", mount::short(&self.spot.host))).into());
+        }
+        Ok((trees::between(&self.root, &near).to_string_lossy().into_owned(), near.to_string_lossy().into_owned()))
+    }
+
+    fn has(&self, near: &Path) -> bool {
+        mount::find(near).is_some_and(|s| s.host == self.spot.host)
+    }
+
     fn begin(&self, link: &Arc<Link>) -> Result<Opened, Problem> {
         // steps to undo are numbered from here on, so that those of an earlier connection fit nothing
         let epoch = self.epoch.fetch_add(1, Ordering::Relaxed);

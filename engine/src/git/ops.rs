@@ -9,8 +9,8 @@ use gix::ObjectId;
 use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
-use super::repo::{doing, Repo};
-use super::{branches, keys, lines, remotes, stashes, tags, Fault, FaultKind, Outcome};
+use super::repo::{doing, Doing, Repo};
+use super::{branches, keys, lines, remotes, stashes, tags, trees, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +76,7 @@ impl Repo {
     pub(super) fn nothing_under_way(&self) -> Outcome<()> {
         match doing(&self.gix()?) {
             None => Ok(()),
+            Some(Doing::Bisect) => Err(Fault::new(FaultKind::Unfinished, "Stop looking for the broken commit first.")),
             Some(_) => Err(Fault::new(FaultKind::Unfinished, "Finish or cancel what is under way first.")),
         }
     }
@@ -364,6 +365,7 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
             if repo.head(&repo.gix()?)?.branch.as_deref() == Some(name) {
                 return Err(Fault::new(FaultKind::Stale, format!("You're on {name} now, so this can't be undone here any more.")));
             }
+            trees::only_here(repo, name)?;
             let [from, to] = [from, to].map(ToString::to_string);
             cli::done(git(&repo.root).args(["update-ref", "-m", "undo pull", &format!("refs/heads/{name}"), &from, &to]), None)
                 .map_err(|f| Fault { kind: FaultKind::Stale, message: format!("{name} has moved on, so this can't be undone here any more."), ..f })?;
@@ -571,6 +573,9 @@ pub(super) fn progress(step: &str) -> Option<f64> {
         ("Writing objects", 0.10, 0.95),
         ("Resolving deltas", 0.80, 0.95),
         ("Updating files", 0.95, 1.0),
+        ("Downloading LFS objects", 0.0, 1.0),
+        ("Uploading LFS objects", 0.0, 0.95),
+        ("Filtering content", 0.95, 1.0),
     ]
     .iter()
     .find(|(name, ..)| step.contains(name))

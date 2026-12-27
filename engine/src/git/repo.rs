@@ -64,6 +64,8 @@ pub struct Branch {
     pub merged: bool,
     /// Too old to be drawn, so nothing is known about its commits.
     pub hidden: bool,
+    /// Another folder of this repository where it is open.
+    pub elsewhere: Option<String>,
     /// The branch on the server that can go when this one goes, because nothing else needs it.
     pub server: Option<String>,
 }
@@ -76,6 +78,8 @@ pub enum Doing {
     Rebase,
     /// A rebase that puts commits of this branch in order.
     CleanUp,
+    /// The search for the commit that broke something.
+    Bisect,
     Other,
 }
 
@@ -88,6 +92,10 @@ pub struct Snapshot {
     /// The newest commits of this branch that no server has, down to the first merge.
     pub loose: Vec<ObjectId>,
     pub doing: Option<Doing>,
+    /// There are submodules.
+    pub parts: bool,
+    /// Big files are kept in LFS.
+    pub big: bool,
     /// Changes put aside, newest first.
     pub stashes: Vec<Stash>,
     /// Branches too old to be drawn.
@@ -162,7 +170,10 @@ impl Repo {
                 (p, m.len(), m.modified().ok()).hash(&mut h);
             }
         };
-        ["HEAD", "index", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"].iter().for_each(|n| stamp(&self.git_dir.join(n)));
+        ["HEAD", "index", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_START", "BISECT_LOG"].iter().for_each(|n| stamp(&self.git_dir.join(n)));
+        // what the other folders have open
+        let others = std::fs::read_dir(self.common_dir.join("worktrees")).into_iter().flatten().flatten();
+        others.for_each(|e| stamp(&e.path().join("HEAD")));
         ["packed-refs", "config", "logs/refs/stash"].iter().for_each(|n| stamp(&self.common_dir.join(n)));
         let mut todo = vec![self.common_dir.join("refs")];
         while let Some(dir) = todo.pop() {
@@ -320,6 +331,7 @@ impl Repo {
             own.take(super::tidy::MOST).map(|r| graph.ids[r as usize]).collect()
         });
         let mut branches = Vec::new();
+        let open = super::trees::elsewhere(self);
         for (t, drawn) in shown.iter().map(|t| (t, true)).chain(hidden.iter().map(|t| (t, false))) {
             let up = ups.get(&t.name).filter(|_| !t.remote);
             let tracked = t.remote && followers.contains_key(t.name.as_str());
@@ -359,6 +371,7 @@ impl Repo {
                 fresh: row.map_or(0, |r| graph.count_beyond(r, &mine)),
                 merged: !is_main(t) && row.is_some_and(|r| done.get(r)),
                 hidden: !drawn && row.is_none(),
+                elsewhere: open.get(&t.name).filter(|_| !t.remote).cloned(),
                 server: if t.remote { Some(t.name.clone()) } else { up.cloned() }
                     .filter(|s| main.as_ref() != Some(&bare(s)) && !is_main(t) && followers.get(s.as_str()).is_none_or(|n| *n == 1)),
             });
@@ -370,7 +383,7 @@ impl Repo {
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(history.clone());
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
-        Ok(Snapshot { head, branches, remote, remotes, loose, doing: doing(&repo), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, tags: tags.len() as u32, history })
+        Ok(Snapshot { head, branches, remote, remotes, loose, doing: doing(&repo), parts: super::parts::any(self), big: super::big::any(self), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, tags: tags.len() as u32, history })
     }
 
     /// The commits that were amended on a branch, as they were before, and where it was right before each rebase.
@@ -407,6 +420,7 @@ pub fn doing(repo: &gix::Repository) -> Option<Doing> {
         Revert | RevertSequence => Doing::Revert,
         RebaseInteractive if repo.git_dir().join(super::tidy::SIGN).exists() => Doing::CleanUp,
         Rebase | RebaseInteractive | ApplyMailboxRebase => Doing::Rebase,
+        Bisect => Doing::Bisect,
         _ => Doing::Other,
     })
 }

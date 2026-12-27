@@ -18,7 +18,10 @@ import '../model/forge.dart' show Checks;
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'branches.dart';
+import 'big.dart';
 import 'checks.dart';
+import 'hunt.dart';
+import 'parts.dart';
 import 'signature.dart';
 
 /// The history of a repository as a river, with your duck on it.
@@ -38,6 +41,16 @@ class HistoryScreen extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         BranchPills(shell: shell, desk: desk, list: list, filter: filter),
+        if (desk.hunt != null)
+          HuntBar(
+            desk: desk,
+            onShow: (id) {
+              desk.select(id);
+              list.currentState?.reveal(id);
+            },
+          ),
+        if (desk.partsDue.isNotEmpty && !desk.settling) PartsBar(shell: shell, desk: desk),
+        if (desk.bigDue.isNotEmpty && !desk.settling) BigBar(shell: shell, desk: desk),
         // the newest commits are there at once, and the rest of the river follows
         FlowLine(on: !desk.state.complete, height: 3),
         Expanded(
@@ -230,6 +243,7 @@ class BranchPills extends StatelessWidget {
   void _menu(BuildContext context, BranchInfo b, {Offset? at}) {
     final edge = (list.currentContext?.findRenderObject() as RenderBox?)?.size.width;
     final entries = branchMenu(
+      context,
       shell,
       desk,
       b,
@@ -600,7 +614,8 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
                           lanesNow: () => _lanes,
                           selected: i == selected,
                           ringed: i == selected && _focused && FocusManager.instance.highlightMode == FocusHighlightMode.traditional && _byKeys,
-                          faded: !desk.matches(i),
+                          faded: !desk.matches(i) || desk.ruledOut(i),
+                          mark: desk.markOf(desk.row(i).id),
                           onTap: () {
                             _byKeys = false;
                             _focus.requestFocus();
@@ -653,11 +668,24 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
 }
 
 class _Row extends StatefulWidget {
-  const _Row(this.commit, {required this.sign, required this.lanes, required this.lanesNow, required this.selected, required this.ringed, required this.faded, required this.onTap});
+  const _Row(
+    this.commit, {
+    required this.sign,
+    required this.mark,
+    required this.lanes,
+    required this.lanesNow,
+    required this.selected,
+    required this.ringed,
+    required this.faded,
+    required this.onTap,
+  });
   final CommitRow commit;
 
   /// What came of checking its signature, if it has one and that is done.
   final SignState? sign;
+
+  /// What you found out about it while looking for what broke.
+  final HuntMark? mark;
   final Listenable lanes;
   final Lanes Function() lanesNow;
   final bool selected, ringed, faded;
@@ -739,6 +767,7 @@ class _RowState extends State<_Row> {
       child: Row(
         children: [
           Expanded(child: text),
+          if (widget.mark case final m?) ...[const SizedBox(width: 12), Tip(HuntSign.word(m), child: HuntSign(m, onPaper: on))],
           if (c.signed != null) ...[const SizedBox(width: 12), Tip(signWord(widget.sign), child: SignMark(widget.sign, onPaper: on))],
           if (MediaQuery.sizeOf(context).width > 1180) ...[const SizedBox(width: 16), Text(hash, style: Type.mono(13, color: dim))],
         ],
@@ -747,7 +776,8 @@ class _RowState extends State<_Row> {
     return Semantics(
       button: true,
       selected: on,
-      label: '${c.summary}, $who, $when${c.signed == null ? '' : ', ${signWord(widget.sign)}'}${c.refs.isEmpty ? '' : ', ${c.refs.map((r) => r.name).join(', ')}'}',
+      label:
+          '${c.summary}, $who, $when${c.signed == null ? '' : ', ${signWord(widget.sign)}'}${widget.mark == null ? '' : ', ${HuntSign.word(widget.mark!)}'}${c.refs.isEmpty ? '' : ', ${c.refs.map((r) => r.name).join(', ')}'}',
       excludeSemantics: true,
       onTap: widget.onTap,
       child: MouseRegion(

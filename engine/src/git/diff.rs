@@ -12,7 +12,7 @@ use super::fault::unreadable;
 use super::history::History;
 use super::lex::{Lang, State};
 use super::signs::{self, SignKind};
-use super::{words, Outcome};
+use super::{big, parts, words, Outcome};
 
 /// Unchanged lines shown around a change.
 const CONTEXT: u32 = 3;
@@ -91,6 +91,8 @@ pub struct FileDiff {
     pub picture: bool,
     /// Changes when the diff does.
     pub stamp: u64,
+    /// What a submodule gained and lost.
+    pub part: Option<parts::Move>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -417,7 +419,7 @@ pub const ONLY_SPACES: &str = "Only spaces changed.";
 
 /// Puts a diff together from two whole files.
 pub fn whole(path: String, old_path: Option<String>, kind: ChangeKind, old: Option<Vec<u8>>, new: Option<Vec<u8>>, all: bool, loose: bool) -> FileDiff {
-    let mut out = FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: blocked(old.as_deref(), new.as_deref()), picture: false, stamp: 0 };
+    let mut out = FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: blocked(old.as_deref(), new.as_deref()), picture: false, stamp: 0, part: None };
     if out.note.is_none() {
         let how = if loose { compare_loose } else { compare };
         let hunks = how(old.as_deref().unwrap_or_default(), new.as_deref().unwrap_or_default());
@@ -510,7 +512,7 @@ pub fn tally(repo: &gix::Repository, files: &mut [Pair]) {
                 for f in part.iter_mut().filter(|f| f.sum.kind != ChangeKind::Submodule) {
                     let (Ok(old), Ok(new)) = (blob(&repo, f.old), blob(&repo, f.new)) else { continue };
                     let (old, new) = (old.unwrap_or_default(), new.unwrap_or_default());
-                    if is_binary(&old) || is_binary(&new) || old.len().max(new.len()) > HUGE {
+                    if big::pointer(&old).is_some() || big::pointer(&new).is_some() || is_binary(&old) || is_binary(&new) || old.len().max(new.len()) > HUGE {
                         f.sum.binary = true;
                     } else {
                         (f.sum.added, f.sum.removed) = count(&old, &new);
@@ -556,15 +558,30 @@ pub fn in_commit(repo: &gix::Repository, id: ObjectId, path: &str, all: bool, lo
     of_pair(repo, &pair, all, loose)
 }
 
+/// Says how a submodule changed.
+pub fn part_note(old: Option<ObjectId>, new: Option<ObjectId>) -> String {
+    let short = |id: ObjectId| id.to_hex_with_len(7).to_string();
+    match (old, new) {
+        (None, Some(new)) => format!("Another repository inside this one, at {}.", short(new)),
+        (Some(old), None) => format!("There was another repository here, at {}.", short(old)),
+        (Some(old), Some(new)) if old != new => format!("Another repository inside this one. It moved from {} to {}.", short(old), short(new)),
+        _ => "Another repository inside this one.".into(),
+    }
+}
+
 /// The lines of one changed file.
 pub fn of_pair(repo: &gix::Repository, pair: &Pair, all: bool, loose: bool) -> Outcome<FileDiff> {
     let FileSum { path, old_path, kind, .. } = pair.sum.clone();
     if kind == ChangeKind::Submodule {
-        let short = |id: Option<ObjectId>| id.map_or("nothing".to_string(), |i| i.to_hex_with_len(7).to_string());
-        let note = format!("Points to another repository, from {} to {}.", short(pair.old), short(pair.new));
-        return Ok(FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: Some(note), picture: false, stamp: 0 });
+        let part = repo.workdir().and_then(|root| parts::between(root, &path, pair.old, pair.new));
+        let note = Some(part_note(pair.old, pair.new));
+        return Ok(FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note, picture: false, stamp: 0, part });
     }
-    Ok(whole(path, old_path, kind, blob(repo, pair.old)?, blob(repo, pair.new)?, all, loose))
+    let (old, new) = (blob(repo, pair.old)?, blob(repo, pair.new)?);
+    if let Some((note, picture)) = big::told(repo, old.as_deref(), new.as_deref()) {
+        return Ok(FileDiff { path, old_path, kind, lines: Vec::new(), hidden: 0, widest: 0, note: Some(note), picture: picture.is_some(), stamp: picture.unwrap_or_default(), part: None });
+    }
+    Ok(whole(path, old_path, kind, old, new, all, loose))
 }
 
 /// A file before and after a commit.
@@ -574,7 +591,7 @@ pub fn versions(repo: &gix::Repository, id: ObjectId, path: &str) -> Outcome<Ver
 }
 
 pub fn both(repo: &gix::Repository, pair: &Pair) -> Outcome<Versions> {
-    Ok((blob(repo, pair.old)?, blob(repo, pair.new)?))
+    Ok(big::full(repo, (blob(repo, pair.old)?, blob(repo, pair.new)?)))
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
+import 'parts.dart';
 import 'file_sheet.dart';
 import 'stashes.dart';
 
@@ -115,6 +116,12 @@ String _kind(FileInfo f) => switch (f.state) {
   FileState.conflict => 'conflict',
 };
 
+/// `*.psd` for a file of that kind.
+String? _ending(String path) {
+  final name = baseName(path), dot = name.lastIndexOf('.');
+  return dot < 1 || dot == name.length - 1 ? null : '*${name.substring(dot)}';
+}
+
 /// Whether changes to it can be taken back here. A repository inside this one looks after itself.
 bool canDiscard(FileInfo f) => f.state != FileState.submodule;
 
@@ -139,6 +146,9 @@ class _FileRow extends StatelessWidget {
         MenuEntry('History', note: 'The commits that changed this file', onTap: () => showChanged(context, shell, f)),
         if (f.state != FileState.submodule) MenuEntry('Blame', note: 'Who last changed each line', onTap: () => showChanged(context, shell, f, blame: true)),
       ],
+      if (f.state == FileState.new_ && f.binary && _ending(f.path) != null)
+        MenuEntry('Keep ${_ending(f.path)} files in LFS', note: 'For big files that change often', onTap: () => shell.askBigKind(_ending(f.path)!)),
+      if (f.state == FileState.submodule) MenuEntry('Open it', note: 'As a repository of its own', onTap: () => openPart(shell, f.path)),
       if (canDiscard(f)) MenuEntry(discardWord(f), note: 'You can undo this', onTap: () => desk.discard([change])),
       MenuEntry(
         'Copy the path',
@@ -194,7 +204,7 @@ class _FileRow extends StatelessWidget {
                               style: Type.ui(size: 17, weight: FontWeight.w600, color: on ? Ink.ink : Ink.foam),
                             ),
                             Text(
-                              '${folder.isEmpty ? '' : '$folder, '}${_kind(f)}',
+                              '${folder.isEmpty ? '' : '$folder, '}${change.older ? 'older than what belongs here' : _kind(f)}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Type.ui(size: 14, color: on ? Ink.dim : Ink.mist),

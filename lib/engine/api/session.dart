@@ -38,6 +38,14 @@ abstract class Look implements RustOpaqueInterface {
 abstract class Session implements RustOpaqueInterface {
   Future<int> addRemote({required String name, required String url});
 
+  /// Makes a folder with a branch in it, which may be a new one. Returns the folder.
+  Future<String> addTree({
+    required String branch,
+    required bool remoteOnly,
+    required bool fresh,
+    required String path,
+  });
+
   /// Puts a new version in the place of the newest commit, which has to be `last`.
   Future<JoinResult> amend({
     required String last,
@@ -48,6 +56,25 @@ abstract class Session implements RustOpaqueInterface {
   /// Why git runs here, when it should run on the server.
   Problem? apart();
 
+  /// Takes the last answer back.
+  Future<void> backHunt();
+
+  /// The latest steps you took, or those of a branch.
+  Future<BeenInfo> been({
+    required Look look,
+    String? branch,
+    required int most,
+  });
+
+  /// The big files that are kept in LFS.
+  Future<BigInfo> big();
+
+  /// Which files are locked on the server.
+  Future<List<BigLock>> bigLocks();
+
+  /// Those that weren't downloaded.
+  Future<List<BigFile>> bigMissing();
+
   /// Who last changed each line of a file, in the version of a commit or as it is now.
   Future<BlameInfo> blame({
     required Look look,
@@ -55,6 +82,9 @@ abstract class Session implements RustOpaqueInterface {
     String? at,
     required bool all,
   });
+
+  /// Downloads the big files a commit needs before you go there.
+  Future<void> bringBig({required String rev});
 
   /// Puts everything back the way it was before the merge.
   Future<void> cancel();
@@ -75,6 +105,9 @@ abstract class Session implements RustOpaqueInterface {
   Future<JoinResult> cherryPick({required String id});
 
   Future<ClashInfo> clash();
+
+  /// Deletes old versions here that the server has.
+  Future<void> clearBig();
 
   Future<JoinResult> commit({
     required List<TickedFile> files,
@@ -135,6 +168,9 @@ abstract class Session implements RustOpaqueInterface {
     required PlatformInt64 stamp,
   });
 
+  /// Downloads these big files, or all that are missing.
+  Future<void> downloadBig({required List<String> paths});
+
   /// Gives a server another name or other addresses. One that is still the way [`Session::remotes`] shows it stays.
   Future<int> editRemote({
     required String name,
@@ -181,6 +217,12 @@ abstract class Session implements RustOpaqueInterface {
   /// The branch and the commit you're on. Much quicker than a look at everything.
   Future<(String?, String?)> here();
 
+  /// Where the search for a broken commit stands, if there is one.
+  Future<HuntInfo?> hunt({required Look look});
+
+  /// Tells everyone that you're changing a file.
+  Future<void> lockBig({required String path});
+
   /// Looks at branches and history. `limit` 0 means all of it.
   Future<Look> look({required int limit});
 
@@ -189,6 +231,13 @@ abstract class Session implements RustOpaqueInterface {
 
   /// What the server would lose by [`Session::push_over`].
   Future<LostInfo> lost({required Look look});
+
+  /// Says what you found out about a commit, and goes to the next one to try.
+  Future<void> markHunt({
+    required String id,
+    required HuntMark mark,
+    required bool stashFirst,
+  });
 
   Future<JoinResult> merge({required String name, required bool remoteOnly});
 
@@ -214,6 +263,12 @@ abstract class Session implements RustOpaqueInterface {
     required String commit,
     required String message,
   });
+
+  /// Finds out what [`Session::clear_big`] would delete.
+  Future<BigOld> oldBig();
+
+  /// The repositories inside this one and how they are.
+  Future<List<PartInfo>> parts();
 
   String path();
 
@@ -264,6 +319,13 @@ abstract class Session implements RustOpaqueInterface {
   /// Forgets a server. Nothing changes over there.
   Future<int> removeRemote({required String name});
 
+  /// Removes a folder. Changes in it are stashed first, or lost, or else they keep it from going. Says whether there is a stash.
+  Future<bool> removeTree({
+    required String path,
+    required bool stash,
+    required bool lose,
+  });
+
   Future<int> renameBranch({required String name, required String to});
 
   /// Puts a deleted stash back on the list.
@@ -285,6 +347,13 @@ abstract class Session implements RustOpaqueInterface {
 
   /// What would change if the current branch ended at this commit.
   Future<SpanInfo> span({required String id});
+
+  /// Looks for the commit that broke something, between one that works and one that doesn't.
+  Future<void> startHunt({
+    required String works,
+    required String broken,
+    required bool stashFirst,
+  });
 
   /// Puts all changes aside. Nothing comes back when there were none.
   Future<int?> stash({required String message});
@@ -313,6 +382,9 @@ abstract class Session implements RustOpaqueInterface {
   /// Stops [`Session::fetch_quietly`].
   void stopFetchingQuietly();
 
+  /// Ends the search and goes back to where it began.
+  Future<void> stopHunt({required bool stashFirst});
+
   /// Ends what [`Session::file_history`] or [`Session::blame`] is doing.
   Future<void> stopReading();
 
@@ -339,10 +411,28 @@ abstract class Session implements RustOpaqueInterface {
     required bool stashFirst,
   });
 
+  /// Keeps files of a kind in LFS from now on.
+  Future<void> trackBig({required String pattern});
+
+  /// Finds out what would be lost with a folder.
+  Future<TreeStake> treeStake({required String path});
+
+  /// The folders of this repository.
+  Future<List<TreeInfo>> trees();
+
   Future<void> undo({required int step});
+
+  /// Lets others change it again.
+  Future<void> unlockBig({required String id, required bool force});
 
   /// Brings a stash back, and can leave a copy on the list. It can only be undone when nothing else was changed.
   Future<int?> unstash({required String id, required bool keep});
+
+  /// Goes back to keeping them in the commits.
+  Future<void> untrackBig({required String pattern});
+
+  /// Downloads submodules, or moves them to the commits that belong here. Returns the branches that keep your commits.
+  Future<List<KeptPart>> updateParts({required List<String> paths});
 
   /// The commit behind one side of a decision.
   Future<WhoSaid?> whoSaid({

@@ -14,12 +14,15 @@ import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'been.dart';
+import 'big.dart';
 import 'branches.dart';
 import 'checks.dart';
 import 'commit_sheet.dart';
 import 'file_sheet.dart';
 import 'history.dart';
 import 'online.dart';
+import 'parts.dart';
 import 'recover.dart';
 import 'remotes.dart';
 import 'requests.dart';
@@ -27,6 +30,7 @@ import 'settings.dart';
 import 'stashes.dart';
 import 'tags.dart';
 import 'tidy.dart';
+import 'trees.dart';
 
 /// Finds commits, branches and things to do.
 Future<void> showFind(BuildContext context, Shell shell, GlobalKey<RiverListState> list) => showPaper(
@@ -140,7 +144,10 @@ class _FindState extends State<_Find> {
           _Item(d.state.remotes.length > 1 ? 'Fetch from all ${d.state.remotes.length} remotes' : 'Fetch from ${d.state.remote}', 'Action', d.fetch),
         if (d.state.remotes.length > 1 && words.isNotEmpty)
           for (final r in d.state.remotes) _Item('Fetch from $r', 'Remote', () => d.fetchRemote(r)),
-        for (final b in others) _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b)),
+        for (final b in others)
+          b.elsewhere == null
+              ? _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b))
+              : _Item('Go to the folder of ${b.name}', 'Branch', () => d.goToFolderOf(b), also: 'switch worktree'),
         for (final b in others) _Item('Merge ${shortName(b)} into ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => d.merge(b)),
         if (d.state.head != null && !d.merging) _Item('Amend the last commit', 'Action', d.startAmending, also: 'edit change message'),
         if (d.info case final c? when words.isNotEmpty && d.state.branch != null && c.id != d.state.head && !d.merging)
@@ -156,7 +163,26 @@ class _FindState extends State<_Find> {
           _Item('Compare ${d.hereName} with something', 'Action', () => shell.compare?.call(null, now), also: 'diff difference between two branches commits tags'),
           for (final b in others) _Item('Compare ${shortName(b)} with ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => shell.compare?.call(now, Version.branch(b)), also: 'diff difference'),
         ],
-        if (words.isNotEmpty) _Item('Find lost commits', 'Action', () => showRecover(context, shell), also: 'recover restore undo reflog deleted branch stash back missing'),
+        if (words.isNotEmpty) _Item('Find lost commits', 'Action', () => showRecover(context, shell), also: 'recover restore undo deleted branch stash back missing'),
+        if (words.isNotEmpty && d.state.head != null) _Item('Look at where you\'ve been', 'Action', () => showBeen(context, shell), also: 'reflog steps back history of head'),
+        if (words.isNotEmpty && d.state.head != null) _Item('Look at the folders of this repository', 'Action', () => showTrees(context, shell), also: 'worktree worktrees list branch folder'),
+        if (words.isNotEmpty)
+          for (final b in others)
+            if (b.elsewhere == null) _Item('Open ${shortName(b)} in its own folder', b.remoteOnly ? b.name : 'Branch', () => shell.askTree(b), also: 'worktree new folder'),
+        if (d.parts.isNotEmpty) ...[
+          if (d.partsDue.isNotEmpty) _Item('Update ${plural(d.partsDue.length, 'submodule')}', 'Action', () => d.updateParts(d.partsDue), also: 'download pull init'),
+          if (words.isNotEmpty) _Item('Look at ${plural(d.parts.length, 'submodule')}', 'Action', () => showParts(context, shell), also: 'submodules repositories inside'),
+        ],
+        if (d.bigDue.isNotEmpty) _Item('Download ${plural(d.bigDue.length, 'big file')}', 'Action', () => d.downloadBig(const []), also: 'lfs pull'),
+        if (words.isNotEmpty) _Item('Look at big files', 'Action', () => showBig(context, shell), also: 'lfs large storage track lock prune'),
+        if (d.hunt != null) _Item('Stop looking for what broke', 'Action', d.stopHunt, also: 'bisect end reset'),
+        if (d.info case final c? when words.isNotEmpty && d.hunt == null && !d.merging && c.mine && c.id != d.state.head && d.hereVersion != null)
+          _Item(
+            'Find what broke since ${c.short}',
+            c.title,
+            () => shell.askHunt(works: Version.commit(c.id, c.title), broken: d.hereVersion!),
+            also: 'bisect search bug commit',
+          ),
         if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
         if (d.state.head != null) _Item('Tag the last commit', 'Action', shell.askTag, also: 'new create version release'),
         if (d.state.tags > 0 && words.isNotEmpty) _Item('Look at ${plural(d.state.tags, 'tag')}', 'Action', () => showTags(context, shell), also: 'all list tags'),

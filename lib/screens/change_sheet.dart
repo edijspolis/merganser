@@ -12,6 +12,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'changes.dart';
+import 'parts.dart';
 import 'commit_sheet.dart';
 import 'file_sheet.dart';
 import 'pictures.dart';
@@ -243,7 +244,7 @@ class _ChangeSheetState extends State<ChangeSheet> {
   }
 
   List<Widget> _lines(ChangeInfo change, DiffInfo diff, bool split) {
-    if (diff.note case final note?) {
+    if (diff.note != null) {
       return [
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(40, 14, 40, 0),
@@ -253,7 +254,24 @@ class _ChangeSheetState extends State<ChangeSheet> {
                     diff: diff,
                     load: () => desk.session.changePictures(file: change.file),
                   )
-                : Text(note, style: Type.ui(color: Ink.dim)),
+                : change.file.state == FileState.submodule
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      DiffNote(diff),
+                      const SizedBox(height: 18),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          PaperButton('Open it', onTap: () => openPart(widget.shell, change.file.path)),
+                          if (desk.parts.where((p) => p.path == change.file.path && p.at != p.wanted).firstOrNull case final part?)
+                            PaperButton('Move it to the commit that belongs here', onTap: desk.busy != null ? null : () => desk.updateParts([part])),
+                        ],
+                      ),
+                    ],
+                  )
+                : DiffNote(diff),
           ),
         ),
       ];

@@ -1,3 +1,6 @@
+pub mod been;
+pub mod big;
+pub mod bisect;
 pub mod branches;
 pub mod cli;
 pub mod commit;
@@ -14,6 +17,7 @@ pub mod lex;
 pub mod library;
 pub mod lines;
 pub mod ops;
+pub mod parts;
 pub mod remotes;
 pub mod repo;
 pub mod sample;
@@ -22,6 +26,7 @@ pub mod stashes;
 pub mod status;
 pub mod tags;
 pub mod tidy;
+pub mod trees;
 pub mod words;
 
 pub use fault::{Fault, FaultKind, Outcome};

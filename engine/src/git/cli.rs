@@ -42,6 +42,8 @@ fn plain(dir: &Path) -> Command {
     c.current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
+        // a big file that can't be downloaded shouldn't leave git halfway
+        .env("GIT_LFS_SKIP_DOWNLOAD_ERRORS", "1")
         .env("GIT_EDITOR", "true")
         .env("LANGUAGE", "en")
         .stdin(Stdio::null())
@@ -151,7 +153,9 @@ impl Stop {
         if let Some(child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             // asked nicely, git clears its half finished files away
             #[cfg(unix)]
-            let _ = Command::new("kill").arg(child.id().to_string()).status();
+            if let Some(group) = rustix::process::Pid::from_raw(child.id() as i32) {
+                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::TERM);
+            }
             #[cfg(not(unix))]
             let _ = child.kill();
         }
@@ -163,18 +167,30 @@ impl Stop {
 }
 
 /// Runs a slow command and reports each step it prints, such as `Receiving objects:  45%`.
-pub fn watched(c: &mut Command, stop: &Stop, mut step: impl FnMut(&str)) -> Outcome<Ran> {
+pub fn watched(c: &mut Command, stop: &Stop, step: impl FnMut(&str)) -> Outcome<Ran> {
+    heard(c, stop, false, step)
+}
+
+/// The same for git-lfs, which says how far it is on the normal output.
+pub fn watched_aloud(c: &mut Command, stop: &Stop, step: impl FnMut(&str)) -> Outcome<Ran> {
+    heard(c, stop, true, step)
+}
+
+fn heard(c: &mut Command, stop: &Stop, aloud: bool, mut step: impl FnMut(&str)) -> Outcome<Ran> {
+    // some git commands are scripts, which don't pass on that they should stop, so the whole family is told
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(c, 0);
     let mut child = c.spawn().map_err(missing)?;
-    let mut stdout = child.stdout.take().expect("piped");
-    let stderr = child.stderr.take().expect("piped");
+    let (stdout, stderr) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
+    let (mut quiet, loud): (Box<dyn Read + Send>, Box<dyn Read>) = if aloud { (Box::new(stderr), Box::new(stdout)) } else { (Box::new(stdout), Box::new(stderr)) };
     *stop.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
     if stop.asked() {
         stop.stop(); // asked before there was anything to stop
     }
     let (mut out, mut err) = (Vec::new(), String::new());
     std::thread::scope(|s| {
-        s.spawn(|| stdout.read_to_end(&mut out).ok());
-        let mut lines = BufReader::new(stderr);
+        s.spawn(|| quiet.read_to_end(&mut out).ok());
+        let mut lines = BufReader::new(loud);
         let mut line = Vec::new();
         // progress lines end in a carriage return, so read up to either
         while let Ok(buf) = lines.fill_buf() {
@@ -200,6 +216,9 @@ pub fn watched(c: &mut Command, stop: &Stop, mut step: impl FnMut(&str)) -> Outc
         }
     });
     let mut child = stop.child.lock().unwrap_or_else(|e| e.into_inner()).take().expect("put there above");
+    if aloud {
+        (out, err) = (err.into_bytes(), String::from_utf8_lossy(&out).into_owned());
+    }
     let ran = Ran { code: child.wait()?.code().unwrap_or(-1), out, err };
     if stop.asked() {
         Err(Fault::new(FaultKind::Stopped, "Stopped."))

@@ -278,6 +278,7 @@ class _Repository extends StatelessWidget {
                       Underway.revert => 'A revert',
                       Underway.rebase => 'A rebase',
                       Underway.cleanUp => 'A clean-up of commits',
+                      Underway.bisect => 'A search for a broken commit',
                       _ => 'Something',
                     }} is half finished'
                   : [

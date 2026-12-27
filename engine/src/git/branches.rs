@@ -6,7 +6,7 @@ use gix::ObjectId;
 use super::cli::{self, git, look, Stop};
 use super::ops::{self, Joined, Undo};
 use super::repo::Repo;
-use super::{keys, remotes, stashes, Fault, FaultKind, Outcome};
+use super::{keys, remotes, stashes, trees, Fault, FaultKind, Outcome};
 
 /// A branch that has to go.
 #[derive(Clone, Debug)]
@@ -74,6 +74,9 @@ pub fn delete(repo: &Repo, doomed: &[Doomed], stop: &Stop, mut step: impl FnMut(
         let mut one = || -> Outcome<()> {
             if d.local && at(repo, &format!("refs/heads/{}", d.name))? != Some(d.id) {
                 return Err(Fault::new(FaultKind::Stale, format!("{} changed in the meantime, so it is still there.", d.name)));
+            }
+            if d.local {
+                trees::only_here(repo, &d.name)?;
             }
             if let Some(server) = &d.server {
                 there.extend(delete_there(repo, server, stop)?);

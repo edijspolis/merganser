@@ -1,7 +1,7 @@
 use flutter_rust_bridge::frb;
 use serde::{Deserialize, Serialize};
 
-use crate::git::{commit, conflict, diff, fault, files, gone, history, keys, library, remotes, repo, signs, stashes::Stash, status, tags};
+use crate::git::{been, bisect, commit, conflict, diff, fault, files, gone, history, keys, library, parts, remotes, repo, signs, stashes::Stash, status, tags};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -85,9 +85,10 @@ pub enum Underway {
     Revert,
     Rebase,
     CleanUp,
+    Bisect,
     Other,
 }
-same_names!(repo::Doing, Underway, Merge, CherryPick, Revert, Rebase, CleanUp, Other);
+same_names!(repo::Doing, Underway, Merge, CherryPick, Revert, Rebase, CleanUp, Bisect, Other);
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum FileState {
@@ -168,6 +169,8 @@ pub struct BranchInfo {
     pub merged: bool,
     /// Too old to be drawn, so nothing is known about its commits.
     pub hidden: bool,
+    /// Another folder of this repository where it is open.
+    pub elsewhere: Option<String>,
     /// The branch on the server that can go when this one goes, because nothing else needs it.
     pub server: Option<String>,
 }
@@ -191,6 +194,7 @@ impl From<&repo::Branch> for BranchInfo {
             fresh: b.fresh,
             merged: b.merged,
             hidden: b.hidden,
+            elsewhere: b.elsewhere.clone(),
             server: b.server.clone(),
         }
     }
@@ -359,6 +363,87 @@ pub struct GoneLine {
     pub count: u32,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BeenWhat {
+    Committed,
+    Amended,
+    Switched,
+    Merged,
+    Pulled,
+    Rebased,
+    Tidied,
+    CherryPicked,
+    Reverted,
+    Moved,
+    Undone,
+    Started,
+    Renamed,
+    Cloned,
+    Other,
+}
+same_names!(been::What, BeenWhat, Committed, Amended, Switched, Merged, Pulled, Rebased, Tidied, CherryPicked, Reverted, Moved, Undone, Started, Renamed, Cloned, Other);
+
+/// One step you, or a branch, took.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct BeenStep {
+    /// The commit it led to.
+    pub commit: BareCommit,
+    pub before: Option<String>,
+    pub time: i64,
+    pub what: BeenWhat,
+    /// The branch it was about, or what git wrote down when nothing else is known.
+    pub name: Option<String>,
+    pub from: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct BeenInfo {
+    /// Newest first.
+    pub steps: Vec<BeenStep>,
+    pub more: bool,
+}
+
+/// What you found out about a commit.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HuntMark {
+    Works,
+    Broken,
+    /// It can't be tried.
+    Skip,
+}
+
+impl From<HuntMark> for bisect::Mark {
+    fn from(m: HuntMark) -> Self {
+        match m {
+            HuntMark::Works => bisect::Mark::Works,
+            HuntMark::Broken => bisect::Mark::Broken,
+            HuntMark::Skip => bisect::Mark::Skip,
+        }
+    }
+}
+
+/// The search for the commit that broke something.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct HuntInfo {
+    pub broken: Option<String>,
+    pub works: Vec<String>,
+    pub skipped: Vec<String>,
+    /// The commit to try now.
+    pub at: Option<String>,
+    /// How many commits may still be the one, and about how many more have to be tried.
+    pub left: u32,
+    pub steps: u32,
+    pub found: Option<String>,
+    /// It is one of these, but none of them can be tried.
+    pub either: Vec<String>,
+    /// The branch or commit this began on.
+    pub home: String,
+    /// There is an answer to take back.
+    pub back: bool,
+    /// The rows of the commits that may still be the one, in order.
+    pub rows: Vec<u32>,
+}
+
 /// A commit that no server has.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LooseCommit {
@@ -411,6 +496,10 @@ pub struct RepoState {
     /// Every commit is loaded.
     pub complete: bool,
     pub widest: u32,
+    /// There are submodules.
+    pub parts: bool,
+    /// Big files are kept in LFS.
+    pub big: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -657,6 +746,8 @@ pub struct DiffInfo {
     pub picture: bool,
     /// Changes when the diff does.
     pub stamp: i64,
+    /// What a submodule gained and lost, if that is known.
+    pub moved: Option<PartMove>,
 }
 
 impl From<diff::FileDiff> for DiffInfo {
@@ -671,6 +762,10 @@ impl From<diff::FileDiff> for DiffInfo {
             note: d.note,
             picture: d.picture,
             stamp: d.stamp as i64,
+            moved: d.part.map(|m| {
+                let list = |all: Vec<parts::Told>| all.into_iter().map(|t| PartCommit { id: t.id, title: t.title, author: t.author, time: t.time }).collect();
+                PartMove { came: list(m.came), left: list(m.left), more: m.more }
+            }),
         }
     }
 }
@@ -695,6 +790,8 @@ pub struct ChangeInfo {
     /// Changed lines that aren't staged while others in the file are, counted in the diff with this stamp.
     pub left_out: Vec<u32>,
     pub stamp: i64,
+    /// A submodule that isn't as new as the one that belongs here.
+    pub older: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -705,7 +802,7 @@ pub struct ChangesInfo {
 
 impl From<status::Status> for ChangesInfo {
     fn from(s: status::Status) -> Self {
-        let one = |c: status::Change| ChangeInfo { file: c.sum.into(), staged: c.staged, left_out: c.left_out, stamp: c.stamp as i64 };
+        let one = |c: status::Change| ChangeInfo { file: c.sum.into(), staged: c.staged, left_out: c.left_out, stamp: c.stamp as i64, older: c.older };
         ChangesInfo { changes: s.changes.into_iter().map(one).collect(), clashes: s.clashes }
     }
 }
@@ -872,4 +969,120 @@ impl LineOrigin {
             before_path: before_path.unwrap_or_default(),
         }
     }
+}
+
+/// A folder of the repository, with a branch of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeInfo {
+    /// What git calls it. On a server, that is the folder there.
+    pub path: String,
+    /// The same as it can be opened here, unless there is no way to it.
+    pub near: Option<String>,
+    pub branch: Option<String>,
+    pub id: Option<String>,
+    /// The folder the others came from.
+    pub main: bool,
+    pub here: bool,
+    pub locked: bool,
+    /// The folder isn't there any more.
+    pub gone: bool,
+}
+
+/// What goes when a folder goes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeStake {
+    pub changed: Vec<String>,
+    /// Commits that are on no branch.
+    pub loose: u32,
+    /// A merge or similar isn't finished.
+    pub doing: bool,
+    /// Submodules were downloaded there.
+    pub nested: bool,
+}
+
+/// A commit in a submodule.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartCommit {
+    pub id: String,
+    pub title: String,
+    pub author: String,
+    pub time: i64,
+}
+
+/// What a submodule gained and lost when it went from one commit to another.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartMove {
+    pub came: Vec<PartCommit>,
+    pub left: Vec<PartCommit>,
+    /// Those that aren't listed.
+    pub more: u32,
+}
+
+/// Another repository inside this one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartInfo {
+    pub path: String,
+    pub url: String,
+    /// The commit that belongs here.
+    pub wanted: Option<String>,
+    /// The commit that is here. Nothing, when it wasn't downloaded.
+    pub at: Option<String>,
+    pub branch: Option<String>,
+    /// The commit that belongs here was downloaded.
+    pub known: bool,
+    /// Commits that are here but don't belong here, and the other way round.
+    pub ahead: u32,
+    pub behind: u32,
+    /// Commits that are on no branch.
+    pub loose: u32,
+    /// Files in it were changed.
+    pub changed: bool,
+}
+
+/// A branch that was made in a submodule so that commits don't get lost.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptPart {
+    pub path: String,
+    pub branch: String,
+}
+
+/// A big file that is kept in LFS.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BigFile {
+    pub path: String,
+    pub size: i64,
+    /// The file is in its folder, and not only what points to it.
+    pub here: bool,
+}
+
+/// Files that go into LFS, such as `*.psd`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BigKind {
+    pub pattern: String,
+    /// Whoever wants to change such a file should lock it first.
+    pub lockable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BigInfo {
+    /// Git LFS is there, where git runs.
+    pub installed: bool,
+    pub files: Vec<BigFile>,
+    pub kinds: Vec<BigKind>,
+}
+
+/// Old versions that can be deleted here, because a server has them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BigOld {
+    pub count: u32,
+    pub size: String,
+}
+
+/// A file that someone has locked on the server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BigLock {
+    pub path: String,
+    pub owner: String,
+    pub id: String,
+    pub yours: bool,
 }

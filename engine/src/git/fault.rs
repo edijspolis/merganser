@@ -92,6 +92,12 @@ impl Fault {
             (FaultKind::Busy, "Another git program is working in this repository. Try again when it's done.".into())
         } else if has("Please tell me who you are") || has("empty ident name") || has("unable to auto-detect email") {
             (FaultKind::NoIdentity, "Git doesn't know your name and email yet.".into())
+        } else if has("'lfs' is not a git command") || has("git-lfs: not found") || has("git-lfs: command not found") {
+            return Fault { detail: printed.trim().to_string(), ..super::big::missing() };
+        } else if has("[404]") && has("LFS") || has("Object does not exist on the server") {
+            (FaultKind::Other, "The server doesn't have some of the big files. Whoever committed them may not have pushed them.".into())
+        } else if let Some((branch, folder)) = open_elsewhere(printed) {
+            (FaultKind::Other, format!("{branch} is open in another folder, {folder}."))
         } else if has("not a git repository") {
             (FaultKind::NotARepository, "This folder isn't a git repository.".into())
         } else {
@@ -109,6 +115,13 @@ fn in_the_way(printed: &str) -> String {
         [one] => format!("Your changes to {one} are in the way. Commit or stash them first."),
         [one, rest @ ..] => format!("Your changes to {one} and {} more are in the way. Commit or stash them first.", rest.len()),
     }
+}
+
+/// Reads `'fix' is already checked out at '/home/me/shop-fix'`, which newer versions of git put a little differently.
+fn open_elsewhere(printed: &str) -> Option<(&str, &str)> {
+    let line = printed.lines().find(|l| l.contains(" checked out at '") || l.contains(" used by worktree at '"))?;
+    let mut names = line.split('\'').skip(1).step_by(2);
+    Some((names.next()?.trim_start_matches("refs/heads/"), names.next()?))
 }
 
 fn first_line(printed: &str) -> String {

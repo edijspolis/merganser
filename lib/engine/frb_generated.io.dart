@@ -95,6 +95,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BareCommit dco_decode_bare_commit(dynamic raw);
 
   @protected
+  BeenInfo dco_decode_been_info(dynamic raw);
+
+  @protected
+  BeenStep dco_decode_been_step(dynamic raw);
+
+  @protected
+  BeenWhat dco_decode_been_what(dynamic raw);
+
+  @protected
+  BigFile dco_decode_big_file(dynamic raw);
+
+  @protected
+  BigInfo dco_decode_big_info(dynamic raw);
+
+  @protected
+  BigKind dco_decode_big_kind(dynamic raw);
+
+  @protected
+  BigLock dco_decode_big_lock(dynamic raw);
+
+  @protected
+  BigOld dco_decode_big_old(dynamic raw);
+
+  @protected
   BlameInfo dco_decode_blame_info(dynamic raw);
 
   @protected
@@ -104,7 +128,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileInfo dco_decode_box_autoadd_file_info(dynamic raw);
 
   @protected
+  HuntInfo dco_decode_box_autoadd_hunt_info(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  PartMove dco_decode_box_autoadd_part_move(dynamic raw);
 
   @protected
   Problem dco_decode_box_autoadd_problem(dynamic raw);
@@ -188,6 +218,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GoneWhy dco_decode_gone_why(dynamic raw);
 
   @protected
+  HuntInfo dco_decode_hunt_info(dynamic raw);
+
+  @protected
+  HuntMark dco_decode_hunt_mark(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -203,6 +239,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JoinResult dco_decode_join_result(dynamic raw);
 
   @protected
+  KeptPart dco_decode_kept_part(dynamic raw);
+
+  @protected
   LineOrigin dco_decode_line_origin(dynamic raw);
 
   @protected
@@ -213,6 +252,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BareCommit> dco_decode_list_bare_commit(dynamic raw);
+
+  @protected
+  List<BeenStep> dco_decode_list_been_step(dynamic raw);
+
+  @protected
+  List<BigFile> dco_decode_list_big_file(dynamic raw);
+
+  @protected
+  List<BigKind> dco_decode_list_big_kind(dynamic raw);
+
+  @protected
+  List<BigLock> dco_decode_list_big_lock(dynamic raw);
 
   @protected
   List<BranchInfo> dco_decode_list_branch_info(dynamic raw);
@@ -248,6 +299,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<GoneLine> dco_decode_list_gone_line(dynamic raw);
 
   @protected
+  List<KeptPart> dco_decode_list_kept_part(dynamic raw);
+
+  @protected
   List<LineOrigin> dco_decode_list_line_origin(dynamic raw);
 
   @protected
@@ -255,6 +309,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LostCommit> dco_decode_list_lost_commit(dynamic raw);
+
+  @protected
+  List<PartCommit> dco_decode_list_part_commit(dynamic raw);
+
+  @protected
+  List<PartInfo> dco_decode_list_part_info(dynamic raw);
 
   @protected
   List<PeekRow> dco_decode_list_peek_row(dynamic raw);
@@ -296,6 +356,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TidyStep> dco_decode_list_tidy_step(dynamic raw);
 
   @protected
+  List<TreeInfo> dco_decode_list_tree_info(dynamic raw);
+
+  @protected
   LooseCommit dco_decode_loose_commit(dynamic raw);
 
   @protected
@@ -314,7 +377,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  HuntInfo? dco_decode_opt_box_autoadd_hunt_info(dynamic raw);
+
+  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  PartMove? dco_decode_opt_box_autoadd_part_move(dynamic raw);
 
   @protected
   Problem? dco_decode_opt_box_autoadd_problem(dynamic raw);
@@ -336,6 +405,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  PartCommit dco_decode_part_commit(dynamic raw);
+
+  @protected
+  PartInfo dco_decode_part_info(dynamic raw);
+
+  @protected
+  PartMove dco_decode_part_move(dynamic raw);
 
   @protected
   PeekRow dco_decode_peek_row(dynamic raw);
@@ -402,6 +480,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TidyStep dco_decode_tidy_step(dynamic raw);
+
+  @protected
+  TreeInfo dco_decode_tree_info(dynamic raw);
+
+  @protected
+  TreeStake dco_decode_tree_stake(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -482,6 +566,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BareCommit sse_decode_bare_commit(SseDeserializer deserializer);
 
   @protected
+  BeenInfo sse_decode_been_info(SseDeserializer deserializer);
+
+  @protected
+  BeenStep sse_decode_been_step(SseDeserializer deserializer);
+
+  @protected
+  BeenWhat sse_decode_been_what(SseDeserializer deserializer);
+
+  @protected
+  BigFile sse_decode_big_file(SseDeserializer deserializer);
+
+  @protected
+  BigInfo sse_decode_big_info(SseDeserializer deserializer);
+
+  @protected
+  BigKind sse_decode_big_kind(SseDeserializer deserializer);
+
+  @protected
+  BigLock sse_decode_big_lock(SseDeserializer deserializer);
+
+  @protected
+  BigOld sse_decode_big_old(SseDeserializer deserializer);
+
+  @protected
   BlameInfo sse_decode_blame_info(SseDeserializer deserializer);
 
   @protected
@@ -491,7 +599,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileInfo sse_decode_box_autoadd_file_info(SseDeserializer deserializer);
 
   @protected
+  HuntInfo sse_decode_box_autoadd_hunt_info(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  PartMove sse_decode_box_autoadd_part_move(SseDeserializer deserializer);
 
   @protected
   Problem sse_decode_box_autoadd_problem(SseDeserializer deserializer);
@@ -575,6 +689,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   GoneWhy sse_decode_gone_why(SseDeserializer deserializer);
 
   @protected
+  HuntInfo sse_decode_hunt_info(SseDeserializer deserializer);
+
+  @protected
+  HuntMark sse_decode_hunt_mark(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
@@ -590,6 +710,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   JoinResult sse_decode_join_result(SseDeserializer deserializer);
 
   @protected
+  KeptPart sse_decode_kept_part(SseDeserializer deserializer);
+
+  @protected
   LineOrigin sse_decode_line_origin(SseDeserializer deserializer);
 
   @protected
@@ -600,6 +723,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<BareCommit> sse_decode_list_bare_commit(SseDeserializer deserializer);
+
+  @protected
+  List<BeenStep> sse_decode_list_been_step(SseDeserializer deserializer);
+
+  @protected
+  List<BigFile> sse_decode_list_big_file(SseDeserializer deserializer);
+
+  @protected
+  List<BigKind> sse_decode_list_big_kind(SseDeserializer deserializer);
+
+  @protected
+  List<BigLock> sse_decode_list_big_lock(SseDeserializer deserializer);
 
   @protected
   List<BranchInfo> sse_decode_list_branch_info(SseDeserializer deserializer);
@@ -639,6 +774,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<GoneLine> sse_decode_list_gone_line(SseDeserializer deserializer);
 
   @protected
+  List<KeptPart> sse_decode_list_kept_part(SseDeserializer deserializer);
+
+  @protected
   List<LineOrigin> sse_decode_list_line_origin(SseDeserializer deserializer);
 
   @protected
@@ -646,6 +784,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LostCommit> sse_decode_list_lost_commit(SseDeserializer deserializer);
+
+  @protected
+  List<PartCommit> sse_decode_list_part_commit(SseDeserializer deserializer);
+
+  @protected
+  List<PartInfo> sse_decode_list_part_info(SseDeserializer deserializer);
 
   @protected
   List<PeekRow> sse_decode_list_peek_row(SseDeserializer deserializer);
@@ -687,6 +831,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TidyStep> sse_decode_list_tidy_step(SseDeserializer deserializer);
 
   @protected
+  List<TreeInfo> sse_decode_list_tree_info(SseDeserializer deserializer);
+
+  @protected
   LooseCommit sse_decode_loose_commit(SseDeserializer deserializer);
 
   @protected
@@ -705,7 +852,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  HuntInfo? sse_decode_opt_box_autoadd_hunt_info(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  PartMove? sse_decode_opt_box_autoadd_part_move(SseDeserializer deserializer);
 
   @protected
   Problem? sse_decode_opt_box_autoadd_problem(SseDeserializer deserializer);
@@ -729,6 +882,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  PartCommit sse_decode_part_commit(SseDeserializer deserializer);
+
+  @protected
+  PartInfo sse_decode_part_info(SseDeserializer deserializer);
+
+  @protected
+  PartMove sse_decode_part_move(SseDeserializer deserializer);
 
   @protected
   PeekRow sse_decode_peek_row(SseDeserializer deserializer);
@@ -797,6 +959,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TidyStep sse_decode_tidy_step(SseDeserializer deserializer);
+
+  @protected
+  TreeInfo sse_decode_tree_info(SseDeserializer deserializer);
+
+  @protected
+  TreeStake sse_decode_tree_stake(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -886,6 +1054,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bare_commit(BareCommit self, SseSerializer serializer);
 
   @protected
+  void sse_encode_been_info(BeenInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_been_step(BeenStep self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_been_what(BeenWhat self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_big_file(BigFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_big_info(BigInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_big_kind(BigKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_big_lock(BigLock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_big_old(BigOld self, SseSerializer serializer);
+
+  @protected
   void sse_encode_blame_info(BlameInfo self, SseSerializer serializer);
 
   @protected
@@ -898,8 +1090,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_hunt_info(
+    HuntInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_part_move(
+    PartMove self,
     SseSerializer serializer,
   );
 
@@ -991,6 +1195,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_gone_why(GoneWhy self, SseSerializer serializer);
 
   @protected
+  void sse_encode_hunt_info(HuntInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_hunt_mark(HuntMark self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
@@ -1006,6 +1216,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_join_result(JoinResult self, SseSerializer serializer);
 
   @protected
+  void sse_encode_kept_part(KeptPart self, SseSerializer serializer);
+
+  @protected
   void sse_encode_line_origin(LineOrigin self, SseSerializer serializer);
 
   @protected
@@ -1019,6 +1232,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<BareCommit> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_been_step(List<BeenStep> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_big_file(List<BigFile> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_big_kind(List<BigKind> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_big_lock(List<BigLock> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_branch_info(
@@ -1072,6 +1297,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_gone_line(List<GoneLine> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_kept_part(List<KeptPart> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_line_origin(
     List<LineOrigin> self,
     SseSerializer serializer,
@@ -1088,6 +1316,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<LostCommit> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_part_commit(
+    List<PartCommit> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_part_info(List<PartInfo> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_peek_row(List<PeekRow> self, SseSerializer serializer);
@@ -1150,6 +1387,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_tidy_step(List<TidyStep> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_tree_info(List<TreeInfo> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_loose_commit(LooseCommit self, SseSerializer serializer);
 
   @protected
@@ -1168,8 +1408,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_hunt_info(
+    HuntInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_part_move(
+    PartMove? self,
     SseSerializer serializer,
   );
 
@@ -1211,6 +1463,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_part_commit(PartCommit self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_part_info(PartInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_part_move(PartMove self, SseSerializer serializer);
 
   @protected
   void sse_encode_peek_row(PeekRow self, SseSerializer serializer);
@@ -1280,6 +1541,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_tidy_step(TidyStep self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tree_info(TreeInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tree_stake(TreeStake self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

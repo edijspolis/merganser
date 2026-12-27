@@ -1578,6 +1578,7 @@ dependencies = [
  "flutter_rust_bridge",
  "gix",
  "postcard",
+ "rustix",
  "serde",
  "tempfile",
 ]

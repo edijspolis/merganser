@@ -111,6 +111,7 @@ void main() {
     await lab.tap('Look at your changes');
     await lab.git(['config', 'user.name', 'Ann'], at: plain);
     await lab.git(['config', 'user.email', 'ann@example.com'], at: plain);
+    await lab.until(() => find.byType(EditableText).evaluate().isNotEmpty, 'the changes');
     await t.enterText(find.byType(EditableText).last, 'Begin');
     await t.pump();
     await lab.tap(find.textContaining('Commit 1 file to'));

@@ -140,6 +140,14 @@ class _CompareState extends State<_Compare> {
         _side(from, _Side.from),
         _side(to, _Side.to),
         if (met != null && !same) PaperButton('Swap', onTap: () => setState(_turn)),
+        if (met != null && met.rightCount > 1 && shell.desk!.hunt == null && !shell.desk!.merging)
+          PaperButton(
+            'Find what broke in between',
+            onTap: () {
+              Navigator.of(context).pop();
+              shell.askHunt(works: from, broken: to);
+            },
+          ),
         if (choice) Choices(const {false: 'What\'s new', true: 'Every difference'}, value: _every, onPick: (v) => setState(() => _every = v)),
       ],
       more: met == null || same

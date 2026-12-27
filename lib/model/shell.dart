@@ -493,6 +493,119 @@ class Shell extends ChangeNotifier {
     ),
   );
 
+  /// Asks which files should be kept in LFS.
+  void askBigKind([String pattern = '']) => ask?.call(
+    Question(
+      title: 'Keep files in LFS',
+      note: 'New versions of these files go to the server as they are, and the commits only point to them. Everyone who works on this then needs git-lfs. Files that were committed before stay as they are until you change them.',
+      fields: [('Which files, such as *.psd', pattern)],
+      button: 'Keep them in LFS',
+      onDone: (answers, _) async {
+        final kind = answers.single.trim();
+        if (kind.isEmpty) return 'Write which files first.';
+        unawaited(desk!.trackBig(kind));
+        return null;
+      },
+    ),
+  );
+
+  /// Says how much room old versions of big files take, and clears them after a yes.
+  Future<void> askClearBig() async {
+    final d = desk!;
+    final BigOld old;
+    try {
+      old = await _wait('Looking for old versions', d.session.oldBig());
+    } on Problem catch (p) {
+      return say(Message(p.message, detail: p.detail, trouble: true));
+    }
+    if (_gone || desk != d) return;
+    if (old.count == 0) return say(const Message('There is nothing to clear. Recent versions, and those that no server has, always stay.'));
+    ask?.call(
+      Question(
+        title: 'Clear ${old.size}?',
+        note:
+            '${plural(old.count, 'old version')} of big files can go from this computer. The server is asked first whether it has each of them, and git downloads one again when you need it. '
+            'The versions you work with stay.',
+        fields: const [],
+        button: 'Clear them',
+        onDone: (_, _) async {
+          unawaited(d.clearBig(old));
+          return null;
+        },
+      ),
+    );
+  }
+
+  /// Asks where a branch should get a folder of its own. Without one, also for which branch.
+  void askTree([BranchInfo? b]) {
+    final d = desk!, slash = d.path.contains(r'\') ? r'\' : '/', at = d.path.lastIndexOf(slash);
+    String folder(String branch) => '${d.path.substring(0, at + 1)}${baseName(d.path)}-${branch.replaceAll(RegExp(r'[/\\:*?"<>|\s]+'), '-')}';
+    ask?.call(
+      Question(
+        title: b == null ? 'A folder of its own' : 'Open ${shortName(b)} in its own folder',
+        note: b == null
+            ? 'For a branch you have, or a new one that starts at the last commit on ${d.hereName}. This folder stays as it is.'
+            : 'The files of ${shortName(b)} go into a new folder, and this one stays as it is. Files that git ignores, such as builds and downloaded packages, aren\'t in it.',
+        fields: [if (b == null) const ('Branch', ''), ('New folder', b == null ? '' : folder(shortName(b)))],
+        button: 'Make the folder',
+        onDone: (answers, _) async {
+          final path = answers.last.trim();
+          final name = b == null ? answers.first.trim().replaceAll(RegExp(r'\s+'), '-') : b.name;
+          if (name.isEmpty) return 'Write the name of a branch first.';
+          final has = b ?? d.state.branches.where((o) => o.name == name).firstOrNull ?? d.state.branches.where((o) => o.short == name).firstOrNull;
+          if (has != null && has.here) return 'You\'re on $name here. It can only be open in one folder.';
+          if (has?.elsewhere case final other?) return '$name is open in $other already.';
+          unawaited(d.addTree(path.isEmpty ? folder(has == null ? name : shortName(has)) : path, b: has, name: has == null ? name : null));
+          return null;
+        },
+      ),
+    );
+  }
+
+  /// Removes a folder of this repository, after saying what would go with it.
+  Future<void> askRemoveTree(TreeInfo t) async {
+    final d = desk!, name = baseName(t.path);
+    final TreeStake s;
+    try {
+      s = await _wait('Looking for changes in $name', d.session.treeStake(path: t.path));
+    } on Problem catch (p) {
+      return say(Message(p.message, detail: p.detail, trouble: true));
+    }
+    if (_gone || desk != d) return;
+    final n = s.changed.length, one = n == 1, grave = s.doing || s.loose > 0 || s.nested;
+    ask?.call(
+      Question(
+        title: t.gone ? 'Take $name off the list?' : 'Remove $name?',
+        note: [
+          t.gone
+              ? 'The folder isn\'t there any more. If it is on a drive that isn\'t connected, leave it on the list.'
+              : 'This deletes the folder ${t.near ?? t.path}, with the files that git ignores.',
+          if (t.branch != null) '${t.branch} stays, with all its commits.',
+          if (n > 0) 'You haven\'t committed ${s.changed.take(3).join(', ')}${n > 3 ? ' and ${n - 3} more' : ''}.',
+          if (s.loose > 0)
+            '${plural(s.loose, 'commit')} there ${s.loose == 1 ? 'is' : 'are'} on no branch and would be lost. To keep ${s.loose == 1 ? 'it' : 'them'}, open the folder and start a branch first.',
+          if (s.doing) 'Something there isn\'t finished, and would be lost.',
+          if (s.nested) 'Its submodules go, too, with any commits in them that you haven\'t pushed.',
+        ].join(' '),
+        fields: const [],
+        check: grave
+            ? 'Remove it anyway, and lose that'
+            : n > 0
+            ? 'Stash ${one ? 'that change' : 'those changes'} first'
+            : null,
+        checked: !grave,
+        button: t.gone ? 'Take it off' : 'Remove it',
+        onDone: (_, ticked) async {
+          if (grave && !ticked) return 'Tick the box if you want that.';
+          if (await d.removeTree(t, stash: !grave && n > 0 && ticked, lose: grave || (n > 0 && !ticked))) {
+            if (t.near case final near?) forget(near);
+          }
+          return null;
+        },
+      ),
+    );
+  }
+
   /// Asks for the name of a tag, for the last commit or another one.
   void askTag({String? at, String? from}) {
     final d = desk!, commit = at ?? d.state.head, remote = d.state.remote;
@@ -740,6 +853,38 @@ class Shell extends ChangeNotifier {
     );
   }
 
+  /// Says how looking for the commit that broke something goes, and begins after a yes.
+  Future<void> askHunt({required Version works, required Version broken}) async {
+    final d = desk!;
+    final Meeting m;
+    try {
+      m = await _wait('Counting commits', d.compare(works.id, broken.id));
+    } on Problem catch (p) {
+      return say(Message(p.message, detail: p.detail, trouble: true));
+    }
+    if (_gone || desk != d) return;
+    final n = m.rightCount;
+    if (n == 0) return say(Message('${broken.name} has nothing that ${works.name} lacks, so nothing in between can have broken it.', trouble: true));
+    if (n == 1) return say(Message('Only one commit came in between, so that\'s the one.', action: 'Show it', onAction: () => showCommit?.call(m.right.single.id)));
+    final tries = (n - 1).bitLength;
+    String about(Version v) => v.about == null ? v.name : '"${v.about}"';
+    ask?.call(
+      Question(
+        title: 'Find what broke?',
+        note:
+            '${about(works)} still worked, and ${about(broken)} is broken. One of the ${grouped(n)} commits in between did it.\n\n'
+            'Merganser puts your files at a commit in the middle. You try whether it works and say so, and after about $tries ${tries == 1 ? 'try' : 'tries'} you know which one it was. '
+            'Then you go back to where you are now.',
+        fields: const [],
+        button: 'Start',
+        onDone: (_, _) async {
+          unawaited(d.startHunt(works.id, broken.id));
+          return null;
+        },
+      ),
+    );
+  }
+
   /// Says what the server would lose, and replaces its version of the branch after a yes.
   Future<void> askReplace() async {
     final d = desk!, lost = await _wait('Comparing with the server', d.lost());
@@ -870,6 +1015,9 @@ class Shell extends ChangeNotifier {
     if (!_gone && this.host == host && desk != null) await open(desk!.path, again: true);
   }
 
+  /// Repositories that were cloned and not opened yet.
+  final _cloned = <String>{};
+
   /// The repository that is being opened.
   String? opening;
 
@@ -894,11 +1042,13 @@ class Shell extends ChangeNotifier {
         ..removeListener(_tell)
         ..dispose();
       desk = next
+        ..fresh = _cloned.remove(next.path)
         ..addListener(_tell)
         ..addListener(_follow)
         ..onNoIdentity = askWho
         ..onSignIn = ((p, then) => _signIn(p, then, on: next.server))
-        ..onReplace = askReplace;
+        ..onReplace = askReplace
+        ..onOpen = ((folder) => unawaited(open(folder)));
       next.message
         ..text = settings.drafts[next.path] ?? ''
         ..addListener(() {
@@ -1052,6 +1202,7 @@ class Shell extends ChangeNotifier {
       if (_gone) return;
       url.clear();
       settings.add(path);
+      _cloned.add(await _real(path));
       unawaited(peekAll());
       say(Message('Cloned $name', action: 'Open it', onAction: () => open(path)));
     } on Problem catch (p) {

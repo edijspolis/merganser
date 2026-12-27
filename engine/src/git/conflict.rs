@@ -468,7 +468,7 @@ fn command(doing: Doing) -> Option<&'static str> {
         Doing::CherryPick => Some("cherry-pick"),
         Doing::Revert => Some("revert"),
         Doing::Rebase | Doing::CleanUp => Some("rebase"),
-        Doing::Other => None,
+        Doing::Bisect | Doing::Other => None,
     }
 }
 
