@@ -113,55 +113,61 @@ class _SettingsState extends State<_Settings> {
             Container(height: 1.5, color: Ink.hairline),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(28, 8, 28, 18),
+                padding: const EdgeInsets.fromLTRB(28, 0, 28, 18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _Line(
-                      'Fetch by itself',
-                      _fetching(),
-                      Choices({for (final n in Settings.fetchChoices) n: n == 0 ? 'Never' : (n == 60 ? '1 hour' : '$n min')}, value: set.fetchEvery, onPick: shell.setFetchEvery, padding: 13),
-                    ),
-                    _Line(
-                      'Changes',
-                      'Old and new lines below each other, or in two columns.',
-                      Choices(
-                        const {false: 'Unified', true: 'Side by side'},
-                        value: set.sideBySide,
-                        onPick: (v) => shell.showDiffs(sideBySide: v),
-                      ),
-                    ),
-                    _Line(
-                      'Changed spaces',
-                      'Ignoring them hides lines that only moved to the side.',
-                      Choices(
-                        const {false: 'Show', true: 'Ignore'},
-                        value: set.ignoreSpaces,
-                        onPick: (v) => shell.showDiffs(ignoreSpaces: v),
-                      ),
-                    ),
-                    _Line(
-                      'Water',
-                      'It rests by itself when you do nothing for a while.',
-                      Choices(
-                        const {false: 'Flowing', true: 'Still'},
-                        value: motion.still,
-                        onPick: (v) {
-                          set
-                            ..stillWater = motion.still = v
-                            ..save();
-                          setState(() {});
-                        },
-                      ),
-                    ),
-                    for (final host in {?shell.host, ...set.servers.keys})
+                    _Section('Look', [
                       _Line(
-                        'Git for folders on ${Shell.hostName(host)}',
-                        _about(host),
-                        Choices(const {false: 'Here', true: 'On the server'}, value: set.servers[host] ?? false, onPick: (v) => _runOn(host, v)),
+                        'Changes',
+                        'Old and new lines below each other, or in two columns.',
+                        Choices(
+                          const {false: 'Unified', true: 'Side by side'},
+                          value: set.sideBySide,
+                          onPick: (v) => shell.showDiffs(sideBySide: v),
+                        ),
                       ),
-                    _Line('You', _trouble ?? _who(you, here), PaperButton('Change', onTap: you == null ? null : () => shell.askIdentity(you, _read))),
-                    _Line('Clones go into', shell.cloneInto, PaperButton('Choose a folder', onTap: shell.chooseCloneInto)),
+                      _Line(
+                        'Changed spaces',
+                        'Ignoring them hides lines that only moved to the side.',
+                        Choices(
+                          const {false: 'Show', true: 'Ignore'},
+                          value: set.ignoreSpaces,
+                          onPick: (v) => shell.showDiffs(ignoreSpaces: v),
+                        ),
+                      ),
+                      _Line(
+                        'Water',
+                        'It rests by itself when you do nothing for a while.',
+                        Choices(
+                          const {false: 'Flowing', true: 'Still'},
+                          value: motion.still,
+                          onPick: (v) {
+                            set
+                              ..stillWater = motion.still = v
+                              ..save();
+                            setState(() {});
+                          },
+                        ),
+                      ),
+                    ]),
+                    _Section('Servers', [
+                      _Line(
+                        'Fetch by itself',
+                        _fetching(),
+                        Choices({for (final n in Settings.fetchChoices) n: n == 0 ? 'Never' : (n == 60 ? '1 hour' : '$n min')}, value: set.fetchEvery, onPick: shell.setFetchEvery, padding: 13),
+                      ),
+                      for (final host in {?shell.host, ...set.servers.keys})
+                        _Line(
+                          'Git for folders on ${Shell.hostName(host)}',
+                          _about(host),
+                          Choices(const {false: 'Here', true: 'On the server'}, value: set.servers[host] ?? false, onPick: (v) => _runOn(host, v)),
+                        ),
+                    ]),
+                    _Section('You and your folders', [
+                      _Line('Name and email', _trouble ?? _who(you, here), PaperButton('Change', onTap: you == null ? null : () => shell.askIdentity(you, _read))),
+                      _Line('Clones go into', shell.cloneInto, PaperButton('Choose a folder', onTap: shell.chooseCloneInto)),
+                    ]),
                   ],
                 ),
               ),
@@ -171,6 +177,29 @@ class _SettingsState extends State<_Settings> {
       },
     );
   }
+}
+
+/// Settings that belong together, under a heading.
+class _Section extends StatelessWidget {
+  const _Section(this.title, this.lines);
+  final String title;
+  final List<Widget> lines;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 22, bottom: 6),
+        child: Semantics(
+          header: true,
+          child: Text(title, style: Type.display(20, color: Ink.plus)),
+        ),
+      ),
+      Container(height: 1.5, color: Ink.hairline),
+      ...lines,
+    ],
+  );
 }
 
 /// One thing to set: what it is, a word about it, and the choices.

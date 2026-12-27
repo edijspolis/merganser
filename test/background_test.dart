@@ -78,6 +78,11 @@ void main() {
   testWidgets('every setting counts at once and is remembered', (t) async {
     final lab = await Lab.open(t);
     await lab.tap(find.byWidgetPredicate((w) => w is Tap && w.label == 'Settings'));
+    // every section is there, in this order
+    final tops = [
+      for (final title in ['Look', 'Servers', 'You and your folders']) t.getTopLeft(find.text(title)).dy,
+    ];
+    expect(tops, [...tops]..sort());
     await lab.shot('settings');
     for (final choice in ['30 min', 'Side by side', 'Ignore', 'Flowing']) {
       await lab.tap(find.text(choice).last);
