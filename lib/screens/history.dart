@@ -354,14 +354,18 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
     desk.addListener(_changed);
   }
 
-  void _start() {
+  void _start({double from = 0}) {
     _seen = desk.growth.look;
     _head = desk.state.head;
     if (desk.state.headRow case final r?) _duckFrom = _duckTo = (r.toDouble(), desk.row(r).lane);
     _lanesFrom = _lanesTo = Lanes.stepped(_widest(0, 16));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (desk.state.headRow case final r? when r > 8 && _scroll.hasClients) _scroll.jumpTo(_offsetFor(r));
+      if (from > 0 && _scroll.hasClients) {
+        _scroll.jumpTo(min(from, _scroll.position.maxScrollExtent));
+      } else if (desk.state.headRow case final r? when r > 8 && _scroll.hasClients) {
+        _scroll.jumpTo(_offsetFor(r));
+      }
       _scrolled();
     });
   }
@@ -372,8 +376,11 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
     if (oldWidget.desk == desk) return;
     oldWidget.desk.removeListener(_changed);
     desk.addListener(_changed);
-    if (_scroll.hasClients) _scroll.jumpTo(0);
-    _start();
+    if (_scroll.hasClients) {
+      oldWidget.desk.scrolled = _scroll.offset;
+      _scroll.jumpTo(0);
+    }
+    _start(from: desk.scrolled);
   }
 
   @override

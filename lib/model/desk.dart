@@ -145,6 +145,9 @@ class Desk extends ChangeNotifier {
 
   Place place = Place.history;
 
+  /// How far down the river was when another tab took its place.
+  double scrolled = 0;
+
   void goTo(Place to) {
     if (place == to) return;
     place = to;
@@ -1898,6 +1901,14 @@ class Desk extends ChangeNotifier {
       await _joined(how, done: done, nothing: 'The $word is done, and nothing changed');
     });
   }
+
+  /// Puts a file that was settled elsewhere back to how git left it.
+  Future<void> restartFile(String path) => _run('Starting over with ${baseName(path)}', () async {
+    await session.restartFile(path: path);
+    await refresh();
+    final first = decisions.indexWhere((d) => d.file.path == path);
+    if (first >= 0) goToSpot(first);
+  });
 
   Future<void> cancelMerge() async {
     final word = underwayWord(state.underway);

@@ -914,6 +914,22 @@ impl From<conflict::Clash> for ClashInfo {
     }
 }
 
+/// A git command that ran.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct GitCommand {
+    /// As you would type it.
+    pub text: String,
+    /// It may have changed something, here or on a server.
+    pub changes: bool,
+    /// When it began, in seconds.
+    pub time: i64,
+    /// In milliseconds, or nothing while it is running.
+    pub took: Option<i64>,
+    pub code: i32,
+    /// What it said when it went wrong.
+    pub said: String,
+}
+
 /// The decisions for one file.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Decided {

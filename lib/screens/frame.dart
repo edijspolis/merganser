@@ -26,7 +26,9 @@ import 'repositories.dart';
 import 'requests.dart';
 import 'settings.dart';
 import 'several.dart';
+import 'tabs.dart';
 import 'tags.dart';
+import 'told.dart';
 import 'updates.dart';
 
 /// The whole window: water on the left, a sheet of paper on the right that is as wide as the screen needs.
@@ -135,6 +137,11 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       }
       return false;
     }
+    // Cmd+Tab belongs to macOS, so this is Ctrl everywhere
+    if (e.logicalKey == LogicalKeyboardKey.tab && keys.isControlPressed && !keys.isAltPressed && shell.tabs.isNotEmpty) {
+      shell.walkTabs(keys.isShiftPressed ? -1 : 1);
+      return true;
+    }
     if (!held || keys.isAltPressed) return false;
     final desk = shell.desk;
     switch (e.logicalKey) {
@@ -156,6 +163,10 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         showSettings(context, shell);
       case LogicalKeyboardKey.keyO:
         shell.chooseFolder();
+      case LogicalKeyboardKey.keyW when shell.tab != null:
+        shell.closeTab(shell.tab!);
+      case LogicalKeyboardKey.keyL when desk != null:
+        showTold(context, shell);
       case LogicalKeyboardKey.digit1 when desk != null:
         shell.goTo(Place.history);
       case LogicalKeyboardKey.digit2 when desk != null:
@@ -174,7 +185,15 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (shell.tabs.length > 1) TabStrip(shell, key: const ValueKey('tabs')),
+      Expanded(key: const ValueKey('window'), child: _window()),
+    ],
+  );
+
+  Widget _window() => LayoutBuilder(
     builder: (context, box) {
       final size = box.biggest, side = _wide(_screen, size.width), sheet = _large ? size.width : side, desk = shell.desk, narrow = size.width <= narrowWindow;
       Widget? filter;
@@ -215,12 +234,12 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
                           ),
                         switch (_screen) {
                           Screen.changes => Rise(
-                            key: const ValueKey('changes'),
+                            key: ValueKey(('changes', desk)),
                             ms: 250,
                             child: ChangesScreen(shell: shell, desk: desk!),
                           ),
                           Screen.merge => Rise(
-                            key: const ValueKey('merge'),
+                            key: ValueKey(('merge', desk)),
                             ms: 250,
                             child: MergeScreen(desk: desk!, keys: _mergeKeys),
                           ),
@@ -257,12 +276,14 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
                       child: desk == null
                           ? const SizedBox()
                           : Stack(
+                              // what one repository had open says nothing about the next
+                              key: ObjectKey(desk),
                               fit: StackFit.expand,
                               children: [
                                 switch (_screen) {
                                   Screen.history => desk.several ? SeveralSheet(shell: shell, desk: desk) : CommitSheet(shell: shell, desk: desk),
                                   Screen.changes => ChangeSheet(shell: shell, desk: desk),
-                                  Screen.merge => MergeSheet(desk: desk, keys: _mergeKeys),
+                                  Screen.merge => MergeSheet(shell: shell, desk: desk, keys: _mergeKeys),
                                   Screen.repositories => const SizedBox(),
                                 },
                                 const _Veil(),

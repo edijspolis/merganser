@@ -129,6 +129,9 @@ calls! {
         push() -> String;
         push_over(tip: String) -> String;
         clash() -> ClashInfo;
+        sides(path: String) -> (Vec<u8>, Vec<u8>, Vec<u8>);
+        restart_file(path: String) -> ();
+        commands(changes_only: bool, most: u32) -> Vec<GitCommand>;
         finish(decided: Vec<Decided>) -> JoinResult;
         cancel() -> ();
     }

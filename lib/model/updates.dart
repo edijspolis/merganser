@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ffi' show Abi;
 import 'dart:io';
 
+import '../engine/api/library.dart';
 import 'opener.dart';
 import 'settings.dart';
 import 'words.dart';
@@ -181,28 +182,17 @@ class Updates {
   Future<String> Function() folder = _downloads;
 
   static Future<String> _downloads() async {
-    try {
-      final r = await Process.run('xdg-user-dir', ['DOWNLOAD']), dir = '${r.stdout}'.trim();
-      if (r.exitCode == 0 && dir.isNotEmpty && await Directory(dir).exists()) return dir;
-    } on ProcessException {
-      // not every desktop has it
-    }
-    return Settings.home();
+    // not every desktop has it
+    final dir = await askProgram(command: ['xdg-user-dir', 'DOWNLOAD']) ?? '';
+    return dir.isNotEmpty && await Directory(dir).exists() ? dir : Settings.home();
   }
 
   /// Whether a click on a package does something here.
   Future<bool> Function() installer = _installer;
 
-  static Future<bool> _installer() async {
-    try {
-      final r = await Process.run('xdg-mime', ['query', 'default', 'application/vnd.debian.binary-package']);
-      return r.exitCode == 0 && '${r.stdout}'.trim().isNotEmpty;
-    } on ProcessException {
-      return false;
-    }
-  }
+  static Future<bool> _installer() async => (await askProgram(command: ['xdg-mime', 'query', 'default', 'application/vnd.debian.binary-package']) ?? '').isNotEmpty;
 
-  static Future<String> _sum(File f) async => '${(await Process.run('sha256sum', ['--', f.path])).stdout}'.replaceFirst(r'\', '').split(' ').first;
+  static Future<String> _sum(File f) async => (await askProgram(command: ['sha256sum', '--', f.path]) ?? '').replaceFirst(r'\', '').split(' ').first;
 
   /// Fetches the package, makes sure that it is whole, and hands it to the program that installs packages.
   Future<void> get() async {

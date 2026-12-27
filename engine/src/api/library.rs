@@ -1,10 +1,11 @@
 use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use flutter_rust_bridge::frb;
 
-use super::types::{Identity, Problem, RepoPeek};
+use super::types::{Identity, Problem, ProblemKind, RepoPeek};
 use crate::far::link;
 use crate::git::{cli::Stop, keys, library, ops, repo::Repo, sample};
 
@@ -106,6 +107,53 @@ pub fn reach_server(host: String) -> Result<(), Problem> {
 /// Takes our program off a server. Git runs on this computer again.
 pub fn leave_server(host: String) -> Result<(), Problem> {
     link::leave(&host)
+}
+
+/// On Windows, some programs are scripts, which only its shell can start.
+fn program(command: &[String]) -> Command {
+    let (first, rest) = command.split_first().map_or(("", &[][..]), |(f, r)| (f.as_str(), r));
+    let mut c = Command::new(if cfg!(windows) { "cmd" } else { first });
+    if cfg!(windows) {
+        c.args(["/C", first]);
+    }
+    c.args(rest);
+    c
+}
+
+fn unstarted(command: &[String], e: &std::io::Error) -> Problem {
+    let name = command.first().map_or("", String::as_str);
+    Problem { kind: ProblemKind::Other, message: format!("{name} didn't start"), detail: e.to_string(), ask: None }
+}
+
+/// What a program on this computer answers, or nothing when it isn't there or fails.
+///
+/// The app must not wait for programs itself: while it does, Dart collects every process that ends, those of git too, and
+/// git's work here then looks as if it had failed.
+pub fn ask_program(command: Vec<String>) -> Option<String> {
+    let out = program(&command).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Another program that was started from here, and may stay open for long.
+#[frb(opaque)]
+pub struct Running(Mutex<Child>);
+
+impl Running {
+    /// What it prints goes where the app's own words go.
+    pub fn start(command: Vec<String>, folder: String) -> Result<Running, Problem> {
+        let child = program(&command).current_dir(folder).stdin(Stdio::null()).spawn();
+        Ok(Running(Mutex::new(child.map_err(|e| unstarted(&command, &e))?)))
+    }
+
+    /// The code it ended with, or nothing while it runs.
+    #[frb(sync)]
+    pub fn ended(&self) -> Option<i32> {
+        match self.0.lock().unwrap_or_else(|e| e.into_inner()).try_wait() {
+            Ok(None) => None,
+            Ok(Some(how)) => Some(how.code().unwrap_or(-1)),
+            Err(_) => Some(-1),
+        }
+    }
 }
 
 /// One clone, from start to end.

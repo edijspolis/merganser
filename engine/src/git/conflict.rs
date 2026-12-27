@@ -223,6 +223,25 @@ fn read_file(repo: &Repo, lib: &gix::Repository, path: String, stages: [Option<(
     Ok(file)
 }
 
+/// A file as it was before both changes, on our side and on theirs, with the line ends that are usual in a folder. A side
+/// without the file is empty.
+pub fn sides(repo: &Repo, path: &str) -> Outcome<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+    let clash = read(repo)?;
+    let file = clash.files.iter().find(|f| f.path == path).ok_or_else(|| Fault::new(FaultKind::Stale, "This file has no conflict any more."))?;
+    let one = |n: usize| -> Outcome<Vec<u8>> {
+        match &file.stages[n] {
+            Some(_) => Ok(cli::done(look(&repo.root).args(["cat-file", "--filters"]).arg(format!(":{}:{path}", n + 1)), None)?.out),
+            None => Ok(Vec::new()),
+        }
+    };
+    Ok((one(0)?, one(1)?, one(2)?))
+}
+
+/// Puts a file back to how git left it, with every conflict in it still open.
+pub fn restart(repo: &Repo, path: &str) -> Outcome<()> {
+    cli::done(git(&repo.root).args(["checkout", "--merge", "--", path]), None).map(drop)
+}
+
 /// Compares two texts with conflict marks, whatever the marks call the two sides.
 fn same_but_labels(a: &[u8], b: &[u8]) -> bool {
     let clean = |t: &[u8]| -> Vec<Vec<u8>> {

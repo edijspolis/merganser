@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../engine/api/library.dart';
 import 'settings.dart';
 
 /// A program on this computer that opens files or folders.
@@ -15,6 +16,9 @@ class Program {
   String get text => command.map((w) => w.contains(' ') ? '"$w"' : w).join(' ');
 }
 
+/// The versions of a file that a merge tool works with, by what git calls them.
+typedef Sides = ({String base, String local, String remote, String merged});
+
 /// Opens files and folders in other programs.
 class Opener {
   Opener(this.settings);
@@ -27,6 +31,35 @@ class Opener {
     // on Windows, some of these are scripts
     await Process.start(command.first, command.sublist(1), workingDirectory: folder, mode: ProcessStartMode.detached, runInShell: Platform.isWindows);
   }
+
+  /// Runs a program until it ends, and tells how. What it prints goes where Merganser's own words go.
+  Future<int> Function(List<String> command, String folder) run = _run;
+
+  /// The engine runs it. If Dart waited for it, it would also collect the git commands that end meanwhile.
+  static Future<int> _run(List<String> command, String folder) async {
+    final it = await Running.start(command: command, folder: folder);
+    while (true) {
+      if (it.ended() case final code?) return code;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+  }
+
+  /// Merge tools and how each wants to hear about the files, as git does it.
+  static const _mergers = [
+    Program('Meld', ['meld', '--auto-merge', r'--output=$MERGED', r'$LOCAL', r'$BASE', r'$REMOTE']),
+    Program('KDiff3', ['kdiff3', r'$BASE', r'$LOCAL', r'$REMOTE', '-o', r'$MERGED']),
+    Program('Beyond Compare', ['bcompare', r'$LOCAL', r'$REMOTE', r'$BASE', r'-mergeoutput=$MERGED']),
+    Program('P4Merge', ['p4merge', r'$BASE', r'$REMOTE', r'$LOCAL', r'$MERGED']),
+    Program('Sublime Merge', ['smerge', 'mergetool', r'$BASE', r'$LOCAL', r'$REMOTE', '-o', r'$MERGED']),
+    Program('Visual Studio Code', ['code', '--wait', '--merge', r'$REMOTE', r'$LOCAL', r'$BASE', r'$MERGED']),
+    Program('VSCodium', ['codium', '--wait', '--merge', r'$REMOTE', r'$LOCAL', r'$BASE', r'$MERGED']),
+    Program('Cursor', ['cursor', '--wait', '--merge', r'$REMOTE', r'$LOCAL', r'$BASE', r'$MERGED']),
+    Program('IntelliJ IDEA', ['idea', 'merge', r'$LOCAL', r'$REMOTE', r'$BASE', r'$MERGED']),
+    Program('Android Studio', ['studio', 'merge', r'$LOCAL', r'$REMOTE', r'$BASE', r'$MERGED']),
+  ];
+
+  /// What git calls some of them in its setting `merge.tool`.
+  static const _gitNames = {'meld': 'meld', 'kdiff3': 'kdiff3', 'bc': 'bcompare', 'bc3': 'bcompare', 'bc4': 'bcompare', 'p4merge': 'p4merge', 'smerge': 'smerge', 'vscode': 'code'};
 
   static const _editors = [
     Program('Visual Studio Code', ['code']),
@@ -61,14 +94,25 @@ class Opener {
     Program('xterm', ['xterm']),
   ];
 
-  Future<List<Program>>? _foundEditors, _foundTerminals;
+  Future<List<Program>>? _foundEditors, _foundTerminals, _foundMergers;
 
   /// Looks for programs again, in case one was installed meanwhile.
-  void lookAgain() => _foundEditors = _foundTerminals = null;
+  void lookAgain() => _foundEditors = _foundTerminals = _foundMergers = null;
 
   /// The editors that are installed, the likeliest first.
   Future<List<Program>> editors() => _foundEditors ??= _findEditors();
   Future<List<Program>> terminals() => _foundTerminals ??= _findTerminals();
+
+  /// The merge tools that are installed, with the one git was told about first.
+  Future<List<Program>> mergers() => _foundMergers ??= _findMergers();
+
+  static Future<List<Program>> _findMergers() async {
+    final all = await _there(_mergers);
+    final first = _gitNames[await askProgram(command: ['git', 'config', '--global', '--get', 'merge.tool'])];
+    final at = all.indexWhere((p) => p.command.first == first);
+    if (at > 0) all.insert(0, all.removeAt(at));
+    return all;
+  }
 
   static Future<List<Program>> _findEditors() async => [
     ...await _there(_editors),
@@ -123,6 +167,26 @@ class Opener {
   Future<Program?> terminal() async {
     final all = await terminals();
     return settings.terminal == null && all.isEmpty ? null : _chosen(settings.terminal, all);
+  }
+
+  Future<Program?> merger() async {
+    final all = await mergers();
+    return settings.merger == null && all.isEmpty ? null : _chosen(settings.merger, all);
+  }
+
+  /// Lets a merge tool settle a file, and waits until it is closed. Some hand over to a program that runs already, and
+  /// are done at once.
+  Future<int> merge(Program p, Sides s, String folder) {
+    String filled(String word) => word.replaceAllMapped(
+      RegExp(r'\$(BASE|LOCAL|REMOTE|MERGED)\b'),
+      (m) => switch (m[1]) {
+        'BASE' => s.base,
+        'LOCAL' => s.local,
+        'REMOTE' => s.remote,
+        _ => s.merged,
+      },
+    );
+    return run([for (final w in p.command) filled(w)], folder);
   }
 
   /// Opens a file or a folder in the editor.

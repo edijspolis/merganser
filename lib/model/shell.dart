@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/widgets.dart';
@@ -40,10 +41,20 @@ class Question {
   final Future<String?> Function(List<String> answers, bool checked) onDone;
 }
 
+/// A repository that stays open next to others. Those from last time are only read once you go there.
+class RepoTab {
+  RepoTab(this.path);
+  final String path;
+  Desk? desk;
+
+  String get name => desk?.name ?? baseName(path);
+}
+
 /// The app around the open repository: the ones it knows, what it says, and what is on screen.
 class Shell extends ChangeNotifier {
   Shell(this.settings, {this.watch = true}) {
     settings.servers.forEach((host, on) => useServer(host: host, on_: on));
+    tabs.addAll([for (final t in settings.tabs) RepoTab(t)]);
     unawaited(peekAll());
     if (watch) {
       _rounds = Timer.periodic(const Duration(seconds: 15), (_) {
@@ -68,6 +79,7 @@ class Shell extends ChangeNotifier {
   /// Whether to keep looking for changes made by other programs.
   final bool watch;
 
+  /// The one on screen, or the last one that was.
   Desk? desk;
   bool _library = true, _gone = false;
 
@@ -111,7 +123,11 @@ class Shell extends ChangeNotifier {
       ..sideBySide = sideBySide ?? settings.sideBySide
       ..ignoreSpaces = ignoreSpaces ?? settings.ignoreSpaces
       ..save();
-    if (ignoreSpaces != null) unawaited(desk?.ignoreSpaces(ignoreSpaces));
+    if (ignoreSpaces != null) {
+      for (final t in tabs) {
+        unawaited(t.desk?.ignoreSpaces(ignoreSpaces));
+      }
+    }
     _tell();
   }
 
@@ -128,7 +144,10 @@ class Shell extends ChangeNotifier {
     settings.saveNow();
     forges.dispose();
     updates.dispose();
-    desk?.dispose();
+    for (final t in tabs) {
+      t.desk?.dispose();
+    }
+    _clearHanded(all: true);
     url.dispose();
     super.dispose();
   }
@@ -147,8 +166,11 @@ class Shell extends ChangeNotifier {
     _tell();
   }
 
+  bool _front = true;
+
   /// The window came to the front or went to the back.
   void focus(bool on) {
+    _front = on;
     desk?.focused = on;
     if (!on) return;
     unawaited(desk?.refresh());
@@ -603,12 +625,18 @@ class Shell extends ChangeNotifier {
   void askProgram(String kind, String? now, void Function(String) then) => ask?.call(
     Question(
       title: 'Another $kind',
-      note: 'The command that starts it. ${kind == 'editor' ? 'The file comes at the end' : 'It starts in the folder of the repository'}. Put quotes around words with spaces in them.',
-      fields: [('Command, such as /opt/idea/bin/idea.sh', now ?? '')],
+      note:
+          'The command that starts it. ${switch (kind) {
+            'editor' => 'The file comes at the end',
+            'terminal' => 'It starts in the folder of the repository',
+            _ => r'Write $LOCAL for your version, $REMOTE for theirs, $BASE for the one before both, and $MERGED for the file it saves',
+          }}. Put quotes around words with spaces in them.',
+      fields: [(kind == 'merge tool' ? r'Command, such as meld $LOCAL $MERGED $REMOTE' : 'Command, such as /opt/idea/bin/idea.sh', now ?? '')],
       button: 'Use it',
       onDone: (answers, _) async {
         final text = answers.single.trim();
         if (Opener.words(text).isEmpty) return 'Write a command first.';
+        if (kind == 'merge tool' && !text.contains(r'$MERGED')) return r'Write $MERGED too, so that it knows which file to save.';
         then(text);
         return null;
       },
@@ -1128,12 +1156,12 @@ class Shell extends ChangeNotifier {
   static String hostName(String host) => host.substring(host.lastIndexOf('@') + 1);
 
   /// Finds out whether git could run on a server for the repository that was just opened, and says so once.
-  Future<void> _lookForServer(Desk d) async {
+  Future<void> _lookForServer(Desk d, {bool quietly = false}) async {
     final found = await serverOf(path: d.path);
     if (_gone || desk != d) return;
     host = found;
     _tell();
-    if (found == null) return;
+    if (found == null || quietly) return;
     if (d.session.apart() case final p?) {
       return say(Message('${p.message} Until it works, git runs here, which is slower.', detail: p.detail, action: 'Try again', onAction: () => unawaited(_tryServer(found)), trouble: true));
     }
@@ -1180,7 +1208,7 @@ class Shell extends ChangeNotifier {
       ..servers[host] = there
       ..save();
     _tell();
-    if (this.host == host && desk != null) await open(desk!.path, again: true);
+    await _reopen(host);
     if (trouble != null) say(Message(trouble, trouble: true));
     return null;
   }
@@ -1190,6 +1218,20 @@ class Shell extends ChangeNotifier {
       await reachServer(host: host);
     } on Problem catch (p) {
       return say(Message(p.message, detail: p.detail, action: 'Try again', onAction: () => unawaited(_tryServer(host)), trouble: true));
+    }
+    if (!_gone) await _reopen(host);
+  }
+
+  /// Reads the repositories on a server again, now that git runs somewhere else. Those in other tabs wait until you go there.
+  Future<void> _reopen(String host) async {
+    for (final t in tabs) {
+      final d = t.desk;
+      if (d == null || identical(d, desk) || d.busy != null || await serverOf(path: d.path) != host || !identical(t.desk, d)) continue;
+      t.desk = null;
+      d
+        ..removeListener(_follow)
+        ..removeListener(_tell)
+        ..dispose();
     }
     if (!_gone && this.host == host && desk != null) await open(desk!.path, again: true);
   }
@@ -1207,26 +1249,46 @@ class Shell extends ChangeNotifier {
     _tell();
     final path = await _real(folder);
     if (_gone) return;
-    if (desk?.path == path && !again) {
+    if (!again && _tabOf(path)?.desk != null) {
       opening = null;
-      return goTo(desk!.place);
+      return _turnTo(_tabOf(path)!);
     }
     opening = path;
     _tell();
     try {
-      final next = await Desk.open(path, say: say, watch: watch, loose: settings.ignoreSpaces);
+      Desk? made;
+      final next = made = await Desk.open(path, say: (m) => made == null ? say(m) : _sayFrom(made, m), watch: watch, loose: settings.ignoreSpaces);
       if (_gone) return next.dispose();
-      desk
-        ?..removeListener(_follow)
-        ..removeListener(_tell)
-        ..dispose();
-      desk = next
+      var tab = _tabOf(next.path);
+      if (tab?.desk != null && !again) {
+        // a folder inside of one that is open
+        next.dispose();
+        return _turnTo(tab!);
+      }
+      if (tab == null) tabs.add(tab = RepoTab(next.path));
+      final before = tab.desk;
+      // for the questions it asks, the repository they are about has to be on screen
+      void here() {
+        final t = tabs.where((t) => identical(t.desk, next)).firstOrNull;
+        if (t != null) _turnTo(t);
+      }
+
+      tab.desk = next
         ..fresh = _cloned.remove(next.path)
         ..addListener(_tell)
         ..addListener(_follow)
-        ..onNoIdentity = askWho
-        ..onSignIn = ((p, then) => _signIn(p, then, on: next.server))
-        ..onReplace = askReplace
+        ..onNoIdentity = ((again) {
+          here();
+          askWho(again);
+        })
+        ..onSignIn = ((p, then) {
+          if (p.ask != null) here();
+          return _signIn(p, then, on: next.server);
+        })
+        ..onReplace = (() {
+          here();
+          askReplace();
+        })
         ..onOpen = ((folder) => unawaited(open(folder)));
       next.message
         ..text = settings.drafts[next.path] ?? ''
@@ -1237,11 +1299,14 @@ class Shell extends ChangeNotifier {
           settings.save();
         });
       settings.remember(next.path);
-      if (!again) _library = false;
-      hush();
-      host = null;
-      unawaited(_lookForServer(next));
-      _follow();
+      _keepTabs();
+      final library = _library;
+      _turnTo(tab, quietly: false);
+      if (again) _library = library;
+      before
+        ?..removeListener(_follow)
+        ..removeListener(_tell)
+        ..dispose();
     } on Problem catch (p) {
       final there = await Directory(path).exists();
       say(switch (p.kind) {
@@ -1265,7 +1330,187 @@ class Shell extends ChangeNotifier {
     }
   }
 
-  void _follow() => forges.follow(desk);
+  void _follow() {
+    forges.follow(desk);
+    if (_handed.isNotEmpty) _clearHanded();
+  }
+
+  // ---- tabs ----
+
+  /// The repositories that are open, from left to right.
+  final tabs = <RepoTab>[];
+
+  RepoTab? _tabOf(String path) => tabs.where((t) => t.path == path).firstOrNull;
+
+  /// The tab on screen, unless that is the list of all repositories.
+  RepoTab? get tab => _library ? null : tabs.where((t) => t.desk != null && identical(t.desk, desk)).firstOrNull;
+
+  void _keepTabs() {
+    settings
+      ..tabs = [for (final t in tabs) t.path]
+      ..save();
+  }
+
+  /// Shows a tab whose repository was read already. The one before it rests until you come back.
+  void _turnTo(RepoTab t, {bool quietly = true}) {
+    final next = t.desk!, other = !identical(next, desk);
+    _library = false;
+    if (other) {
+      desk?.focused = false;
+      desk = next..focused = _front;
+      _large = false;
+      hush();
+      host = null;
+      settings
+        ..last = next.path
+        ..save();
+      unawaited(_lookForServer(next, quietly: quietly));
+      if (quietly) unawaited(next.refresh());
+      _follow();
+    }
+    _tell();
+  }
+
+  /// Goes to a tab, and reads its repository if that hasn't happened yet.
+  Future<void> showTab(RepoTab t) async => t.desk == null ? await open(t.path) : _turnTo(t);
+
+  /// Goes to the next tab, or the one before.
+  void walkTabs(int by) {
+    if (tabs.isEmpty) return;
+    final at = tabs.indexWhere((t) => t.desk != null && identical(t.desk, desk));
+    unawaited(showTab(tabs[at < 0 ? 0 : (at + by) % tabs.length]));
+  }
+
+  void closeTab(RepoTab t) {
+    final d = t.desk, at = tabs.indexOf(t);
+    if (at < 0 || opening == t.path) return;
+    // git goes on, but nobody would hear how it went
+    if (d?.busy case final busy?) return say(Message('${t.name} is still busy: $busy'));
+    tabs.removeAt(at);
+    _keepTabs();
+    if (d != null) {
+      if (identical(d, desk)) {
+        final library = _library, next = tabs.isEmpty ? null : tabs[min(at, tabs.length - 1)];
+        desk = null;
+        host = null;
+        _library = true;
+        _large = false;
+        if (next == null) {
+          settings
+            ..last = null
+            ..save();
+        } else if (next.desk != null) {
+          _turnTo(next);
+          _library = library;
+        } else if (!library) {
+          unawaited(open(next.path));
+        }
+        _follow();
+      }
+      d
+        ..removeListener(_follow)
+        ..removeListener(_tell)
+        ..dispose();
+    }
+    _tell();
+  }
+
+  Future<void> closeOthers(RepoTab t) async {
+    // closing the one on screen would open the next, only to close it too
+    await showTab(t);
+    if (_gone || !tabs.contains(t)) return;
+    for (final o in [...tabs]) {
+      if (!identical(o, t)) closeTab(o);
+    }
+  }
+
+  /// Says something about a repository, with its name when another one is on screen.
+  void _sayFrom(Desk d, Message m) {
+    final t = _tabOf(d.path);
+    if (identical(d, desk) || t == null) return say(m);
+    say(
+      Message(
+        '${d.name}: ${m.text}',
+        detail: m.detail,
+        trouble: m.trouble,
+        action: m.action,
+        onAction: m.onAction == null
+            ? null
+            : () {
+                if (identical(t.desk, d)) _turnTo(t);
+                m.onAction!();
+              },
+      ),
+    );
+  }
+
+  // ---- merge tools ----
+
+  /// Folders with the versions of files that merge tools work with.
+  final _handed = <(Desk, Directory)>[];
+
+  /// Deletes them once their conflicts are over.
+  void _clearHanded({bool all = false}) => _handed.removeWhere((h) {
+    final (d, folder) = h;
+    final over = all || !tabs.any((t) => identical(t.desk, d)) || (!d.merging && !_outside.keys.any((k) => identical(k.$1, d)));
+    if (over && folder.existsSync()) folder.deleteSync(recursive: true);
+    return over;
+  });
+
+  /// The files that are open in a merge tool, and what it is called.
+  final _outside = <(Desk, String), String>{};
+
+  /// The merge tool that has this file open now.
+  String? outside(Desk d, String path) => _outside[(d, path)];
+
+  /// Asks before what another program saved in a file is thrown away.
+  void askRestart(String path) => ask?.call(
+    Question(
+      title: 'Start over with ${baseName(path)}?',
+      note: 'The file goes back to how git left it, with every conflict open again. What is in it now will be gone.',
+      fields: const [],
+      button: 'Start over',
+      onDone: (_, _) async {
+        unawaited(desk!.restartFile(path));
+        return null;
+      },
+    ),
+  );
+
+  /// Opens a file with conflicts in another program. What that one saves is the new content of the file, and is only
+  /// taken when you finish the merge.
+  Future<void> openMerger(String path) async {
+    final d = desk!, p = await opener.merger();
+    if (_gone || _outside.containsKey((d, path))) return;
+    if (p == null) {
+      return askProgram('merge tool', null, (text) {
+        settings
+          ..merger = text
+          ..save();
+        unawaited(openMerger(path));
+      });
+    }
+    _outside[(d, path)] = p.name;
+    _tell();
+    final clock = Stopwatch()..start();
+    try {
+      final folder = await Directory.systemTemp.createTemp('merganser-merge-');
+      _handed.add((d, folder));
+      final [base, local, remote] = await d.session.putSides(path: path, folder: folder.path);
+      final code = await opener.merge(p, (base: base, local: local, remote: remote, merged: '${d.path}/$path'), d.path);
+      if (code != 0 && clock.elapsed < const Duration(seconds: 5)) {
+        say(Message('${p.name} ended at once, with the code $code. Settings lets you choose another merge tool.', trouble: true));
+      }
+    } on Problem catch (e) {
+      say(Message(e.message.endsWith('start') ? '${e.message}. Settings lets you choose another merge tool.' : e.message, detail: e.detail, trouble: true));
+    } on FileSystemException catch (e) {
+      say(Message('The files for ${p.name} couldn\'t be written', detail: '$e', trouble: true));
+    } finally {
+      _outside.remove((d, path));
+      _tell();
+    }
+    if (!_gone) await d.refresh();
+  }
 
   Future<void> _then(Future<void> Function() work, String path) async {
     try {
@@ -1301,6 +1546,7 @@ class Shell extends ChangeNotifier {
   }
 
   void forget(String path) {
+    if (_tabOf(path) case final t?) closeTab(t);
     settings.forget(path);
     peeks.remove(path);
     lost.remove(path);

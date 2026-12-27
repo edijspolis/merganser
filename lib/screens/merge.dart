@@ -11,6 +11,7 @@ import '../look/motion.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
 import '../model/desk.dart';
+import '../model/shell.dart';
 import '../model/words.dart';
 import 'changes.dart';
 import 'commit_sheet.dart';
@@ -500,7 +501,8 @@ class _Ribbons extends CustomPainter {
 
 /// The file as it will be, with every decision in place.
 class MergeSheet extends StatefulWidget {
-  const MergeSheet({super.key, required this.desk, required this.keys});
+  const MergeSheet({super.key, required this.shell, required this.desk, required this.keys});
+  final Shell shell;
   final Desk desk;
   final MergeKeys keys;
 
@@ -611,8 +613,7 @@ class _MergeSheetState extends State<MergeSheet> {
     final what = switch (file.kind) {
       DecisionKind.weDeleted || DecisionKind.theyDeleted => 'One side deleted this file. It stays or goes as a whole.',
       DecisionKind.whole => 'This file can only be taken whole, from one side or the other.',
-      DecisionKind.settled => 'This file is settled already.',
-      DecisionKind.lines => null,
+      DecisionKind.settled || DecisionKind.lines => null,
     };
     return SidewaysArea(
       sideways: _sideways,
@@ -631,6 +632,9 @@ class _MergeSheetState extends State<MergeSheet> {
                   ),
                   const SizedBox(height: 10),
                   Text(left == 0 ? 'Everything is settled' : '${plural(left, 'decision')} left', style: Type.ui(color: Ink.dim)),
+                  if (file.kind == DecisionKind.lines) Padding(padding: const EdgeInsets.only(top: 14), child: _OutsideButton(widget.shell, desk, file.path)),
+                  for (final f in desk.clash!.files)
+                    if (f.kind == DecisionKind.settled) _Settled(widget.shell, desk, f.path),
                 ],
               ),
             ),
@@ -693,6 +697,53 @@ class _MergeSheetState extends State<MergeSheet> {
       ),
     );
   }
+}
+
+/// Opens a file in a merge tool, and says so while it is there.
+class _OutsideButton extends StatelessWidget {
+  const _OutsideButton(this.shell, this.desk, this.path, {this.again = false});
+  final Shell shell;
+  final Desk desk;
+  final String path;
+  final bool again;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: shell.opener.merger(),
+    builder: (context, found) {
+      final open = shell.outside(desk, path), name = baseName(found.data?.name ?? 'a merge tool');
+      return PaperButton(open != null ? 'Open in ${baseName(open)} now' : '${again ? 'Open again' : 'Open'} in $name', onTap: open != null || desk.busy != null ? null : () => shell.openMerger(path));
+    },
+  );
+}
+
+/// A file that another program settled, with ways to think again.
+class _Settled extends StatelessWidget {
+  const _Settled(this.shell, this.desk, this.path);
+  final Shell shell;
+  final Desk desk;
+  final String path;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 18),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Text('$path was settled outside of Merganser', style: Type.ui(color: Ink.ink)),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            PaperButton('Edit', onTap: () => shell.edit(path)),
+            _OutsideButton(shell, desk, path, again: true),
+            PaperButton('Start it over', onTap: desk.busy != null ? null : () => shell.askRestart(path)),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 class _Line {

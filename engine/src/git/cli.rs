@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use super::{Fault, FaultKind, Outcome};
+use super::{told, Fault, FaultKind, Outcome};
 
 pub struct Ran {
     pub code: i32,
@@ -119,7 +119,14 @@ pub fn run(c: &mut Command, input: Option<&[u8]>) -> Outcome<Ran> {
     if input.is_some() {
         c.stdin(Stdio::piped());
     }
-    let mut child = c.spawn().map_err(missing)?;
+    let told = told::begins(c);
+    let mut child = match c.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            told.ends(-1, &e.to_string());
+            return Err(missing(e));
+        }
+    };
     let out = std::thread::scope(|s| {
         if let (Some(bytes), Some(mut pipe)) = (input, child.stdin.take()) {
             // git may stop reading early; what it says about that matters more than the broken pipe
@@ -127,7 +134,9 @@ pub fn run(c: &mut Command, input: Option<&[u8]>) -> Outcome<Ran> {
         }
         child.wait_with_output()
     })?;
-    Ok(Ran { code: out.status.code().unwrap_or(-1), out: out.stdout, err: String::from_utf8_lossy(&out.stderr).into_owned() })
+    let ran = Ran { code: out.status.code().unwrap_or(-1), out: out.stdout, err: String::from_utf8_lossy(&out.stderr).into_owned() };
+    told.ends(ran.code, &ran.printed());
+    Ok(ran)
 }
 
 /// Runs and turns a failure into a [`Fault`].
@@ -180,7 +189,14 @@ fn heard(c: &mut Command, stop: &Stop, aloud: bool, mut step: impl FnMut(&str)) 
     // some git commands are scripts, which don't pass on that they should stop, so the whole family is told
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(c, 0);
-    let mut child = c.spawn().map_err(missing)?;
+    let told = told::begins(c);
+    let mut child = match c.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            told.ends(-1, &e.to_string());
+            return Err(missing(e));
+        }
+    };
     let (stdout, stderr) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
     let (mut quiet, loud): (Box<dyn Read + Send>, Box<dyn Read>) = if aloud { (Box::new(stderr), Box::new(stdout)) } else { (Box::new(stdout), Box::new(stderr)) };
     *stop.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
@@ -220,6 +236,7 @@ fn heard(c: &mut Command, stop: &Stop, aloud: bool, mut step: impl FnMut(&str)) 
         (out, err) = (err.into_bytes(), String::from_utf8_lossy(&out).into_owned());
     }
     let ran = Ran { code: child.wait()?.code().unwrap_or(-1), out, err };
+    told.ends(ran.code, &ran.printed());
     if stop.asked() {
         Err(Fault::new(FaultKind::Stopped, "Stopped."))
     } else if ran.ok() {

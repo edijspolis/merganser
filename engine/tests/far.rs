@@ -143,6 +143,10 @@ fn shows_the_same_as_here() {
     assert!(code(&s, &look).contains("schedule"));
     let shelf = |s: &Session| format!("{:?} {:?} {:?}", s.folder_at(id.clone(), "src".into()).unwrap(), s.find_files_at(id.clone(), "sched".into(), 9).unwrap(), s.file_at(id.clone(), path.clone(), false).unwrap());
     assert_eq!(shelf(&s), shelf(&near));
+    // what ran there is known here
+    s.commit_diff(id.clone(), path.clone(), true, false).unwrap();
+    let ran = s.commands(false, 99).unwrap();
+    assert!(ran.iter().all(|c| c.text.starts_with("git ")), "{ran:?}");
     // it is saved on this computer
     let to = far.lab.path("saved.ts");
     s.save_file(id.clone(), path.clone(), to.to_string_lossy().into_owned()).unwrap();

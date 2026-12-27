@@ -10,7 +10,7 @@ use gix::ObjectId;
 use super::types::*;
 use crate::far::link::{self, Far, Seen, Snag};
 use crate::far::wire::Nudge;
-use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, remotes, repo::Repo, repo::Snapshot, shelf, signs, stashes, status, tags, tidy, trees, Fault, FaultKind};
+use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, remotes, repo::Repo, repo::Snapshot, shelf, signs, stashes, status, tags, tidy, told, trees, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -1262,6 +1262,49 @@ impl Session {
             return far.clash();
         }
         Ok(conflict::read(&self.repo)?.into())
+    }
+
+    /// Puts the three versions of a file with conflicts into a folder on this computer, for another program to merge:
+    /// before both changes, ours and theirs. Returns their paths in this order.
+    pub fn put_sides(&self, path: String, folder: String) -> Result<Vec<String>, Problem> {
+        let (base, ours, theirs) = match &self.far {
+            Some(far) => far.sides(path.clone())?,
+            None => self.sides(path.clone())?,
+        };
+        let name = Path::new(&path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        // the ending stays, as programs choose their colours by it
+        let (stem, end) = match name.rfind('.') {
+            Some(dot) if dot > 0 => name.split_at(dot),
+            _ => (name.as_str(), ""),
+        };
+        let put = |what: &str, bytes: Vec<u8>| -> Result<String, Problem> {
+            let to = Path::new(&folder).join(format!("{stem}_{what}{end}"));
+            std::fs::write(&to, bytes).map_err(Fault::from)?;
+            Ok(to.to_string_lossy().into_owned())
+        };
+        Ok(vec![put("BASE", base)?, put("LOCAL", ours)?, put("REMOTE", theirs)?])
+    }
+
+    pub(crate) fn sides(&self, path: String) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), Problem> {
+        Ok(conflict::sides(&self.repo, &path)?)
+    }
+
+    /// Puts a file back to how git left it, with every conflict in it still open.
+    pub fn restart_file(&self, path: String) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.restart_file(path);
+        }
+        let _turn = self.turn();
+        Ok(conflict::restart(&self.repo, &path)?)
+    }
+
+    /// The git commands that ran in this repository since Merganser started, the newest first.
+    pub fn commands(&self, changes_only: bool, most: u32) -> Result<Vec<GitCommand>, Problem> {
+        if let Some(far) = &self.far {
+            return far.commands(changes_only, most);
+        }
+        let all = told::all(&[&self.repo.root, &self.repo.git_dir], changes_only, most as usize);
+        Ok(all.into_iter().map(|t| GitCommand { text: t.text, changes: t.changes, time: t.time, took: t.took.map(|d| d.as_millis() as i64), code: t.code, said: t.said }).collect())
     }
 
     /// The commit behind one side of a decision.

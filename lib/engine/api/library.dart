@@ -9,6 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
+// These functions are ignored because they are not marked as `pub`: `program`, `unstarted`
+
 /// Finds the repositories in a folder and a few levels below it.
 Future<List<String>> findRepositories({
   required String folder,
@@ -83,6 +85,13 @@ Future<void> reachServer({required String host}) =>
 Future<void> leaveServer({required String host}) =>
     RustLib.instance.api.crateApiLibraryLeaveServer(host: host);
 
+/// What a program on this computer answers, or nothing when it isn't there or fails.
+///
+/// The app must not wait for programs itself: while it does, Dart collects every process that ends, those of git too, and
+/// git's work here then looks as if it had failed.
+Future<String?> askProgram({required List<String> command}) =>
+    RustLib.instance.api.crateApiLibraryAskProgram(command: command);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Cloning>>
 abstract class Cloning implements RustOpaqueInterface {
   static Future<Cloning> default_() =>
@@ -97,4 +106,19 @@ abstract class Cloning implements RustOpaqueInterface {
   Future<String> run({required String url, required String parent});
 
   void stop();
+}
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Running>>
+abstract class Running implements RustOpaqueInterface {
+  /// The code it ended with, or nothing while it runs.
+  int? ended();
+
+  /// What it prints goes where the app's own words go.
+  static Future<Running> start({
+    required List<String> command,
+    required String folder,
+  }) => RustLib.instance.api.crateApiLibraryRunningStart(
+    command: command,
+    folder: folder,
+  );
 }

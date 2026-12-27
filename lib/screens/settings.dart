@@ -69,17 +69,19 @@ class _SettingsState extends State<_Settings> {
     _lookAround();
   }
 
-  List<Program> _editors = const [], _terminals = const [];
-  Program? _editor, _terminal;
+  List<Program> _editors = const [], _terminals = const [], _mergers = const [];
+  Program? _editor, _terminal, _merger;
   bool _looked = false;
 
   Future<void> _lookAround() async {
     final o = shell.opener;
-    final (editors, terminals, editor, terminal) = await (o.editors(), o.terminals(), o.editor(), o.terminal()).wait;
+    final (editors, terminals, mergers, editor, terminal, merger) = await (o.editors(), o.terminals(), o.mergers(), o.editor(), o.terminal(), o.merger()).wait;
     if (!mounted) return;
     setState(() {
       _editors = editors;
       _terminals = terminals;
+      _mergers = mergers;
+      _merger = merger;
       _editor = editor;
       _terminal = terminal;
       _looked = true;
@@ -223,6 +225,7 @@ class _SettingsState extends State<_Settings> {
                     _Section('Other programs', [
                       _Line('Editor', 'Opens files from a commit or from your changes.', _program('editor', _editor, _editors, set.editor, (v) => set.editor = v)),
                       _Line('Terminal', 'Opens in the folder of the repository, from Ctrl+K.', _program('terminal', _terminal, _terminals, set.terminal, (v) => set.terminal = v)),
+                      _Line('Merge tool', 'Settles a file with conflicts, from the merge screen.', _program('merge tool', _merger, _mergers, set.merger, (v) => set.merger = v)),
                     ]),
                     if (shell.updates.able)
                       _Section('New versions', [

@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `between`, `checked`, `copy_at`, `fresh_stop`, `history`, `id_of`, `joined`, `make_way`, `new`, `number`, `remember`, `root`, `serving`, `start_reading`, `step`, `turn`
+// These functions are ignored because they are not marked as `pub`: `between`, `checked`, `copy_at`, `fresh_stop`, `history`, `id_of`, `joined`, `make_way`, `new`, `number`, `remember`, `root`, `serving`, `sides`, `start_reading`, `step`, `turn`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `From`
 
 Future<Session> openSession({required String path}) =>
@@ -116,6 +116,12 @@ abstract class Session implements RustOpaqueInterface {
 
   /// Deletes old versions here that the server has.
   Future<void> clearBig();
+
+  /// The git commands that ran in this repository since Merganser started, the newest first.
+  Future<List<GitCommand>> commands({
+    required bool changesOnly,
+    required int most,
+  });
 
   Future<JoinResult> commit({
     required List<TickedFile> files,
@@ -351,6 +357,10 @@ abstract class Session implements RustOpaqueInterface {
   /// Sends the current branch to this server, and says where it went.
   Future<String> pushTo({required String remote});
 
+  /// Puts the three versions of a file with conflicts into a folder on this computer, for another program to merge:
+  /// before both changes, ours and theirs. Returns their paths in this order.
+  Future<List<String>> putSides({required String path, required String folder});
+
   /// Moves the commits only the current branch has on top of another one.
   Future<JoinResult> rebase({
     required String name,
@@ -372,6 +382,9 @@ abstract class Session implements RustOpaqueInterface {
   });
 
   Future<int> renameBranch({required String name, required String to});
+
+  /// Puts a file back to how git left it, with every conflict in it still open.
+  Future<void> restartFile({required String path});
 
   /// Puts a deleted stash back on the list.
   Future<void> restoreStash({required String id});

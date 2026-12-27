@@ -28,7 +28,7 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
 - **Several commits**: hold Shift and click, or use Shift+↑ and ↓, to pick a stretch of commits. Then hold Ctrl and click to add or
   leave out single ones. Cherry-pick or revert them all in one go, with one Undo. Right-click a commit for the same.
 - **Other programs**: open a file in your editor from a commit or from Changes, and the repository in a terminal, the editor or the
-  file manager from Ctrl+K. Settings has a list of the editors and terminals it found, and room for a command of your own.
+  file manager from Ctrl+K. Settings has a list of the editors, terminals and merge tools it found, and room for a command of your own.
 - **Co-authors**: add people who wrote a commit with you, from those who have commits here or by name and email.
 - **Pictures**: a changed picture is shown as it was and as it is now (PNG, JPEG, GIF, WebP, BMP and ICO).
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
@@ -49,7 +49,7 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   branch get one before anything moves.
 - **Big files** (Git LFS): choose which types of files stay on the server until they are needed, download the missing ones, lock
   a file while you change it, and clear old versions from this computer once the server is sure to have them.
-- **Fetching by itself**: every ten minutes, or as often as you like, Merganser asks the servers of the open repository what
+- **Fetching by itself**: every ten minutes, or as often as you like, Merganser asks the servers of the repository on screen what
   is new. It never asks for a password then, and waits while you talk to a server yourself. As with any program that does
   this, name the commit you expect when you use `git push --force-with-lease` in a terminal.
 - **Folders on a server**: when a folder is mounted over SSH (sshfs), git can run on that server instead of reading every
@@ -65,7 +65,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   Click the badge on a commit to see who signed it and what is missing.
 - **Stashes**: everything you put aside, from the button under the commit message. Look inside, bring any of them back,
   keep a copy, open one on a new branch, or delete it.
-- **Merge**: conflicts as a choice between two sides, with the finished file next to it.
+- **Merge**: conflicts as a choice between two sides, with the finished file next to it. Or open a file in a merge tool, such as
+  Meld, KDiff3, Sublime Merge or VS Code. What you save there counts once you finish the merge, and you can start a file over.
 - **Pull requests and issues** (Ctrl+R) of GitHub and GitLab, also on a server of your own: read them with their checks and
   comments, switch to the branch of one, also when it comes from someone's fork, and create new ones. When yours is a fork,
   you see those of the original.
@@ -76,6 +77,10 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   branch you are on. Click it to see all of them.
 - **Your repositories online**: a list of everything you have on GitHub and GitLab, to clone with a click.
 - **Repositories**: all of them with a small sketch of their recent history, and a field to clone more.
+- **Tabs**: every repository you open stays open. With two or more, they are along the top of the window, each as you left it, and
+  they are there again next time.
+- **Git commands** (Ctrl+L): what Merganser ran in this repository since it started, how long it took, and what git said when it
+  went wrong. Passwords in addresses are left out.
 
 Almost everything can be undone with the button that appears right after you did it.
 
@@ -120,6 +125,9 @@ Only packages look for new versions; a program started with `tool/run.sh` never 
 | Ctrl+Shift+F | Search the code of all commits |
 | Ctrl+1, 2, 3 | History, Changes, Merge |
 | Ctrl+0 | Repositories |
+| Ctrl+Tab, Ctrl+Shift+Tab | The next tab, or the one before (Ctrl on macOS, too) |
+| Ctrl+W, or a middle click on a tab | Close the tab |
+| Ctrl+L | The git commands that Merganser ran |
 | Ctrl+O | Open a folder |
 | Ctrl+, | Settings |
 | Ctrl+R | Pull requests and issues |
@@ -177,6 +185,9 @@ real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/te
 - Big files need `git-lfs`, on this computer or on the server where git runs. Clearing asks the server about each file first and
   keeps those it doesn't have. When a big file can't be downloaded, git leaves a short text in its place, and Merganser offers to
   get it. Files that are already in old commits can't be moved into LFS here. Locks need a server that supports them.
+- A merge tool of your own needs `$MERGED` in its command, and can have `$LOCAL`, `$REMOTE` and `$BASE`, as in git's
+  `mergetool.<tool>.cmd`. Without a choice in Settings, Merganser takes the one in git's global `merge.tool` when it knows it.
+- The list of git commands is in memory only: the last 400 that could change something and the last 400 that only read.
 - Submodules can't be added or removed here, only downloaded and updated.
 - `tool/package.sh` builds the program for servers. `tool/run.sh` doesn't, so there you don't get the offer.
 - On Linux with X11, Flutter copies every frame through memory. The moving river costs a bit more than half of one
