@@ -23,6 +23,13 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   Or amend the last commit: change its message, or add the ticked files to it.
 - **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.
   All of that can be undone.
+- **Ignoring**: right-click a new file in Changes to ignore only that, everything with the same ending or its whole folder, for
+  everyone or just for you.
+- **Several commits**: hold Shift and click, or use Shift+↑ and ↓, to pick a stretch of commits. Then hold Ctrl and click to add or
+  leave out single ones. Cherry-pick or revert them all in one go, with one Undo. Right-click a commit for the same.
+- **Other programs**: open a file in your editor from a commit or from Changes, and the repository in a terminal, the editor or the
+  file manager from Ctrl+K. Settings has a list of the editors and terminals it found, and room for a command of your own.
+- **Co-authors**: add people who wrote a commit with you, from those who have commits here or by name and email.
 - **Pictures**: a changed picture is shown as it was and as it is now (PNG, JPEG, GIF, WebP, BMP and ICO).
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
   Open it from a file in History or Changes, or find any file with Ctrl+K.
@@ -98,7 +105,8 @@ merganser` takes it off again; your settings stay in `~/.local/share/merganser`.
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
 | Ctrl+Enter | Commit |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
-| Ctrl+click on a commit | Compare it with the selected one |
+| Shift+click on a commit, Shift+↑ ↓ | Pick all commits up to there |
+| Ctrl+click on a commit | Compare it with the selected one, or add it when several are picked |
 | F5 | Look again (it also notices by itself) |
 
 On macOS it is Cmd in place of Ctrl.

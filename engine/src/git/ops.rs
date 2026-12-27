@@ -49,6 +49,8 @@ pub enum Undo {
     Remote(remotes::Before),
     /// Bring back a server, or some of its branches.
     Gone(remotes::Gone),
+    /// Take a rule for ignored files away.
+    Ignore { file: PathBuf, before: Option<Vec<u8>>, after: Vec<u8> },
     /// Several of these, one after the other.
     All(Vec<Undo>),
 }
@@ -144,24 +146,62 @@ pub fn merge(repo: &Repo, name: &str, remote: bool) -> Outcome<Joined> {
 }
 
 /// Copies a commit onto the current branch.
-pub fn cherry_pick(repo: &Repo, id: &str) -> Outcome<Joined> {
-    let out = join(repo, &["cherry-pick"], id)?;
-    if out == Joined::Clash && nothing_left(repo)? {
-        cli::done(git(&repo.root).args(["cherry-pick", "--skip"]), None)?;
-        return Ok(Joined::Nothing);
-    }
-    Ok(out)
+pub fn cherry_pick(repo: &Repo, ids: &[String]) -> Outcome<Joined> {
+    in_turn(repo, "cherry-pick", &[], ids)
 }
 
-/// Adds a commit that undoes another.
-pub fn revert(repo: &Repo, id: &str, is_merge: bool) -> Outcome<Joined> {
-    let args: &[&str] = if is_merge { &["revert", "--no-edit", "-m", "1"] } else { &["revert", "--no-edit"] };
-    let out = join(repo, args, id)?;
-    if out == Joined::Clash && nothing_left(repo)? {
-        cli::done(git(&repo.root).args(["revert", "--skip"]), None)?;
-        return Ok(Joined::Nothing);
+/// Adds commits that undo these, in this order.
+pub fn revert(repo: &Repo, ids: &[String], some_merge: bool) -> Outcome<Joined> {
+    // for a commit that isn't a merge, its only parent is the first one, too
+    in_turn(repo, "revert", if some_merge { &["--no-edit", "-m", "1"] } else { &["--no-edit"] }, ids)
+}
+
+fn in_turn(repo: &Repo, name: &str, how: &[&str], ids: &[String]) -> Outcome<Joined> {
+    repo.nothing_under_way()?;
+    let before = repo.head_id()?;
+    let ran = cli::run(git(&repo.root).arg(name).args(how).args(ids), None)?;
+    let ran = past_empty(repo, name, ran)?;
+    if !ran.ok() && !stopped_at_one(repo) && !unmerged(repo)? {
+        // it couldn't even begin with one of them, so there is nothing to decide
+        back_out(repo, name, before)?;
+        return Err(Fault::from_git(&ran.printed()));
     }
-    Ok(out)
+    joined(repo, before, ran)
+}
+
+/// Cancels what is under way, and all of it when it was about several commits.
+pub(super) fn back_out(repo: &Repo, name: &str, start: Option<ObjectId>) -> Outcome<()> {
+    if doing(&repo.gix()?).is_some() {
+        cli::done(git(&repo.root).args([name, "--abort"]), None)?;
+    }
+    // git leaves the commits it copied already when it stumbles over changed files afterwards
+    if let Some(start) = start.filter(|s| repo.head_id().is_ok_and(|now| now != Some(*s))) {
+        cli::done(git(&repo.root).args(["reset", "--quiet", "--keep"]).arg(start.to_string()), None)?;
+    }
+    Ok(())
+}
+
+/// Where the branch was before git began to copy or revert the first of several commits.
+pub(super) fn sequence_start(repo: &Repo) -> Option<ObjectId> {
+    if !matches!(doing(&repo.gix().ok()?)?, Doing::CherryPick | Doing::Revert) {
+        return None;
+    }
+    let start = ObjectId::from_hex(std::fs::read(repo.git_dir.join("sequencer/head")).ok()?.trim_ascii()).ok()?;
+    // a note that was left behind by something else says nothing about this branch
+    let behind = cli::run(look(&repo.root).args(["merge-base", "--is-ancestor", &start.to_string(), "HEAD"]), None).is_ok_and(|r| r.ok());
+    behind.then_some(start)
+}
+
+/// Goes on without the commits that turn out to change nothing.
+pub(super) fn past_empty(repo: &Repo, name: &str, mut ran: cli::Ran) -> Outcome<cli::Ran> {
+    while !ran.ok() && stopped_at_one(repo) && nothing_left(repo)? {
+        ran = cli::run(git(&repo.root).args([name, "--skip"]), None)?;
+    }
+    Ok(ran)
+}
+
+fn stopped_at_one(repo: &Repo) -> bool {
+    ["CHERRY_PICK_HEAD", "REVERT_HEAD"].iter().any(|f| repo.git_dir.join(f).exists())
 }
 
 /// Git stops, too, when a copied commit turns out to change nothing.
@@ -337,6 +377,7 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
             Ok(())
         }
         Undo::Stashes(all) => stashes::put_back(repo, all),
+        Undo::Ignore { .. } => super::ignore::take_back(step),
         Undo::Restore(id) => {
             cli::done(git(&repo.root).args(["stash", "apply", "--quiet"]).arg(id.to_string()), None)?;
             Ok(())

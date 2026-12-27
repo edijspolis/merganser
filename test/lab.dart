@@ -38,6 +38,9 @@ class Lab {
   final Shell shell;
   final Motion motion;
 
+  /// The programs that would have been started, and where.
+  final started = <(List<String>, String)>[];
+
   static final _edge = GlobalKey();
 
   Desk get desk => shell.desk!;
@@ -53,6 +56,8 @@ class Lab {
     if (far) settings.servers['me@far.test'] = true;
     final motion = Motion()..still = still, shell = Shell(settings, watch: watch);
     final lab = Lab(t, folder, shell, motion);
+    // nothing may open on the screen of whoever runs the tests
+    shell.opener.start = (command, at) async => lab.started.add((command, at));
     addTearDown(() => folder.deleteSync(recursive: true));
     addTearDown(t.view.reset);
     // folder dialogs are the desktop's; here, everyone who asks for one changes their mind

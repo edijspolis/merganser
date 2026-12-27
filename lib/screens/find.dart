@@ -22,6 +22,7 @@ import 'commit_sheet.dart';
 import 'file_sheet.dart';
 import 'history.dart';
 import 'online.dart';
+import 'partners.dart';
 import 'parts.dart';
 import 'recover.dart';
 import 'remotes.dart';
@@ -199,6 +200,12 @@ class _FindState extends State<_Find> {
             _Item('Look at pull requests and issues', 'Action', () => showRequests(context, shell), also: 'merge requests pr mr github gitlab'),
           if (d.info case final c? when shell.forges.home != null)
             _Item('Look at the checks of ${c.short}', c.title, () => showChecks(context, shell, c.id), also: 'ci tests pipeline status build actions'),
+        ],
+        if (words.isNotEmpty) ...[
+          _Item('Open ${d.name} in your editor', 'Action', () => shell.edit(null), also: 'code ide external program'),
+          _Item('Open a terminal here', 'Action', shell.openTerminal, also: 'shell console command line'),
+          _Item('Show ${d.name} in the file manager', 'Action', () => shell.showFolder(null), also: 'explorer finder folder reveal'),
+          _Item('Add a co-author', 'Action', () => showPartners(context, shell), also: 'pair with partner'),
         ],
         if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
         if (d.state.stashes case [final s, ...]) ...[

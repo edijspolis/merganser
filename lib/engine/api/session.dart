@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `between`, `fresh_stop`, `history`, `id_of`, `joined`, `make_way`, `new`, `number`, `remember`, `root`, `serving`, `start_reading`, `step`, `turn`
+// These functions are ignored because they are not marked as `pub`: `between`, `checked`, `fresh_stop`, `history`, `id_of`, `joined`, `make_way`, `new`, `number`, `remember`, `root`, `serving`, `start_reading`, `step`, `turn`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `From`
 
 Future<Session> openSession({required String path}) =>
@@ -102,7 +102,8 @@ abstract class Session implements RustOpaqueInterface {
   /// Checks the signatures of these commits, which takes a moment for each.
   Future<List<SignInfo>> checkSignatures({required List<String> ids});
 
-  Future<JoinResult> cherryPick({required String id});
+  /// Copies commits onto the branch, in this order.
+  Future<JoinResult> cherryPick({required List<String> ids});
 
   Future<ClashInfo> clash();
 
@@ -220,6 +221,13 @@ abstract class Session implements RustOpaqueInterface {
   /// Where the search for a broken commit stands, if there is one.
   Future<HuntInfo?> hunt({required Look look});
 
+  /// Keeps new files out of sight, going by one of them.
+  Future<int> ignore({
+    required String path,
+    required IgnoreScope scope,
+    required bool onlyHere,
+  });
+
   /// Tells everyone that you're changing a file.
   Future<void> lockBig({required String path});
 
@@ -271,6 +279,9 @@ abstract class Session implements RustOpaqueInterface {
   Future<List<PartInfo>> parts();
 
   String path();
+
+  /// Who else wrote commits here, those from the latest ones first.
+  Future<List<Person>> people();
 
   Future<Pictures> picturesBetween({
     required String from,
@@ -331,7 +342,11 @@ abstract class Session implements RustOpaqueInterface {
   /// Puts a deleted stash back on the list.
   Future<void> restoreStash({required String id});
 
-  Future<JoinResult> revert({required String id, required bool isMerge});
+  /// Undoes commits with new ones, in this order.
+  Future<JoinResult> revert({
+    required List<String> ids,
+    required bool someMerge,
+  });
 
   /// The server git runs on for this repository, if it isn't this computer.
   String? server();

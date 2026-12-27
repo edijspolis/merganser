@@ -370,21 +370,21 @@ fn copies_and_reverts() {
     let lab = Lab::new();
     let b = lab.sample();
     let id = |rev: &str| b.git(&["rev-parse", rev]);
-    let Joined::Done(made) = ops::cherry_pick(&b.repo, &id("offline-tables")).unwrap_or(Joined::Clash) else {
+    let Joined::Done(made) = ops::cherry_pick(&b.repo, &[id("offline-tables")]).unwrap_or(Joined::Clash) else {
         // that commit builds on others, so git asks; cancel and take one that stands alone
         conflict::cancel(&b.repo).unwrap();
-        let Joined::Done(made) = ops::cherry_pick(&b.repo, &id("offline-tables~1")).unwrap() else { panic!() };
+        let Joined::Done(made) = ops::cherry_pick(&b.repo, &[id("offline-tables~1")]).unwrap() else { panic!() };
         assert_eq!(b.git(&["log", "-1", "--format=%s, %an"]), "Download tide tables on first launch, Priya Nair");
         ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
         // again on top of itself there's nothing left to do
-        ops::cherry_pick(&b.repo, &id("offline-tables~1")).unwrap();
-        assert_eq!(ops::cherry_pick(&b.repo, &id("offline-tables~1")).unwrap(), Joined::Nothing);
+        ops::cherry_pick(&b.repo, &[id("offline-tables~1")]).unwrap();
+        assert_eq!(ops::cherry_pick(&b.repo, &[id("offline-tables~1")]).unwrap(), Joined::Nothing);
         assert_eq!(b.look().doing, None);
-        let Joined::Done(_) = ops::revert(&b.repo, &id("HEAD"), false).unwrap() else { panic!() };
+        let Joined::Done(_) = ops::revert(&b.repo, &[id("HEAD")], false).unwrap() else { panic!() };
         assert_eq!(b.git(&["log", "-1", "--format=%s"]), "Revert \"Download tide tables on first launch\"");
         // undoing a merge
         ops::merge(&b.repo, "offline-tables", false).unwrap();
-        assert!(matches!(ops::revert(&b.repo, &id("HEAD"), true).unwrap(), Joined::Done(_)));
+        assert!(matches!(ops::revert(&b.repo, &[id("HEAD")], true).unwrap(), Joined::Done(_)));
         assert_eq!(b.changes().len(), 4);
         return;
     };

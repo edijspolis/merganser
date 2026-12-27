@@ -89,8 +89,10 @@ calls! {
         restore_stash(id: String) -> ();
         tidy(head: String, steps: Vec<TidyStep>, stash_first: bool) -> JoinResult;
         merge(name: String, remote_only: bool) -> JoinResult;
-        cherry_pick(id: String) -> JoinResult;
-        revert(id: String, is_merge: bool) -> JoinResult;
+        cherry_pick(ids: Vec<String>) -> JoinResult;
+        revert(ids: Vec<String>, some_merge: bool) -> JoinResult;
+        people() -> Vec<Person>;
+        ignore(path: String, scope: IgnoreScope, only_here: bool) -> u32;
         tags() -> Vec<TagInfo>;
         new_tag(name: String, commit: String, message: String) -> u32;
         delete_tag(name: String, id: String, server: Option<String>) -> DeletedInfo;

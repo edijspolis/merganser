@@ -1,6 +1,8 @@
 /// How the app says things.
 library;
 
+import '../engine/api/types.dart';
+
 String plural(int n, String word) {
   if (n == 1) return '1 $word';
   final many = word.endsWith('ch') || word.endsWith('sh') ? '${word}es' : (word.endsWith('ry') ? '${word.substring(0, word.length - 1)}ies' : '${word}s');
@@ -43,4 +45,23 @@ String initials(String name, {bool you = false}) {
   String letter(String w) => String.fromCharCode(w.runes.first);
   if (words.length == 1) return letter(words[0]).toUpperCase() + (words[0].runes.length > 1 ? String.fromCharCode(words[0].runes.elementAt(1)).toLowerCase() : '');
   return (letter(words.first) + letter(words.last)).toUpperCase();
+}
+
+/// `*.psd` for a file of that kind.
+String? endingOf(String path) {
+  final name = baseName(path), dot = name.lastIndexOf('.');
+  return dot < 1 || dot == name.length - 1 ? null : '*${name.substring(dot)}';
+}
+
+/// Adds people to the end of a commit message, the way GitHub and GitLab read it. Those in it already stay as they are.
+String withPartners(String message, List<Person> people) {
+  final text = message.trimRight(), low = text.toLowerCase();
+  final lines = [
+    for (final p in people)
+      if (!low.contains('<${p.email.toLowerCase()}>')) 'Co-authored-by: ${p.name} <${p.email}>',
+  ];
+  if (lines.isEmpty) return message;
+  // more such lines go right below, and anything else gets an empty line in between
+  final parts = text.split(RegExp(r'\n\s*\n')), signed = parts.length > 1 && parts.last.split('\n').every(RegExp(r'^[A-Za-z][A-Za-z-]*: \S').hasMatch);
+  return '$text${signed ? '\n' : '\n\n'}${lines.join('\n')}';
 }

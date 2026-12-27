@@ -12,8 +12,12 @@ class MenuEntry {
 
 /// Opens a small paper menu under the widget `context` belongs to, or at a point of the screen.
 Future<void> showPaperMenu(BuildContext context, List<MenuEntry> entries, {Offset? at, double width = 312, double? rightEdge}) {
-  final box = context.findRenderObject()! as RenderBox;
-  final anchor = at == null ? box.localToGlobal(Offset.zero) & box.size : at & Size.zero;
+  Rect under() {
+    final box = context.findRenderObject()! as RenderBox;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  final anchor = at == null ? under() : at & Size.zero;
   return Navigator.of(context).push(_MenuRoute(anchor, entries, width, rightEdge, MotionScope.time(context, 250)));
 }
 

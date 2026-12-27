@@ -48,6 +48,9 @@ class Settings {
   /// Clones from the list of your repositories go over SSH.
   bool cloneOverSsh = false;
 
+  /// The commands of the editor and the terminal you chose, or nothing for the likeliest ones.
+  String? editor, terminal;
+
   /// Unfinished commit messages by repository.
   final drafts = <String, String>{};
 
@@ -66,6 +69,8 @@ class Settings {
       servers.addAll((all['servers'] as Map? ?? {}).cast<String, bool>());
       forges.addAll((all['forges'] as Map? ?? {}).cast<String, String>());
       cloneOverSsh = all['cloneOverSsh'] == true;
+      editor = all['editor'] as String?;
+      terminal = all['terminal'] as String?;
       drafts.addAll((all['drafts'] as Map? ?? {}).cast<String, String>());
     } on FileSystemException {
       // the first run
@@ -96,6 +101,8 @@ class Settings {
     'servers': servers,
     'forges': forges,
     'cloneOverSsh': cloneOverSsh,
+    'editor': editor,
+    'terminal': terminal,
     'drafts': drafts,
   });
 

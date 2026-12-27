@@ -10,7 +10,7 @@ use gix::ObjectId;
 use super::types::*;
 use crate::far::link::{self, Far, Seen, Snag};
 use crate::far::wire::Nudge;
-use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, files, gone, history::History, lines, ops, parts, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, trees, Fault, FaultKind};
+use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, ignore, files, gone, history::History, lines, ops, parts, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, trees, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -64,6 +64,11 @@ pub fn open_session(path: String) -> Result<Session, Problem> {
 
 fn id_of(hex: &str) -> Result<ObjectId, Problem> {
     ObjectId::from_hex(hex.as_bytes()).map_err(|e| Fault::other("That isn't a commit.").detail(e.to_string()).into())
+}
+
+/// Makes sure that these are commits and nothing that git would take for an option.
+fn checked(ids: &[String]) -> Result<Vec<String>, Problem> {
+    ids.iter().map(|id| Ok(id_of(id)?.to_string())).collect()
 }
 
 impl Look {
@@ -827,20 +832,39 @@ impl Session {
         Ok(self.joined(ops::merge(&self.repo, &name, remote_only)?))
     }
 
-    pub fn cherry_pick(&self, id: String) -> Result<JoinResult, Problem> {
+    /// Copies commits onto the branch, in this order.
+    pub fn cherry_pick(&self, ids: Vec<String>) -> Result<JoinResult, Problem> {
         if let Some(far) = &self.far {
-            return far.cherry_pick(id);
+            return far.cherry_pick(ids);
         }
         let _turn = self.turn();
-        Ok(self.joined(ops::cherry_pick(&self.repo, &id)?))
+        Ok(self.joined(ops::cherry_pick(&self.repo, &checked(&ids)?)?))
     }
 
-    pub fn revert(&self, id: String, is_merge: bool) -> Result<JoinResult, Problem> {
+    /// Undoes commits with new ones, in this order.
+    pub fn revert(&self, ids: Vec<String>, some_merge: bool) -> Result<JoinResult, Problem> {
         if let Some(far) = &self.far {
-            return far.revert(id, is_merge);
+            return far.revert(ids, some_merge);
         }
         let _turn = self.turn();
-        Ok(self.joined(ops::revert(&self.repo, &id, is_merge)?))
+        Ok(self.joined(ops::revert(&self.repo, &checked(&ids)?, some_merge)?))
+    }
+
+    /// Who else wrote commits here, those from the latest ones first.
+    pub fn people(&self) -> Result<Vec<Person>, Problem> {
+        if let Some(far) = &self.far {
+            return far.people();
+        }
+        Ok(commit::people(&self.repo)?.into_iter().map(|(name, email)| Person { name, email }).collect())
+    }
+
+    /// Keeps new files out of sight, going by one of them.
+    pub fn ignore(&self, path: String, scope: IgnoreScope, only_here: bool) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.ignore(path, scope, only_here);
+        }
+        let _turn = self.turn();
+        Ok(self.remember(ignore::add(&self.repo, &path, scope.into(), only_here)?))
     }
 
     /// All tags on commits, newest first.

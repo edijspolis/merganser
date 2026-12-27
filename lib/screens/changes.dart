@@ -13,6 +13,7 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
+import 'partners.dart';
 import 'parts.dart';
 import 'file_sheet.dart';
 import 'stashes.dart';
@@ -116,12 +117,6 @@ String _kind(FileInfo f) => switch (f.state) {
   FileState.conflict => 'conflict',
 };
 
-/// `*.psd` for a file of that kind.
-String? _ending(String path) {
-  final name = baseName(path), dot = name.lastIndexOf('.');
-  return dot < 1 || dot == name.length - 1 ? null : '*${name.substring(dot)}';
-}
-
 /// Whether changes to it can be taken back here. A repository inside this one looks after itself.
 bool canDiscard(FileInfo f) => f.state != FileState.submodule;
 
@@ -131,6 +126,17 @@ String discardWord(FileInfo f) => switch (f.state) {
   FileState.deleted => 'Bring the file back',
   _ => 'Throw these changes away',
 };
+
+/// Asks which files git should ignore, going by a new one.
+void _askIgnore(BuildContext context, Desk desk, ChangeInfo c, Offset at) {
+  final path = c.file.path, folder = folderName(path), ending = endingOf(path);
+  showPaperMenu(context, at: at, width: 300, [
+    MenuEntry('Only ${baseName(path)}', onTap: () => desk.ignore(c, IgnoreScope.file)),
+    if (ending != null) MenuEntry('All $ending files', note: 'In every folder', onTap: () => desk.ignore(c, IgnoreScope.ending)),
+    if (folder.isNotEmpty) MenuEntry('Everything in $folder', onTap: () => desk.ignore(c, IgnoreScope.folder)),
+    MenuEntry('Only ${baseName(path)}, and just for you', note: 'Others who work on this won\'t know', onTap: () => desk.ignore(c, IgnoreScope.file, onlyHere: true)),
+  ]);
+}
 
 class _FileRow extends StatelessWidget {
   const _FileRow({required this.shell, required this.desk, required this.change});
@@ -146,9 +152,14 @@ class _FileRow extends StatelessWidget {
         MenuEntry('History', note: 'The commits that changed this file', onTap: () => showChanged(context, shell, f)),
         if (f.state != FileState.submodule) MenuEntry('Blame', note: 'Who last changed each line', onTap: () => showChanged(context, shell, f, blame: true)),
       ],
-      if (f.state == FileState.new_ && f.binary && _ending(f.path) != null)
-        MenuEntry('Keep ${_ending(f.path)} files in LFS', note: 'For big files that change often', onTap: () => shell.askBigKind(_ending(f.path)!)),
+      if (f.state == FileState.new_ && f.binary && endingOf(f.path) != null)
+        MenuEntry('Keep ${endingOf(f.path)} files in LFS', note: 'For big files that change often', onTap: () => shell.askBigKind(endingOf(f.path)!)),
       if (f.state == FileState.submodule) MenuEntry('Open it', note: 'As a repository of its own', onTap: () => openPart(shell, f.path)),
+      if (f.state == FileState.new_) MenuEntry('Ignore', note: 'Keep it out of sight, and out of commits', onTap: () => _askIgnore(context, desk, change, at)),
+      if (f.state != FileState.deleted && f.state != FileState.submodule) ...[
+        MenuEntry('Open in your editor', onTap: () => shell.edit(f.path)),
+        MenuEntry('Show its folder', note: 'In the file manager', onTap: () => shell.showFolder(f.path)),
+      ],
       if (canDiscard(f)) MenuEntry(discardWord(f), note: 'You can undo this', onTap: () => desk.discard([change])),
       MenuEntry(
         'Copy the path',
@@ -258,24 +269,47 @@ class _Panel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(amending ? 'Message of the last commit' : 'Message', style: Type.ui(weight: FontWeight.w600)),
-                  ),
-                  if (desk.state.head != null && !desk.merging)
-                    Tap(
-                      onTap: desk.busy != null ? null : (amending ? desk.stopAmending : desk.startAmending),
-                      radius: 12,
-                      height: 36,
-                      center: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        amending ? 'Stop amending' : 'Amend last commit',
-                        style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.calm),
+              LayoutBuilder(
+                builder: (context, box) {
+                  final narrow = box.maxWidth < 340;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          amending ? 'Last message' : 'Message',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Type.ui(weight: FontWeight.w600),
+                        ),
                       ),
-                    ),
-                ],
+                      if (!desk.merging)
+                        Tap(
+                          onTap: () => showPartners(context, shell),
+                          tip: 'Someone wrote this with you',
+                          radius: 12,
+                          height: 36,
+                          center: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            'Co-author',
+                            style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.calm),
+                          ),
+                        ),
+                      if (desk.state.head != null && !desk.merging)
+                        Tap(
+                          onTap: desk.busy != null ? null : (amending ? desk.stopAmending : desk.startAmending),
+                          radius: 12,
+                          height: 36,
+                          center: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            narrow ? (amending ? 'Stop' : 'Amend') : (amending ? 'Stop amending' : 'Amend last commit'),
+                            style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.calm),
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 4),
               if (amending && desk.published)
@@ -293,6 +327,7 @@ class _Panel extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 ),
               ),
+              if (desk.partners.isNotEmpty) ...[const SizedBox(height: 8), PartnerChips(desk)],
               const SizedBox(height: 10),
               ListenableBuilder(
                 listenable: desk.message,

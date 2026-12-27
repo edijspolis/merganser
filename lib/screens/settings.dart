@@ -6,6 +6,7 @@ import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/motion.dart';
 import '../look/tap.dart';
+import '../model/opener.dart';
 import '../model/settings.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -62,6 +63,43 @@ class _SettingsState extends State<_Settings> {
   void initState() {
     super.initState();
     _read();
+    shell.opener.lookAgain();
+    _lookAround();
+  }
+
+  List<Program> _editors = const [], _terminals = const [];
+  Program? _editor, _terminal;
+  bool _looked = false;
+
+  Future<void> _lookAround() async {
+    final o = shell.opener;
+    final (editors, terminals, editor, terminal) = await (o.editors(), o.terminals(), o.editor(), o.terminal()).wait;
+    if (!mounted) return;
+    setState(() {
+      _editors = editors;
+      _terminals = terminals;
+      _editor = editor;
+      _terminal = terminal;
+      _looked = true;
+    });
+  }
+
+  Widget _program(String kind, Program? now, List<Program> all, String? set, void Function(String?) keep) {
+    void use(String? text) {
+      keep(text);
+      shell.settings.save();
+      _lookAround();
+    }
+
+    return Builder(
+      builder: (context) => PaperButton(
+        now?.name ?? (_looked ? 'Choose one' : 'Looking'),
+        onTap: () => showPaperMenu(context, [
+          for (final p in all) MenuEntry(p.name, note: p.text, onTap: () => use(p.text)),
+          MenuEntry('Something else', note: 'Any command', onTap: () => shell.askProgram(kind, set, use)),
+        ]),
+      ),
+    );
   }
 
   Future<void> _read() async {
@@ -163,6 +201,10 @@ class _SettingsState extends State<_Settings> {
                           _about(host),
                           Choices(const {false: 'Here', true: 'On the server'}, value: set.servers[host] ?? false, onPick: (v) => _runOn(host, v)),
                         ),
+                    ]),
+                    _Section('Other programs', [
+                      _Line('Editor', 'Opens files from a commit or from your changes.', _program('editor', _editor, _editors, set.editor, (v) => set.editor = v)),
+                      _Line('Terminal', 'Opens in the folder of the repository, from Ctrl+K.', _program('terminal', _terminal, _terminals, set.terminal, (v) => set.terminal = v)),
                     ]),
                     _Section('You and your folders', [
                       _Line('Name and email', _trouble ?? _who(you, here), PaperButton('Change', onTap: you == null ? null : () => shell.askIdentity(you, _read))),

@@ -12,6 +12,7 @@ pub mod files;
 pub mod gone;
 pub mod graph;
 pub mod history;
+pub mod ignore;
 pub mod keys;
 pub mod lex;
 pub mod library;

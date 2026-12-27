@@ -233,6 +233,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Identity dco_decode_identity(dynamic raw);
 
   @protected
+  IgnoreScope dco_decode_ignore_scope(dynamic raw);
+
+  @protected
   JoinKind dco_decode_join_kind(dynamic raw);
 
   @protected
@@ -318,6 +321,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PeekRow> dco_decode_list_peek_row(dynamic raw);
+
+  @protected
+  List<Person> dco_decode_list_person(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
@@ -417,6 +423,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PeekRow dco_decode_peek_row(dynamic raw);
+
+  @protected
+  Person dco_decode_person(dynamic raw);
 
   @protected
   Pictures dco_decode_pictures(dynamic raw);
@@ -704,6 +713,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Identity sse_decode_identity(SseDeserializer deserializer);
 
   @protected
+  IgnoreScope sse_decode_ignore_scope(SseDeserializer deserializer);
+
+  @protected
   JoinKind sse_decode_join_kind(SseDeserializer deserializer);
 
   @protected
@@ -793,6 +805,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PeekRow> sse_decode_list_peek_row(SseDeserializer deserializer);
+
+  @protected
+  List<Person> sse_decode_list_person(SseDeserializer deserializer);
 
   @protected
   List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
@@ -894,6 +909,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PeekRow sse_decode_peek_row(SseDeserializer deserializer);
+
+  @protected
+  Person sse_decode_person(SseDeserializer deserializer);
 
   @protected
   Pictures sse_decode_pictures(SseDeserializer deserializer);
@@ -1210,6 +1228,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_identity(Identity self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ignore_scope(IgnoreScope self, SseSerializer serializer);
+
+  @protected
   void sse_encode_join_kind(JoinKind self, SseSerializer serializer);
 
   @protected
@@ -1328,6 +1349,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_peek_row(List<PeekRow> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_person(List<Person> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_32_loose(
@@ -1475,6 +1499,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_peek_row(PeekRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_person(Person self, SseSerializer serializer);
 
   @protected
   void sse_encode_pictures(Pictures self, SseSerializer serializer);

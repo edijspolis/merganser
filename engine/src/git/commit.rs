@@ -80,6 +80,19 @@ pub fn message(repo: &Repo, id: ObjectId) -> Outcome<String> {
     Ok(cli::done(cli::look(&repo.root).args(["log", "-1", "--no-show-signature", "--format=%B"]).arg(id.to_string()), None)?.text().trim().to_string())
 }
 
+/// Who else wrote commits here, those from the latest ones first.
+pub fn people(repo: &Repo) -> Outcome<Vec<(String, String)>> {
+    let lib = repo.gix()?;
+    if repo.head(&lib)?.id.is_none() {
+        return Ok(Vec::new());
+    }
+    let you = lib.author().and_then(Result::ok).map(|a| a.email.to_string().to_lowercase()).unwrap_or_default();
+    let ran = cli::done(cli::look(&repo.root).args(["log", "-n", "5000", "--no-show-signature", "--format=%aN%x09%aE", "HEAD", "--branches", "--remotes"]), None)?;
+    let mut seen = std::collections::HashSet::from([you]);
+    let all = String::from_utf8_lossy(&ran.out).lines().filter_map(|l| l.rsplit_once('\t')).filter(|(name, mail)| !name.is_empty() && !mail.is_empty()).map(|(n, m)| (n.to_string(), m.to_string())).collect::<Vec<_>>();
+    Ok(all.into_iter().filter(|(_, mail)| seen.insert(mail.to_lowercase())).take(500).collect())
+}
+
 fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>) -> Outcome<Made> {
     if let Some(last) = last {
         repo.expect_head(last)?;

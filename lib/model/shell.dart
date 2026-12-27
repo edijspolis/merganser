@@ -9,6 +9,7 @@ import '../engine/api/types.dart';
 import 'desk.dart';
 import 'forge.dart';
 import 'forges.dart';
+import 'opener.dart';
 import 'settings.dart';
 import 'words.dart';
 
@@ -52,6 +53,9 @@ class Shell extends ChangeNotifier {
   }
 
   final Settings settings;
+
+  /// The other programs that open files.
+  late final opener = Opener(settings);
 
   /// GitHub, GitLab and your accounts there.
   late final forges = Forges(settings, tell: _tell, say: say);
@@ -453,6 +457,69 @@ class Shell extends ChangeNotifier {
   }
 
   /// Opens a page in the browser.
+  Future<void> _open(String name, String kind, Future<Program?> Function() which, Future<void> Function(Program) go) async {
+    final p = await which();
+    if (p == null) return say(Message('There is no $kind that Merganser knows. Settings has a place for the command of yours.', trouble: true));
+    try {
+      await go(p);
+      say(Message('Opening $name${p.name == 'The usual one' ? '' : ' in ${p.name}'}'));
+    } on Exception catch (e) {
+      say(Message('${p.name} didn\'t start. Settings lets you choose another $kind.', detail: '$e', trouble: true));
+    }
+  }
+
+  /// Opens a file of this repository in your editor, or the whole folder.
+  Future<void> edit(String? path) async {
+    final folder = desk!.path, full = path == null ? folder : '$folder/$path';
+    if (path != null && !await File(full).exists()) return say(Message('${baseName(path)} isn\'t in your files any more', trouble: true));
+    await _open(path == null ? desk!.name : baseName(path), 'editor', opener.editor, (p) => opener.edit(p, full, folder));
+  }
+
+  Future<void> openTerminal() => _open('a terminal', 'terminal', opener.terminal, (p) => opener.terminalIn(p, desk!.path));
+
+  /// Shows the folder a file is in, or that of the repository.
+  Future<void> showFolder(String? path) async {
+    final folder = path == null || folderName(path).isEmpty ? desk!.path : '${desk!.path}/${folderName(path)}';
+    try {
+      await opener.show(folder);
+    } on Exception catch (e) {
+      say(Message('The file manager didn\'t open', detail: '$e', trouble: true));
+    }
+  }
+
+  /// Asks for the command of a program that isn't on the list.
+  void askProgram(String kind, String? now, void Function(String) then) => ask?.call(
+    Question(
+      title: 'Another $kind',
+      note: 'The command that starts it. ${kind == 'editor' ? 'The file comes at the end' : 'It starts in the folder of the repository'}. Put quotes around words with spaces in them.',
+      fields: [('Command, such as /opt/idea/bin/idea.sh', now ?? '')],
+      button: 'Use it',
+      onDone: (answers, _) async {
+        final text = answers.single.trim();
+        if (Opener.words(text).isEmpty) return 'Write a command first.';
+        then(text);
+        return null;
+      },
+    ),
+  );
+
+  /// Asks for a co-author who hasn't written anything here yet.
+  void askPartner() => ask?.call(
+    Question(
+      title: 'Who wrote this with you?',
+      note: 'GitHub and GitLab know people by the email address of their account there.',
+      fields: const [('Name', ''), ('Email', '')],
+      button: 'Add them',
+      onDone: (answers, _) async {
+        final [name, email] = answers.map((a) => a.trim()).toList();
+        if (name.isEmpty || name.contains(RegExp('[<>]'))) return 'Write a name first.';
+        if (!RegExp(r'^[^\s<>@]+@[^\s<>@]+$').hasMatch(email)) return 'That doesn\'t look like an email address.';
+        desk?.setPartner(Person(name: name, email: email), true);
+        return null;
+      },
+    ),
+  );
+
   Future<void> browse(String url) async {
     if (!await openPage(url)) say(Message('No browser opened for this address', detail: url, trouble: true));
   }

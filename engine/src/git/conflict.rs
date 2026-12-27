@@ -451,13 +451,12 @@ fn stage(repo: &Repo, path: &str) -> Outcome<()> {
 
 fn carry_on(repo: &Repo, doing: Option<Doing>, before: Option<ObjectId>) -> Outcome<Joined> {
     let Some(name) = doing.and_then(command) else { return Ok(Joined::Nothing) };
+    // of several commits, some may be in the branch already
+    let before = ops::sequence_start(repo).or(before);
     let ran = if doing == Some(Doing::CleanUp) { tidy::carry_on(repo)? } else { cli::run(git(&repo.root).args([name, "--continue"]), None)? };
+    let ran = if matches!(doing, Some(Doing::CherryPick | Doing::Revert)) { ops::past_empty(repo, name, ran)? } else { ran };
     if ran.ok() || ops::unmerged(repo)? {
         return ops::joined(repo, before, ran);
-    }
-    if matches!(doing, Some(Doing::CherryPick | Doing::Revert)) && ran.printed().contains("empty") {
-        cli::done(git(&repo.root).args([name, "--skip"]), None)?;
-        return Ok(Joined::Nothing);
     }
     Err(Fault::from_git(&ran.printed()))
 }
@@ -475,8 +474,7 @@ fn command(doing: Doing) -> Option<&'static str> {
 /// Puts everything back the way it was before.
 pub fn cancel(repo: &Repo) -> Outcome<()> {
     let name = doing(&repo.gix()?).and_then(command).ok_or_else(|| Fault::other("There is nothing to cancel."))?;
-    cli::done(git(&repo.root).args([name, "--abort"]), None)?;
-    Ok(())
+    ops::back_out(repo, name, ops::sequence_start(repo))
 }
 
 #[cfg(test)]

@@ -477,6 +477,8 @@ class Desk extends ChangeNotifier {
     growth = (look: growth.look + 1, rows: full ? came : 0);
     // someone else moved on, so what was the last commit isn't any more
     if (amending != null && amending != state.head) stopAmending();
+    _picked.removeWhere((id) => next.rowOf(id: id) == null);
+    if (!several) _picked.clear();
     if (selected == null || next.rowOf(id: selected!) == null) selected = state.head;
     unawaited(_select(selected, again: true));
     if (filter.isNotEmpty) unawaited(search(filter));
@@ -489,7 +491,84 @@ class Desk extends ChangeNotifier {
   CommitInfo? info;
   DiffInfo? diff;
 
-  void select(String id) => unawaited(_select(id));
+  void select(String id) {
+    _picked.clear();
+    unawaited(_select(id));
+  }
+
+  // ---- several commits ----
+
+  final _picked = <String>{};
+
+  /// More than one commit is picked.
+  bool get several => _picked.length > 1;
+  bool isPicked(String id) => _picked.contains(id);
+
+  /// The picked commits that are still there, newest first.
+  List<CommitRow> get pickedRows => [
+    for (final i in [for (final id in _picked) ?rowOf(id)]..sort()) row(i),
+  ];
+
+  /// Adds a commit to the picked ones, or leaves it out again.
+  void togglePick(String id) {
+    if (!several) {
+      _picked.clear();
+      if (selected case final now?) _picked.add(now);
+    }
+    if (!_picked.remove(id)) _picked.add(id);
+    _settlePicks();
+  }
+
+  /// With one commit left, that is simply the selected one.
+  void _settlePicks() {
+    if (several) {
+      if (!_picked.contains(selected)) unawaited(_select(pickedRows.first.id));
+      return _tell();
+    }
+    select(_picked.firstOrNull ?? selected ?? state.head!);
+  }
+
+  /// The end of the picked stretch that moves. The other end is the selected commit.
+  String? edge;
+
+  /// Picks every commit that is shown between the selected one and this one, whatever branch it is on.
+  /// Those that a filter fades out are skipped.
+  void pickUpTo(String id) {
+    final from = selected == null ? null : rowOf(selected!), to = rowOf(id);
+    if (from == null || to == null) return;
+    if (from == to) return select(id);
+    edge = id;
+    _picked
+      ..clear()
+      ..addAll([
+        for (var i = min(from, to); i <= max(from, to); i++)
+          if (i == from || i == to || matches(i)) row(i).id,
+      ]);
+    _tell();
+  }
+
+  Future<void> cherryPickAll(List<CommitRow> some) async {
+    if (_stuck()) return;
+    await _run('Cherry-picking', () async {
+      for (final c in some) {
+        await _bring(c.id);
+      }
+      await _joined(
+        await session.cherryPick(ids: [for (final c in some) c.id]),
+        done: 'Cherry-picked ${plural(some.length, 'commit')} onto $hereName',
+        nothing: '$hereName already has those changes',
+      );
+    });
+  }
+
+  /// Undoes these commits, the newest first.
+  Future<void> revertAll(List<CommitRow> some) async {
+    if (_stuck()) return;
+    await _run('Reverting', () async {
+      final how = await session.revert(ids: [for (final c in some) c.id], someMerge: some.any((c) => c.parents > 1));
+      await _joined(how, done: 'Reverted ${plural(some.length, 'commit')}', nothing: 'There is nothing left of them to revert');
+    });
+  }
 
   /// Commits that are being read, and whether another one was selected meanwhile.
   int _selecting = 0;
@@ -738,6 +817,19 @@ class Desk extends ChangeNotifier {
   String? amending;
   String _before = '', _kept = '';
 
+  /// Who else wrote the next commit, and who that was before you began to amend.
+  List<Person> partners = const [];
+  List<Person> _keptPartners = const [];
+
+  void setPartner(Person p, bool on) {
+    partners = [
+      for (final o in partners)
+        if (o.email.toLowerCase() != p.email.toLowerCase()) o,
+      if (on) p,
+    ];
+    _tell();
+  }
+
   /// The message for a new commit, also while the field shows that of the last one.
   String get draft => amending == null ? message.text : _kept;
 
@@ -763,6 +855,8 @@ class Desk extends ChangeNotifier {
 
   void _amend(String id, String text, {required String before}) {
     _kept = draft;
+    if (amending == null) _keptPartners = partners;
+    partners = const [];
     amending = id;
     _before = before;
     message.text = text;
@@ -773,6 +867,7 @@ class Desk extends ChangeNotifier {
     if (amending == null) return;
     amending = null;
     message.text = _kept;
+    partners = _keptPartners;
     _tell();
   }
 
@@ -782,14 +877,16 @@ class Desk extends ChangeNotifier {
     if (hunt != null) return 'Stop looking for what broke first';
     if (ticked == 0 && amending == null) return 'Tick a file first';
     if (message.text.trim().isEmpty) return 'Write a message first';
-    if (ticked == 0 && message.text.trim() == _before.trim()) return 'Change the message or tick a file';
+    if (ticked == 0 && withPartners(message.text, partners).trim() == _before.trim()) return 'Change the message or tick a file';
     return null;
   }
 
   Future<void> commit() async {
     if (blocked != null) return;
     final last = amending, before = _before;
-    final text = message.text,
+    final wrote = message.text,
+        whom = partners,
+        text = withPartners(wrote, whom),
         partly = {
           for (final c in changes!)
             if (ticksOf(c).partly) c.file.path,
@@ -800,7 +897,12 @@ class Desk extends ChangeNotifier {
     ];
     await _run(last == null ? 'Committing' : 'Amending', () async {
       final done = last == null ? await session.commit(files: files, message: text) : await session.amend(last: last, files: files, message: text);
-      last == null ? message.clear() : stopAmending();
+      if (last == null) {
+        message.clear();
+        partners = const [];
+      } else {
+        stopAmending();
+      }
       // what was left out on purpose stays out
       for (final path in partly) {
         ticks[path] = Ticks(on: false);
@@ -822,7 +924,8 @@ class Desk extends ChangeNotifier {
               if (last != null) {
                 _amend(last, text, before: before);
               } else if (message.text.isEmpty) {
-                message.text = text;
+                message.text = wrote;
+                partners = whom;
               }
               ticks.clear();
               place = Place.changes;
@@ -832,6 +935,18 @@ class Desk extends ChangeNotifier {
       );
     });
   }
+
+  /// Keeps git from seeing files like this new one.
+  Future<void> ignore(ChangeInfo c, IgnoreScope scope, {bool onlyHere = false}) => _run('Ignoring files', () async {
+    final step = await session.ignore(path: c.file.path, scope: scope, onlyHere: onlyHere);
+    await refresh();
+    final what = switch (scope) {
+      IgnoreScope.file => baseName(c.file.path),
+      IgnoreScope.ending => 'all ${endingOf(c.file.path)} files',
+      IgnoreScope.folder => folderName(c.file.path),
+    };
+    say(Message('Git ignores $what from now on${onlyHere ? ', on this computer only' : ''}', action: 'Undo', onAction: () => undo(step)));
+  });
 
   Future<void> discard(List<ChangeInfo> which) async {
     await _run('Throwing changes away', () async {
@@ -1369,7 +1484,7 @@ class Desk extends ChangeNotifier {
     if (_stuck()) return;
     await _run('Cherry-picking', () async {
       await _joined(
-        await _bring(c.id).then((_) => session.cherryPick(id: c.id)),
+        await _bring(c.id).then((_) => session.cherryPick(ids: [c.id])),
         done: 'Cherry-picked onto $hereName',
         nothing: '$hereName already has those changes',
       );
@@ -1380,7 +1495,7 @@ class Desk extends ChangeNotifier {
     if (_stuck()) return;
     await _run('Reverting', () async {
       await _joined(
-        await session.revert(id: c.id, isMerge: c.parents.length > 1),
+        await session.revert(ids: [c.id], someMerge: c.parents.length > 1),
         done: 'Reverted ${c.short}',
         nothing: 'There is nothing left of ${c.short} to revert',
       );
@@ -1396,6 +1511,7 @@ class Desk extends ChangeNotifier {
         await refresh();
         place = Place.merge;
       case JoinKind.done:
+        _picked.clear();
         selected = how.id;
         place = Place.history;
         await refresh();

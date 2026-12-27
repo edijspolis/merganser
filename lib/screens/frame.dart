@@ -24,6 +24,7 @@ import 'merge.dart';
 import 'repositories.dart';
 import 'requests.dart';
 import 'settings.dart';
+import 'several.dart';
 import 'tags.dart';
 
 /// The whole window: water on the left, a sheet of paper on the right that is as wide as the screen needs.
@@ -120,6 +121,10 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         _filter.clear();
         shell.desk?.search('');
         _filterFocus.unfocus();
+        return true;
+      }
+      if (_screen == Screen.history && (shell.desk?.several ?? false)) {
+        shell.desk!.select(shell.desk!.selected!);
         return true;
       }
       if (shell.message != null) {
@@ -244,7 +249,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
                               fit: StackFit.expand,
                               children: [
                                 switch (_screen) {
-                                  Screen.history => CommitSheet(shell: shell, desk: desk),
+                                  Screen.history => desk.several ? SeveralSheet(shell: shell, desk: desk) : CommitSheet(shell: shell, desk: desk),
                                   Screen.changes => ChangeSheet(shell: shell, desk: desk),
                                   Screen.merge => MergeSheet(desk: desk, keys: _mergeKeys),
                                   Screen.repositories => const SizedBox(),

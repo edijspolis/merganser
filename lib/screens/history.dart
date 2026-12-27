@@ -530,7 +530,8 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
 
   KeyEventResult _key(FocusNode _, KeyEvent e) {
     if (e is KeyUpEvent || desk.count == 0) return KeyEventResult.ignored;
-    final at = desk.selectedRow ?? 0, last = desk.count - 1;
+    final more = HardwareKeyboard.instance.isShiftPressed, last = desk.count - 1;
+    final at = (more && desk.several && desk.edge != null ? desk.rowOf(desk.edge!) : null) ?? desk.selectedRow ?? 0;
     final page = max(1, (_scroll.position.viewportDimension / rowHeight).floor() - 1);
     final to = switch (e.logicalKey) {
       LogicalKeyboardKey.arrowDown => at + 1,
@@ -543,8 +544,40 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
     };
     if (to == null) return KeyEventResult.ignored;
     _byKeys = true;
-    if (to.clamp(0, last) != at) _pick(to.clamp(0, last), barely: true);
+    final next = to.clamp(0, last);
+    if (next != at && more) {
+      desk.pickUpTo(desk.row(next).id);
+      _reveal(next, barely: true);
+    } else if (next != at) {
+      _pick(next, barely: true);
+    }
     return KeyEventResult.handled;
+  }
+
+  void _menu(BuildContext context, CommitRow c, Offset at) {
+    final now = desk.selectedRow, other = now != null && desk.selected != c.id, on = desk.several && desk.isPicked(c.id);
+    showPaperMenu(context, at: at, width: 300, [
+      if (other || on) MenuEntry(on ? 'Leave this one out' : 'Pick this one, too', note: on ? '' : 'To cherry-pick or revert them together', onTap: () => desk.togglePick(c.id)),
+      if (other && !desk.several) MenuEntry('Pick everything up to here', note: 'Or hold Shift and click', onTap: () => desk.pickUpTo(c.id)),
+      if (other && !desk.several)
+        MenuEntry(
+          'Compare with the selected one',
+          note: 'Or hold Ctrl and click',
+          onTap: () {
+            final [older, newer] = [
+              for (final r in desk.rowOf(c.id)! > now ? [c, desk.row(now)] : [desk.row(now), c]) Version.commit(r.id, r.summary),
+            ];
+            widget.onBoth(older, newer);
+          },
+        ),
+      MenuEntry(
+        'Copy the hash',
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: c.id));
+          desk.say(Message('Copied ${c.id.substring(0, 7)}'));
+        },
+      ),
+    ]);
   }
 
   Offset? _duckPlace() {
@@ -612,7 +645,8 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
                           sign: desk.signs[desk.row(i).id]?.state,
                           lanes: _laneMove,
                           lanesNow: () => _lanes,
-                          selected: i == selected,
+                          selected: desk.several ? desk.isPicked(desk.row(i).id) : i == selected,
+                          onMenu: (at) => _menu(context, desk.row(i), at),
                           ringed: i == selected && _focused && FocusManager.instance.highlightMode == FocusHighlightMode.traditional && _byKeys,
                           faded: !desk.matches(i) || desk.ruledOut(i),
                           mark: desk.markOf(desk.row(i).id),
@@ -620,7 +654,9 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
                             _byKeys = false;
                             _focus.requestFocus();
                             final keys = HardwareKeyboard.instance;
-                            if (selected != null && selected != i && (keys.isControlPressed || keys.isMetaPressed || keys.isShiftPressed)) {
+                            if (keys.isShiftPressed && selected != null) return desk.pickUpTo(desk.row(i).id);
+                            if (desk.several && (keys.isControlPressed || keys.isMetaPressed)) return desk.togglePick(desk.row(i).id);
+                            if (selected != null && selected != i && (keys.isControlPressed || keys.isMetaPressed)) {
                               // newer ones are further up
                               final [older, newer] = [
                                 for (final r in [max(i, selected), min(i, selected)]) Version.commit(desk.row(r).id, desk.row(r).summary),
@@ -678,6 +714,7 @@ class _Row extends StatefulWidget {
     required this.ringed,
     required this.faded,
     required this.onTap,
+    required this.onMenu,
   });
   final CommitRow commit;
 
@@ -690,6 +727,7 @@ class _Row extends StatefulWidget {
   final Lanes Function() lanesNow;
   final bool selected, ringed, faded;
   final VoidCallback onTap;
+  final ValueChanged<Offset> onMenu;
 
   @override
   State<_Row> createState() => _RowState();
@@ -787,6 +825,7 @@ class _RowState extends State<_Row> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onTap,
+          onSecondaryTapUp: (e) => widget.onMenu(e.globalPosition),
           child: AnimatedOpacity(
             opacity: widget.faded ? .28 : 1,
             duration: MotionScope.time(context, 250),

@@ -184,6 +184,7 @@ class _ChangeSheetState extends State<ChangeSheet> {
               QuietButton('History', tip: 'The commits that changed this file', height: 44, onTap: () => showChanged(context, widget.shell, f)),
               if (f.state != FileState.submodule) QuietButton('Blame', tip: 'Who last changed each line', height: 44, onTap: () => showChanged(context, widget.shell, f, blame: true)),
             ],
+            if (f.state != FileState.deleted && f.state != FileState.submodule) QuietButton('Edit', tip: 'In your editor', height: 44, onTap: () => widget.shell.edit(f.path)),
             if (ticks.partly && diff != null && _canTake(change))
               Tap(
                 onTap: desk.busy != null ? null : () => desk.discardLines(change, diff, ticks.out.toList()),

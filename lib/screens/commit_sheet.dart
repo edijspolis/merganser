@@ -141,30 +141,41 @@ class _CommitSheetState extends State<CommitSheet> {
     return SelectionOff(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(40, 0, 28, 6),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                f.path,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Type.ui(size: 14, color: Ink.dim),
+        child: LayoutBuilder(
+          builder: (context, box) => Row(
+            children: [
+              Expanded(
+                child: Text(
+                  f.path,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Type.ui(size: 14, color: Ink.dim),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            if (!(widget.desk.diff?.picture ?? false) && f.state != FileState.submodule) DiffWays(widget.shell),
-            QuietButton(
-              'History',
-              tip: 'The commits that changed this file',
-              onTap: () => showFile(context, widget.shell, f.path, at: at),
-            ),
-            if (f.state != FileState.deleted && f.state != FileState.submodule)
-              QuietButton(
-                'Blame',
-                tip: 'Who last changed each line',
-                onTap: () => showFile(context, widget.shell, f.path, at: at, blame: true),
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: max(0, box.maxWidth - 8)),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  children: [
+                    if (!(widget.desk.diff?.picture ?? false) && f.state != FileState.submodule) DiffWays(widget.shell),
+                    QuietButton(
+                      'History',
+                      tip: 'The commits that changed this file',
+                      onTap: () => showFile(context, widget.shell, f.path, at: at),
+                    ),
+                    if (f.state != FileState.deleted && f.state != FileState.submodule)
+                      QuietButton(
+                        'Blame',
+                        tip: 'Who last changed each line',
+                        onTap: () => showFile(context, widget.shell, f.path, at: at, blame: true),
+                      ),
+                    if (f.state != FileState.deleted && f.state != FileState.submodule) QuietButton('Edit', tip: 'As it is now, in your editor', onTap: () => widget.shell.edit(f.path)),
+                  ],
+                ),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );

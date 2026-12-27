@@ -1,7 +1,7 @@
 use flutter_rust_bridge::frb;
 use serde::{Deserialize, Serialize};
 
-use crate::git::{been, bisect, commit, conflict, diff, fault, files, gone, history, keys, library, parts, remotes, repo, signs, stashes::Stash, status, tags};
+use crate::git::{been, bisect, commit, conflict, diff, fault, files, gone, history, ignore, keys, library, parts, remotes, repo, signs, stashes::Stash, status, tags};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -1085,4 +1085,29 @@ pub struct BigLock {
     pub owner: String,
     pub id: String,
     pub yours: bool,
+}
+
+/// Someone who writes commits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub name: String,
+    pub email: String,
+}
+
+/// What to ignore, seen from one file: only that, all with the same ending, or its whole folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum IgnoreScope {
+    File,
+    Ending,
+    Folder,
+}
+
+impl From<IgnoreScope> for ignore::Scope {
+    fn from(x: IgnoreScope) -> Self {
+        match x {
+            IgnoreScope::File => ignore::Scope::File,
+            IgnoreScope::Ending => ignore::Scope::Ending,
+            IgnoreScope::Folder => ignore::Scope::Folder,
+        }
+    }
 }

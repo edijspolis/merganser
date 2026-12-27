@@ -90,6 +90,8 @@ void main() {
     expect(lab.motion.still, false);
     await lab.tap(find.text('Still'));
     expect(lab.motion.still, true);
+    await t.ensureVisible(find.text('Change'));
+    await lab.rest();
     await lab.tap('Change');
     await lab.shot('settings-you');
     final fields = find.descendant(of: find.bySemanticsLabel('Your name and email'), matching: find.byType(EditableText));
