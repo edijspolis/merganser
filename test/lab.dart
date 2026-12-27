@@ -26,6 +26,9 @@ Future<void> wake() async {
   }
 }
 
+/// Whether git runs on a pretended server in all tests.
+final far = Platform.environment['MERGANSER_MOUNTS'] != null;
+
 /// The app in a window of its own, with a sample repository in a folder that is thrown away.
 class Lab {
   Lab(this.t, this.folder, this.shell, this.motion);
@@ -45,7 +48,10 @@ class Lab {
     t.view.devicePixelRatio = 1;
     final folder = Directory.systemTemp.createTempSync('merganser');
     if (sample) await t.runAsync(() => makeSample(folder: '${folder.path}/work'));
-    final motion = Motion()..still = still, shell = Shell(Settings('${folder.path}/settings')..load(), watch: watch);
+    final settings = Settings('${folder.path}/settings')..load();
+    // every folder is on the pretended server that `tool/test.sh --far` sets up
+    if (far) settings.servers['me@far.test'] = true;
+    final motion = Motion()..still = still, shell = Shell(settings, watch: watch);
     final lab = Lab(t, folder, shell, motion);
     addTearDown(() => folder.deleteSync(recursive: true));
     addTearDown(t.view.reset);
@@ -60,6 +66,7 @@ class Lab {
     if (sample) {
       unawaited(shell.open(lab.repo));
       await lab.until(() => shell.desk != null, 'the repository to open');
+      if (settings.servers.isNotEmpty) expect(lab.desk.server, 'far.test');
       unawaited(lab.desk.refresh());
       await lab.until(() => lab.desk.state.complete && lab.desk.changes != null && lab.desk.diff != null, 'everything to be read');
     }

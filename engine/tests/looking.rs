@@ -437,3 +437,27 @@ fn a_search_ends_when_nobody_waits_for_it() {
     assert_eq!(h.search_while("moon", || false).unwrap_err().kind, merganser_engine::git::FaultKind::Stopped);
     assert_eq!(h.search_while("moon", || true).unwrap().len(), 3);
 }
+
+#[test]
+fn looking_for_changes_leaves_the_index_alone() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    b.git(&["stash", "-u", "-q"]);
+    let files = b.git(&["ls-files"]);
+    // with another time on them, git has to read them to see that nothing changed
+    let touch = |ago: u64| {
+        let time = std::time::SystemTime::now() - std::time::Duration::from_secs(ago);
+        files.lines().for_each(|f| std::fs::File::options().write(true).open(b.repo.root.join(f)).unwrap().set_modified(time).unwrap());
+    };
+    let index = || std::fs::read(b.repo.git_dir.join("index")).unwrap();
+
+    touch(500);
+    let old = index();
+    assert_eq!(b.changes(), [""; 0]);
+    let once = index();
+    assert_ne!(once, old, "the first time, git may write down that nothing changed");
+    touch(300);
+    assert_eq!(b.changes(), [""; 0]);
+    assert_eq!(status::count(&b.repo).unwrap(), 0);
+    assert_eq!(index(), once);
+}

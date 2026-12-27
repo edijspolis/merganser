@@ -63,6 +63,22 @@ Future<void> setGitIdentity({required String name, required String email}) =>
 String? cloneName({required String url}) =>
     RustLib.instance.api.crateApiLibraryCloneName(url: url);
 
+/// The server a folder is on, when it is mounted from there and git could run there.
+Future<String?> serverOf({required String path}) =>
+    RustLib.instance.api.crateApiLibraryServerOf(path: path);
+
+/// Says whether git should run on a server for the folders it has. Repositories that are open stay as they are.
+void useServer({required String host, required bool on_}) =>
+    RustLib.instance.api.crateApiLibraryUseServer(host: host, on_: on_);
+
+/// Connects to a server that git should run on, and puts our program there if it isn't yet.
+Future<void> reachServer({required String host}) =>
+    RustLib.instance.api.crateApiLibraryReachServer(host: host);
+
+/// Takes our program off a server. Git runs on this computer again.
+Future<void> leaveServer({required String host}) =>
+    RustLib.instance.api.crateApiLibraryLeaveServer(host: host);
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Cloning>>
 abstract class Cloning implements RustOpaqueInterface {
   static Future<Cloning> default_() =>

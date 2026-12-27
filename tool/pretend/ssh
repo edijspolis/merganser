@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stands in for ssh in the tests: runs the command right here, but in the home folder of a pretended server.
+# While there is a file called "down" next to that folder, the server can't be reached.
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+echo call >> "$PRETEND_SERVER/calls"
+if [ -e "$PRETEND_SERVER/down" ]; then
+  echo "ssh: connect to host $2 port 22: Connection refused" >&2
+  exit 255
+fi
+cd "$PRETEND_SERVER/home" || exit 1
+unset XDG_CACHE_HOME
+[ -e "$PRETEND_SERVER/home/gitconfig" ] && export GIT_CONFIG_GLOBAL="$PRETEND_SERVER/home/gitconfig"
+echo "Welcome to the pretended server"
+HOME=$PRETEND_SERVER/home exec sh -c "$3"

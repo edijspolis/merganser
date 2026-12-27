@@ -29,6 +29,35 @@ class _SettingsState extends State<_Settings> {
 
   Shell get shell => widget.shell;
 
+  /// The server that is being asked.
+  String? _asking;
+
+  Future<void> _runOn(String host, bool there) async {
+    if (_asking != null || there == (shell.settings.servers[host] ?? false)) return;
+    setState(() {
+      _asking = host;
+      _refused.remove(host);
+    });
+    final trouble = await shell.runOn(host, there);
+    if (!mounted) return;
+    setState(() {
+      _asking = null;
+      if (trouble != null) _refused[host] = trouble;
+    });
+  }
+
+  /// Servers where git can't run, and why.
+  final _refused = <String, String>{};
+
+  String _about(String host) {
+    final name = Shell.hostName(host);
+    if (_asking == host) return 'Talking to $name…';
+    if (_refused[host] case final why?) return why;
+    return shell.settings.servers[host] ?? false
+        ? 'Git runs there, in a small program. Going back deletes that.'
+        : 'Git runs here and reads every file over the network. There, it is much faster. That puts a small program into .cache/merganser on the server.';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -125,6 +154,12 @@ class _SettingsState extends State<_Settings> {
                         },
                       ),
                     ),
+                    for (final host in {?shell.host, ...set.servers.keys})
+                      _Line(
+                        'Git for folders on ${Shell.hostName(host)}',
+                        _about(host),
+                        Choices(const {false: 'Here', true: 'On the server'}, value: set.servers[host] ?? false, onPick: (v) => _runOn(host, v)),
+                      ),
                     _Line('You', _trouble ?? _who(you, here), PaperButton('Change', onTap: you == null ? null : () => shell.askIdentity(you, _read))),
                     _Line('Clones go into', shell.cloneInto, PaperButton('Choose a folder', onTap: shell.chooseCloneInto)),
                   ],

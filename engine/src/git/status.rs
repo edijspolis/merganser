@@ -5,7 +5,7 @@ use std::path::Path;
 
 use gix::bstr::ByteSlice;
 
-use super::cli::{self, look};
+use super::cli::{self, git, look};
 use super::diff::{self, ChangeKind, FileDiff, FileSum, Hunk, LineKind, RawLine, HUGE};
 use super::fault::unreadable;
 use super::repo::Repo;
@@ -36,8 +36,10 @@ pub struct Status {
 
 pub fn read(repo: &Repo) -> Outcome<Status> {
     let base = base(repo)?;
+    // files that only look changed are read each time, until git may write down that they aren't; once will do
+    let mut counting = if repo.first_status() { git(&repo.root) } else { look(&repo.root) };
     let (status, sums) = std::thread::scope(|s| {
-        let sums = s.spawn(|| cli::done(look(&repo.root).args(["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "-M", base, "--"]), None));
+        let sums = s.spawn(|| cli::done(counting.args(["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "-M", base, "--"]), None));
         let status = cli::done(look(&repo.root).args(["status", "--porcelain=v2", "-z", "--untracked-files=all"]), None);
         (status, sums.join().expect("numstat thread"))
     });

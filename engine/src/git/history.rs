@@ -5,13 +5,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use gix::bstr::ByteSlice;
 use gix::ObjectId;
+use serde::{Deserialize, Serialize};
 
 use super::fault::unreadable;
 use super::graph::{Bits, Graph};
 use super::signs::{self, SignKind};
 use super::{Fault, FaultKind, Outcome};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MarkKind {
     Local,
     Remote,
@@ -19,7 +20,7 @@ pub enum MarkKind {
 }
 
 /// A name that points at a commit.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mark {
     pub name: String,
     pub kind: MarkKind,
@@ -52,7 +53,7 @@ pub struct Row {
 }
 
 /// What a commit says and who wrote it.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Words {
     summary: String,
     author: String,
@@ -69,17 +70,56 @@ pub struct History {
     pub you: Option<String>,
     marks: HashMap<u32, Vec<Mark>>,
     mine: Bits,
-    shared: gix::ThreadSafeRepository,
-    /// Kept warm for reading rows while scrolling.
-    reader: Mutex<gix::Repository>,
+    /// Where the commits are, unless that is another computer.
+    disk: Option<Disk>,
     known: Known,
 }
 
+struct Disk {
+    shared: gix::ThreadSafeRepository,
+    /// Kept warm for reading rows while scrolling.
+    reader: Mutex<gix::Repository>,
+}
+
 impl History {
-    pub fn new(shared: gix::ThreadSafeRepository, graph: Graph, marks: HashMap<u32, Vec<Mark>>, mine: Bits, head_row: Option<u32>, you: Option<String>, known: Known) -> Self {
-        let mut reader = shared.to_thread_local();
-        reader.object_cache_size_if_unset(2 * 1024 * 1024);
-        History { graph, head_row, you, marks, mine, shared, reader: Mutex::new(reader), known }
+    pub fn new(shared: Option<gix::ThreadSafeRepository>, graph: Graph, marks: HashMap<u32, Vec<Mark>>, mine: Bits, head_row: Option<u32>, you: Option<String>, known: Known) -> Self {
+        let disk = shared.map(|shared| {
+            let mut reader = shared.to_thread_local();
+            reader.object_cache_size_if_unset(2 * 1024 * 1024);
+            Disk { shared, reader: Mutex::new(reader) }
+        });
+        History { graph, head_row, you, marks, mine, disk, known }
+    }
+
+    /// Everything but the texts as bytes, for another computer.
+    pub fn pack(&self) -> Vec<Vec<u8>> {
+        let mut marks: Vec<_> = self.marks.iter().collect();
+        marks.sort_unstable_by_key(|(row, _)| **row);
+        let rest = postcard::to_stdvec(&(self.head_row, &self.you, marks)).unwrap_or_default();
+        self.graph.pack().into_iter().chain([self.mine.pack(), rest]).collect()
+    }
+
+    /// The opposite of [`History::pack`]. It can't read any texts itself; [`History::learn`] gives it those.
+    pub fn unpack(parts: &[Vec<u8>], known: Known) -> Option<Self> {
+        let (graph, [mine, rest]) = parts.split_last_chunk()?;
+        let (head_row, you, marks): (_, _, Vec<(u32, Vec<Mark>)>) = postcard::from_bytes(rest).ok()?;
+        Some(History::new(None, Graph::unpack(graph)?, marks.into_iter().collect(), Bits::unpack(mine), head_row, you, known))
+    }
+
+    /// The commits in a window of rows whose texts nobody has read yet.
+    pub fn unread(&self, start: u32, count: u32) -> Vec<ObjectId> {
+        let known = self.known();
+        self.range(start, count).map(|r| self.graph.ids[r as usize]).filter(|id| !known.contains_key(id)).collect()
+    }
+
+    pub fn learn(&self, words: impl IntoIterator<Item = (ObjectId, Words)>) {
+        self.known().extend(words.into_iter().map(|(id, w)| (id, Arc::new(w))));
+    }
+
+    /// The texts of these commits, as far as they are read.
+    pub fn told(&self, ids: impl IntoIterator<Item = ObjectId>) -> Vec<(ObjectId, Words)> {
+        let known = self.known();
+        ids.into_iter().filter_map(|id| Some((id, Words::clone(known.get(&id)?)))).collect()
     }
 
     /// A window of rows, without touching the disk: this runs while drawing, and a disk that is busy or asleep would
@@ -91,13 +131,10 @@ impl History {
 
     /// The same with every text, from the disk if need be.
     pub fn read(&self, start: u32, count: u32) -> Vec<Row> {
-        let missing: Vec<ObjectId> = {
-            let known = self.known();
-            self.range(start, count).map(|r| self.graph.ids[r as usize]).filter(|id| !known.contains_key(id)).collect()
-        };
-        if !missing.is_empty() {
+        let missing = self.unread(start, count);
+        if let Some(disk) = self.disk.as_ref().filter(|_| !missing.is_empty()) {
             let words: Vec<_> = {
-                let repo = self.reader.lock().unwrap_or_else(|e| e.into_inner());
+                let repo = disk.reader.lock().unwrap_or_else(|e| e.into_inner());
                 missing.into_iter().map(|id| (id, Arc::new(words(&repo, id)))).collect()
             };
             self.known().extend(words);
@@ -152,9 +189,7 @@ impl History {
     /// The same, for as long as someone still wants to know.
     pub fn search_while(&self, text: &str, wanted: impl Fn() -> bool + Sync) -> Outcome<Vec<u32>> {
         let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
-        if words.is_empty() || self.graph.is_empty() {
-            return Ok(Vec::new());
-        }
+        let Some(disk) = self.disk.as_ref().filter(|_| !words.is_empty() && !self.graph.is_empty()) else { return Ok(Vec::new()) };
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
         let chunk = self.graph.len().div_ceil(threads);
         let found = std::thread::scope(|s| {
@@ -164,7 +199,7 @@ impl History {
                 .chunks(chunk)
                 .enumerate()
                 .map(|(part, ids)| {
-                    let (words, shared, wanted) = (&words, &self.shared, &wanted);
+                    let (words, shared, wanted) = (&words, &disk.shared, &wanted);
                     s.spawn(move || -> Outcome<Vec<u32>> {
                         let repo = shared.to_thread_local();
                         let mut out = Vec::new();

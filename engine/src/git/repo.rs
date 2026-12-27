@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gix::bstr::ByteSlice;
@@ -27,6 +28,8 @@ pub struct Repo {
     colors: Mutex<HashMap<String, u8>>,
     last: Mutex<Option<Arc<History>>>,
     known: Known,
+    /// Someone has asked for the changed files.
+    asked: AtomicBool,
 }
 
 /// What is checked out. No `id` means the first commit is still to come, no `branch` means a bare commit is checked out.
@@ -120,7 +123,17 @@ impl Repo {
         let mut next = || lines.next().ok_or_else(|| Fault::other("Git gave an answer that makes no sense.").detail(text.clone()));
         let (root, git_dir, common) = (next()?, next()?, next()?);
         let common_dir = if common.is_absolute() { common } else { path.join(common) };
-        Ok(Repo { root, git_dir, common_dir, colors: Mutex::default(), last: Mutex::default(), known: Known::default() })
+        Ok(Repo { root, git_dir, common_dir, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), asked: AtomicBool::new(false) })
+    }
+
+    /// A repository on another computer, of which there is no more than the name here.
+    pub fn elsewhere(root: PathBuf) -> Repo {
+        Repo { git_dir: root.join(".git"), common_dir: root.join(".git"), root, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), asked: AtomicBool::new(false) }
+    }
+
+    /// True for the first one who asks.
+    pub fn first_status(&self) -> bool {
+        !self.asked.swap(true, Ordering::Relaxed)
     }
 
     /// Tells git that this folder is fine to work in, although another user owns it.
@@ -352,8 +365,8 @@ impl Repo {
         }
         tags.iter().for_each(|(name, id)| mark(id, name, MarkKind::Tag, MAIN_COLOR));
 
-        let you = repo.config_snapshot().string("user.email").map(|e| e.to_str_lossy().to_lowercase());
-        let history = Arc::new(History::new(repo.clone().into_sync(), graph, marks, mine, head_row, you, self.known.clone()));
+        let you = cli::lent(&self.root).map(|(_, email)| email).or_else(|| repo.config_snapshot().string("user.email").map(|e| e.to_str_lossy().into_owned())).map(|e| e.to_lowercase());
+        let history = Arc::new(History::new(Some(repo.clone().into_sync()), graph, marks, mine, head_row, you, self.known.clone()));
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(history.clone());
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());

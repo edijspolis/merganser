@@ -36,6 +36,7 @@ class Question {
 /// The app around the open repository: the ones it knows, what it says, and what is on screen.
 class Shell extends ChangeNotifier {
   Shell(this.settings, {this.watch = true}) {
+    settings.servers.forEach((host, on) => useServer(host: host, on_: on));
     unawaited(peekAll());
     if (watch) _rounds = Timer.periodic(const Duration(seconds: 15), (_) => fetchIfDue());
   }
@@ -262,7 +263,8 @@ class Shell extends ChangeNotifier {
   );
 
   /// Asks for a username and password for a server, then goes on with what needed them.
-  void askSignIn(SignInAsk who, VoidCallback again) {
+  /// [on] is the computer git runs on, if it isn't this one.
+  void askSignIn(SignInAsk who, VoidCallback again, {String? on}) {
     final host = who.server.substring(who.server.indexOf('://') + 3);
     ask?.call(
       Question(
@@ -274,11 +276,12 @@ class Shell extends ChangeNotifier {
           else if (who.wrong)
             'Some servers want an access token in place of your password.',
           if (who.server.startsWith('http://')) 'The connection isn\'t encrypted, so others on the network could read your password.',
+          if (on != null) 'Git runs on $on, so that is where Merganser sends it.',
           if (!who.canKeep) 'Merganser forgets it when you close it.',
         ].join('\n\n'),
         fields: [('Username', who.user), (host == 'github.com' ? 'Personal access token' : 'Password', '')],
         secret: true,
-        check: who.canKeep ? 'Let git remember it' : null,
+        check: who.canKeep ? 'Let git${on == null ? '' : ' on $on'} remember it' : null,
         button: 'Sign in',
         onDone: (answers, keep) async {
           final [user, password] = answers;
@@ -297,11 +300,21 @@ class Shell extends ChangeNotifier {
   }
 
   /// Deals with a server that wants to know who you are. False when a username and password can't help.
-  bool _signIn(Problem p, VoidCallback again) {
+  bool _signIn(Problem p, VoidCallback again, {String? on}) {
     final who = p.ask;
     if (who == null) return false;
     // you are signed in, so only you know whether another account would do better
-    who.denied ? say(Message(p.message, detail: p.detail, action: 'Use another account', onAction: () => askSignIn(who, again), trouble: true)) : askSignIn(who, again);
+    who.denied
+        ? say(
+            Message(
+              p.message,
+              detail: p.detail,
+              action: 'Use another account',
+              onAction: () => askSignIn(who, again, on: on),
+              trouble: true,
+            ),
+          )
+        : askSignIn(who, again, on: on);
     return true;
   }
 
@@ -624,16 +637,92 @@ class Shell extends ChangeNotifier {
     _peeking = false;
   }
 
+  // ---- git on a server ----
+
+  /// The server the open repository is on, as `user@host`, when git could run there.
+  String? host;
+  final _offered = <String>{};
+
+  static String hostName(String host) => host.substring(host.lastIndexOf('@') + 1);
+
+  /// Finds out whether git could run on a server for the repository that was just opened, and says so once.
+  Future<void> _lookForServer(Desk d) async {
+    final found = await serverOf(path: d.path);
+    if (_gone || desk != d) return;
+    host = found;
+    _tell();
+    if (found == null) return;
+    if (d.session.apart() case final p?) {
+      return say(Message('${p.message} Until it works, git runs here, which is slower.', detail: p.detail, action: 'Try again', onAction: () => unawaited(_tryServer(found)), trouble: true));
+    }
+    if (settings.servers.containsKey(found) || !_offered.add(found)) return;
+    say(Message('${d.name} is on ${hostName(found)}. Git could run there, which is much faster.', action: 'How?', onAction: () => askServer(found)));
+  }
+
+  /// Says what it means to run git on a server, and does it after a yes.
+  void askServer(String host) {
+    final name = hostName(host), at = host.lastIndexOf('@'), user = at < 0 ? 'you' : host.substring(0, at);
+    ask?.call(
+      Question(
+        title: 'Run git on $name?',
+        note:
+            'Git reads thousands of small files. When it runs where they are, only the results have to travel.\n\n'
+            'Merganser puts a small program on $name, in the folder .cache/merganser of $user, and starts it over SSH with your key. It ends when you close Merganser.\n\n'
+            'Everything git does for the folders from there, hooks too, then happens on $name as $user. In Settings you can go back, which deletes the program.',
+        fields: const [],
+        button: 'Run it there',
+        onDone: (_, _) => runOn(host, true),
+      ),
+    );
+  }
+
+  /// Runs git on a server from now on, or here again. Returns what is wrong if that didn't work.
+  Future<String?> runOn(String host, bool there) async {
+    String? trouble;
+    try {
+      if (there) {
+        useServer(host: host, on_: true);
+        await reachServer(host: host);
+      } else {
+        await leaveServer(host: host);
+      }
+    } on Problem catch (p) {
+      if (there) {
+        useServer(host: host, on_: false);
+        return p.message;
+      }
+      trouble = 'Git runs here again, but ${hostName(host)} can\'t be reached. The small program is still there, in .cache/merganser.';
+    }
+    if (_gone) return null;
+    settings
+      ..servers[host] = there
+      ..save();
+    _tell();
+    if (this.host == host && desk != null) await open(desk!.path, again: true);
+    if (trouble != null) say(Message(trouble, trouble: true));
+    return null;
+  }
+
+  Future<void> _tryServer(String host) async {
+    try {
+      await reachServer(host: host);
+    } on Problem catch (p) {
+      return say(Message(p.message, detail: p.detail, action: 'Try again', onAction: () => unawaited(_tryServer(host)), trouble: true));
+    }
+    if (!_gone && this.host == host && desk != null) await open(desk!.path, again: true);
+  }
+
   /// The repository that is being opened.
   String? opening;
 
-  Future<void> open(String folder) async {
+  /// Opens a repository. With [again], also when it is open already.
+  Future<void> open(String folder, {bool again = false}) async {
     if (opening != null) return;
     opening = folder;
     _tell();
     final path = await _real(folder);
     if (_gone) return;
-    if (desk?.path == path) {
+    if (desk?.path == path && !again) {
       opening = null;
       return goTo(desk!.place);
     }
@@ -648,7 +737,7 @@ class Shell extends ChangeNotifier {
       desk = next
         ..addListener(_tell)
         ..onNoIdentity = askWho
-        ..onSignIn = _signIn
+        ..onSignIn = ((p, then) => _signIn(p, then, on: next.server))
         ..onReplace = askReplace;
       next.message
         ..text = settings.drafts[next.path] ?? ''
@@ -659,8 +748,10 @@ class Shell extends ChangeNotifier {
           settings.save();
         });
       settings.remember(next.path);
-      _library = false;
+      if (!again) _library = false;
       hush();
+      host = null;
+      unawaited(_lookForServer(next));
     } on Problem catch (p) {
       final there = await Directory(path).exists();
       say(switch (p.kind) {

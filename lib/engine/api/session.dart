@@ -9,7 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `between`, `fresh_stop`, `id_of`, `joined`, `make_way`, `remember`, `start_reading`, `step`, `turn`
+// These functions are ignored because they are not marked as `pub`: `between`, `fresh_stop`, `history`, `id_of`, `joined`, `make_way`, `new`, `number`, `remember`, `root`, `serving`, `start_reading`, `step`, `turn`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `From`
 
 Future<Session> openSession({required String path}) =>
     RustLib.instance.api.crateApiSessionOpenSession(path: path);
@@ -43,6 +44,9 @@ abstract class Session implements RustOpaqueInterface {
     required List<TickedFile> files,
     required String message,
   });
+
+  /// Why git runs here, when it should run on the server.
+  Problem? apart();
 
   /// Who last changed each line of a file, in the version of a commit or as it is now.
   Future<BlameInfo> blame({
@@ -95,6 +99,9 @@ abstract class Session implements RustOpaqueInterface {
     required String left,
     required String right,
   });
+
+  /// The connection to that server is gone. [`Session::pulse`] tries to get it back.
+  bool cutOff();
 
   Future<int> deleteBranch({required String name});
 
@@ -263,6 +270,9 @@ abstract class Session implements RustOpaqueInterface {
   Future<void> restoreStash({required String id});
 
   Future<JoinResult> revert({required String id, required bool isMerge});
+
+  /// The server git runs on for this repository, if it isn't this computer.
+  String? server();
 
   Future<List<ServerTag>> serverTags({required String server});
 

@@ -181,16 +181,27 @@ class Desk extends ChangeNotifier {
     unawaited(refresh());
     _timer = Timer.periodic(const Duration(seconds: 2), (_) async {
       if (!focused || _looking != null || busy != null) return;
-      try {
-        if (await session.pulse() != _pulse) return unawaited(refresh());
-      } on Problem {
-        return;
+      final pulse = await session.pulse();
+      if (_gone) return;
+      final cut = session.cutOff();
+      if (cut != cutOff) {
+        cutOff = cut;
+        _tell();
       }
+      // asking for the pulse has tried to connect again already
+      if (cut) return;
+      if (pulse != _pulse) return unawaited(refresh());
       // looking for changed files costs more, so big repositories are asked less often
       final wait = max(place == Place.changes ? 4000 : 12000, _cost * 25);
       if (DateTime.now().difference(_lookedAt).inMilliseconds > wait) unawaited(refreshChanges());
     });
   }
+
+  /// The server git runs on for this repository, unless that is this computer.
+  String? get server => session.server();
+
+  /// The connection to that server is gone, and we are trying to get it back.
+  bool cutOff = false;
 
   static const _joins = {Underway.merge, Underway.cherryPick, Underway.revert, Underway.rebase, Underway.cleanUp};
 
@@ -208,13 +219,15 @@ class Desk extends ChangeNotifier {
   Future<void> refreshChanges() => _looking ?? _begin(_readChanges);
 
   Future<void> _begin(Future<void> Function() look) {
+    final works = _works;
     late final Future<void> mine;
     mine =
         () async {
           try {
             if (!_gone) await look();
           } on Problem catch (p) {
-            _report(p);
+            // files may go away under it when something is done meanwhile, and that ends with another look
+            if (works == _works) _report(p);
           }
         }().whenComplete(() {
           if (identical(_looking, mine)) _looking = null;
@@ -338,8 +351,10 @@ class Desk extends ChangeNotifier {
   }
 
   /// When the folder is gone, that explains every other problem.
-  Future<Message> _about(Problem p) async =>
-      await Directory(path).exists() ? Message(p.message, detail: p.detail, trouble: true) : Message('The folder ${baseName(path)} is gone', detail: path, trouble: true);
+  Future<Message> _about(Problem p) async => await _there() ? Message(p.message, detail: p.detail, trouble: true) : Message('The folder ${baseName(path)} is gone', detail: path, trouble: true);
+
+  /// Whether the folder is still there. One on a server that can't be reached may never say.
+  Future<bool> _there() => Directory(path).exists().timeout(const Duration(seconds: 3), onTimeout: () => true);
 
   // ---- history ----
 
@@ -1486,9 +1501,13 @@ class Desk extends ChangeNotifier {
     return true;
   }
 
+  /// Counts what was done.
+  int _works = 0;
+
   Future<bool> _run(String word, Future<void> Function() work, {Message? Function(Problem)? instead, bool settled = true}) async {
     if (busy != null) return false;
     busy = word;
+    _works++;
     _tell();
     try {
       // what this works with may still be about the branch you came from

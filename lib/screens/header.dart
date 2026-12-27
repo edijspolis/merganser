@@ -94,11 +94,24 @@ class Header extends StatelessWidget {
           if (showName) ...[
             const SizedBox(width: 12),
             Flexible(
-              child: Text(
-                desk.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Type.display(22, weight: FontWeight.w700, height: 1.1),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    desk.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Type.display(22, weight: FontWeight.w700, height: 1.1),
+                  ),
+                  if (desk.server case final server?)
+                    Text(
+                      desk.cutOff ? 'Connecting to $server again' : 'on $server',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Type.ui(size: 13, height: 1.3, color: desk.cutOff ? Ink.minusOnWater : Ink.haze),
+                    ),
+                ],
               ),
             ),
           ],

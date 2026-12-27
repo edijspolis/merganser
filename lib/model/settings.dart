@@ -39,6 +39,9 @@ class Settings {
   int fetchEvery = 10;
   static const fetchChoices = [0, 5, 10, 30, 60];
 
+  /// Servers with folders that are mounted here, as `user@host`, and whether git runs there for those.
+  final servers = <String, bool>{};
+
   /// Unfinished commit messages by repository.
   final drafts = <String, String>{};
 
@@ -54,6 +57,7 @@ class Settings {
       ignoreSpaces = all['ignoreSpaces'] == true;
       stillWater = all['stillWater'] == true;
       if (all['fetchEvery'] case final int n when fetchChoices.contains(n)) fetchEvery = n;
+      servers.addAll((all['servers'] as Map? ?? {}).cast<String, bool>());
       drafts.addAll((all['drafts'] as Map? ?? {}).cast<String, String>());
     } on FileSystemException {
       // the first run
@@ -81,6 +85,7 @@ class Settings {
     'ignoreSpaces': ignoreSpaces,
     'stillWater': stillWater,
     'fetchEvery': fetchEvery,
+    'servers': servers,
     'drafts': drafts,
   });
 

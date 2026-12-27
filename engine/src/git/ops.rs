@@ -586,6 +586,9 @@ pub fn init(path: &Path) -> Outcome<()> {
 
 /// The name and email address git writes into commits: in this repository, or usually. Empty when it has none.
 pub fn identity(repo: Option<&Path>) -> Outcome<(String, String)> {
+    if let Some(who) = repo.and_then(cli::lent) {
+        return Ok(who);
+    }
     let get = |key: &str| {
         let mut c = cli::look(repo.unwrap_or(&anywhere()));
         c.arg("config");

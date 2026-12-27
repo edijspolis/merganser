@@ -6,6 +6,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 flutter build linux --release
 
+# The part that runs on servers brings everything it needs, as they may be older than this computer.
+target=x86_64-unknown-linux-gnu
+(cd engine && RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked --bin merganser-server --target $target)
+
 version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)
 arch=$(dpkg --print-architecture)
 package=build/merganser_${version}_$arch.deb
@@ -20,7 +24,8 @@ doc=$root/usr/share/doc/merganser
 mkdir -p "$root/DEBIAN" "$root/usr/bin" "$app" "$doc"
 cp -r --no-preserve=mode,ownership build/linux/*/release/bundle/. "$app"
 cp -r --no-preserve=mode,ownership linux/packaging/share "$root/usr"
-chmod 755 "$app/merganser"
+cp --no-preserve=mode,ownership engine/target/$target/release/merganser-server "$app"
+chmod 755 "$app/merganser" "$app/merganser-server"
 ln -s ../lib/merganser/merganser "$root/usr/bin/merganser"
 strip --strip-unneeded "$app/merganser" "$app"/lib/*_plugin.so
 

@@ -8,12 +8,20 @@ use flutter_rust_bridge::frb;
 use gix::ObjectId;
 
 use super::types::*;
+use crate::far::link::{self, Far, Seen, Snag};
+use crate::far::wire::Nudge;
 use crate::git::{branches, cli::Stop, commit, compare, conflict, diff, files, gone, history::History, lines, ops, remotes, repo::Repo, repo::Snapshot, signs, stashes, status, tags, tidy, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
 pub struct Session {
+    /// The repository, unless it is on a server where git runs, too. Then everything goes there.
     repo: Repo,
+    far: Option<Far>,
+    /// Why git runs here although it should run on the server.
+    apart: Option<Problem>,
+    /// Hears how far a fetch, pull or push is.
+    tell: Option<Box<dyn Fn(u32) + Send + Sync>>,
     /// Only one command at a time may change the repository.
     turn: Mutex<()>,
     undos: Mutex<(u32, HashMap<u32, ops::Undo>)>,
@@ -32,15 +40,26 @@ pub struct Session {
 /// One look at the branches and the history. It doesn't change; ask for a new one instead.
 #[frb(opaque)]
 pub struct Look {
-    snapshot: Snapshot,
+    from: From,
     history: Arc<History>,
     /// Counts the searches of the filter and those of the finder.
     searches: [AtomicU32; 2],
 }
 
+enum From {
+    Here(Snapshot),
+    Server(Seen),
+}
+
 pub fn open_session(path: String) -> Result<Session, Problem> {
-    let repo = Repo::open(Path::new(&path))?;
-    Ok(Session { repo, turn: Mutex::default(), undos: Mutex::default(), stop: Mutex::default(), reading: Mutex::default(), quiet: Mutex::default(), fetching: Mutex::default(), done: AtomicU32::new(0), between: Mutex::default() })
+    let path = Path::new(&path);
+    let apart = match link::open(path) {
+        Some(Ok(far)) => return Ok(Session { far: Some(far), ..Session::new(Repo::elsewhere(path.into())) }),
+        Some(Err(Snag::Repository(p))) => return Err(p),
+        Some(Err(Snag::Server(p))) => Some(p),
+        None => None,
+    };
+    Ok(Session { apart, ..Session::new(Repo::open(path)?) })
 }
 
 fn id_of(hex: &str) -> Result<ObjectId, Problem> {
@@ -50,7 +69,10 @@ fn id_of(hex: &str) -> Result<ObjectId, Problem> {
 impl Look {
     #[frb(sync)]
     pub fn state(&self) -> RepoState {
-        let s = &self.snapshot;
+        let s = match &self.from {
+            From::Here(s) => s,
+            From::Server(seen) => return seen.state.clone(),
+        };
         RepoState {
             branch: s.head.branch.clone(),
             head: s.head.id.map(|id| id.to_string()),
@@ -78,6 +100,9 @@ impl Look {
 
     /// The row a commit is on.
     pub fn read_rows(&self, start: u32, count: u32) -> Vec<CommitRow> {
+        if let From::Server(seen) = &self.from {
+            seen.read(start, count);
+        }
         self.history.read(start, count).into_iter().map(Into::into).collect()
     }
 
@@ -90,65 +115,152 @@ impl Look {
     /// Each new search ends the one before it, as only the last thing typed matters. The filter and the finder don't
     /// get in each other's way.
     pub fn search(&self, text: String, finder: bool) -> Result<Vec<u32>, Problem> {
+        if let From::Server(seen) = &self.from {
+            return seen.search(text, finder);
+        }
         let count = &self.searches[finder as usize];
         let turn = count.fetch_add(1, Ordering::Relaxed) + 1;
         Ok(self.history.search_while(&text, || count.load(Ordering::Relaxed) == turn)?)
     }
+
+    pub(crate) fn history(&self) -> &History {
+        &self.history
+    }
+
+    /// What the server calls it.
+    pub(crate) fn number(&self) -> u32 {
+        match &self.from {
+            From::Here(_) => 0,
+            From::Server(seen) => seen.number,
+        }
+    }
 }
 
 impl Session {
+    fn new(repo: Repo) -> Session {
+        Session {
+            repo,
+            far: None,
+            apart: None,
+            tell: None,
+            turn: Mutex::default(),
+            undos: Mutex::default(),
+            stop: Mutex::default(),
+            reading: Mutex::default(),
+            quiet: Mutex::default(),
+            fetching: Mutex::default(),
+            done: AtomicU32::new(0),
+            between: Mutex::default(),
+        }
+    }
+
+    /// A session for an app on another computer, and the folder it is about. Steps to undo are counted from `steps`.
+    pub(crate) fn serving(path: &Path, steps: u32, tell: Box<dyn Fn(u32) + Send + Sync>) -> Result<(Session, std::path::PathBuf), Problem> {
+        let repo = Repo::open(path)?;
+        let root = repo.root.clone();
+        Ok((Session { tell: Some(tell), undos: Mutex::new((steps, HashMap::new())), ..Session::new(repo) }, root))
+    }
+
+    /// The server git runs on for this repository, if it isn't this computer.
+    #[frb(sync)]
+    pub fn server(&self) -> Option<String> {
+        self.far.as_ref().map(Far::host)
+    }
+
+    /// The connection to that server is gone. [`Session::pulse`] tries to get it back.
+    #[frb(sync)]
+    pub fn cut_off(&self) -> bool {
+        self.far.as_ref().is_some_and(Far::cut_off)
+    }
+
+    /// Why git runs here, when it should run on the server.
+    #[frb(sync)]
+    pub fn apart(&self) -> Option<Problem> {
+        self.apart.clone()
+    }
+
     #[frb(sync)]
     pub fn path(&self) -> String {
-        self.repo.root.to_string_lossy().into_owned()
+        self.root().to_string_lossy().into_owned()
     }
 
     #[frb(sync)]
     pub fn name(&self) -> String {
-        self.repo.name()
+        let root = self.root();
+        root.file_name().map_or_else(|| root.display().to_string(), |n| n.to_string_lossy().into_owned())
+    }
+
+    fn root(&self) -> &Path {
+        self.far.as_ref().map_or(&self.repo.root, |f| &f.root)
     }
 
     /// Changes when a branch, the checked out commit or the index does.
     pub fn pulse(&self) -> i64 {
+        if let Some(far) = &self.far {
+            return far.pulse();
+        }
         self.repo.pulse() as i64
     }
 
     /// The branch and the commit you're on. Much quicker than a look at everything.
     pub fn here(&self) -> Result<(Option<String>, Option<String>), Problem> {
+        if let Some(far) = &self.far {
+            return far.here();
+        }
         let head = self.repo.head(&self.repo.gix()?)?;
         Ok((head.branch, head.id.map(|id| id.to_string())))
     }
 
     /// Looks at branches and history. `limit` 0 means all of it.
     pub fn look(&self, limit: u32) -> Result<Look, Problem> {
+        if let Some(far) = &self.far {
+            let seen = far.look(limit)?;
+            return Ok(Look { history: seen.history.clone(), from: From::Server(seen), searches: Default::default() });
+        }
         let snapshot = self.repo.snapshot(if limit == 0 { usize::MAX } else { limit as usize })?;
         // what is on screen first: the newest commits, and those around the one you're on
         snapshot.history.read(0, 192);
         snapshot.history.read(snapshot.history.head_row.unwrap_or(0).saturating_sub(64), 192);
-        Ok(Look { history: snapshot.history.clone(), snapshot, searches: Default::default() })
+        Ok(Look { history: snapshot.history.clone(), from: From::Here(snapshot), searches: Default::default() })
     }
 
     pub fn commit_info(&self, look: &Look, id: String) -> Result<CommitInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.commit_info(look, id);
+        }
         Ok(diff::detail(&self.repo.gix()?, Some(&look.history), id_of(&id)?)?.into())
     }
 
     /// Checks the signatures of these commits, which takes a moment for each.
     pub fn check_signatures(&self, ids: Vec<String>) -> Result<Vec<SignInfo>, Problem> {
+        if let Some(far) = &self.far {
+            return far.check_signatures(ids);
+        }
         let ids = ids.iter().map(|id| id_of(id)).collect::<Result<Vec<_>, _>>()?;
         Ok(signs::check(&self.repo, &ids)?.into_iter().map(Into::into).collect())
     }
 
     /// The diff of one file in a commit. Long ones are cut unless you ask for all of it. With `loose`, spaces are ignored.
     pub fn commit_diff(&self, id: String, path: String, all: bool, loose: bool) -> Result<DiffInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.commit_diff(id, path, all, loose);
+        }
         Ok(diff::in_commit(&self.repo.gix()?, id_of(&id)?, &path, all, loose)?.into())
     }
 
     pub fn commit_pictures(&self, id: String, path: String) -> Result<Pictures, Problem> {
+        if let Some(far) = &self.far {
+            return far.commit_pictures(id, path);
+        }
         Ok(diff::versions(&self.repo.gix()?, id_of(&id)?, &path)?.into())
     }
 
     /// The commits that changed a file, up to `from` or to where you are.
     /// In a large repository this can take a while, so asking for something else about a file ends it.
     pub fn file_history(&self, look: &Look, path: String, from: Option<String>, most: u32) -> Result<FileHistory, Problem> {
+        if let Some(far) = &self.far {
+            return far.file_history(look, path, from, most);
+        }
         let stop = self.start_reading();
         let from = from.map(|id| id_of(&id)).transpose()?;
         let (steps, more) = files::history(&self.repo, &path, from, most as usize, &stop)?;
@@ -166,6 +278,9 @@ impl Session {
 
     /// Who last changed each line of a file, in the version of a commit or as it is now.
     pub fn blame(&self, look: &Look, path: String, at: Option<String>, all: bool) -> Result<BlameInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.blame(look, path, at, all);
+        }
         let stop = self.start_reading();
         let at = at.map(|id| id_of(&id)).transpose()?;
         let b = files::blame(&self.repo, &path, at, all, &stop)?;
@@ -188,27 +303,45 @@ impl Session {
 
     /// Ends what [`Session::file_history`] or [`Session::blame`] is doing.
     pub fn stop_reading(&self) {
+        if let Some(far) = &self.far {
+            return far.nudge(Nudge::StopReading);
+        }
         self.reading.lock().unwrap_or_else(|e| e.into_inner()).stop();
     }
 
     /// Files whose path has all of these words in it.
     pub fn find_files(&self, text: String, most: u32) -> Result<Vec<String>, Problem> {
+        if let Some(far) = &self.far {
+            return far.find_files(text, most);
+        }
         Ok(files::find(&self.repo, &text, most as usize)?)
     }
 
     pub fn changes(&self) -> Result<ChangesInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.changes();
+        }
         Ok(status::read(&self.repo)?.into())
     }
 
     pub fn change_diff(&self, file: FileInfo, all: bool, loose: bool) -> Result<DiffInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.change_diff(file, all, loose);
+        }
         Ok(status::file(&self.repo, &file.into(), all, loose)?.into())
     }
 
     pub fn change_pictures(&self, file: FileInfo) -> Result<Pictures, Problem> {
+        if let Some(far) = &self.far {
+            return far.change_pictures(file);
+        }
         Ok(status::versions(&self.repo, &file.into())?.into())
     }
 
     pub fn commit(&self, files: Vec<TickedFile>, message: String) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.commit(files, message);
+        }
         let _turn = self.turn();
         let picks: Vec<commit::Pick> = files.into_iter().map(Into::into).collect();
         let made = commit::commit(&self.repo, &picks, &message)?;
@@ -217,11 +350,17 @@ impl Session {
 
     /// The whole message of a commit.
     pub fn message_of(&self, id: String) -> Result<String, Problem> {
+        if let Some(far) = &self.far {
+            return far.message_of(id);
+        }
         Ok(commit::message(&self.repo, id_of(&id)?)?)
     }
 
     /// Puts a new version in the place of the newest commit, which has to be `last`.
     pub fn amend(&self, last: String, files: Vec<TickedFile>, message: String) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.amend(last, files, message);
+        }
         let _turn = self.turn();
         let picks: Vec<commit::Pick> = files.into_iter().map(Into::into).collect();
         let made = commit::amend(&self.repo, id_of(&last)?, &picks, &message)?;
@@ -229,23 +368,35 @@ impl Session {
     }
 
     pub fn switch_branch(&self, name: String, remote_only: bool, stash_first: bool) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.switch_branch(name, remote_only, stash_first);
+        }
         let _turn = self.turn();
         Ok(self.remember(ops::switch(&self.repo, &name, remote_only, stash_first)?))
     }
 
     /// Starts a branch at `at`, or where you are, and switches to it.
     pub fn new_branch(&self, name: String, at: Option<String>) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.new_branch(name, at);
+        }
         let _turn = self.turn();
         Ok(self.remember(ops::new_branch(&self.repo, &name, at.as_deref())?))
     }
 
     pub fn delete_branch(&self, name: String) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.delete_branch(name);
+        }
         let _turn = self.turn();
         Ok(self.remember(branches::delete_here(&self.repo, &name)?))
     }
 
     /// Deletes branches here and on the server.
     pub fn delete_branches(&self, doomed: Vec<DoomedBranch>) -> Result<DeletedInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.noting(far.delete_branches(doomed));
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         let doomed = doomed.into_iter().map(|d| Ok(branches::Doomed { id: id_of(&d.id)?, name: d.name, local: d.local, server: d.server })).collect::<Result<Vec<_>, Problem>>()?;
@@ -254,12 +405,18 @@ impl Session {
     }
 
     pub fn rename_branch(&self, name: String, to: String) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.rename_branch(name, to);
+        }
         let _turn = self.turn();
         Ok(self.remember(branches::rename(&self.repo, &name, &to)?))
     }
 
     /// Brings a branch you're not on up to date. Nothing comes back when there was nothing new.
     pub fn pull_branch(&self, name: String) -> Result<Option<u32>, Problem> {
+        if let Some(far) = &self.far {
+            return far.pull_branch(name);
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(branches::pull(&self.repo, &name, &stop, |p| self.step(p))?.map(|u| self.remember(u)))
@@ -267,6 +424,9 @@ impl Session {
 
     /// Sends a branch you may not be on, and says where it went.
     pub fn push_branch(&self, name: String) -> Result<String, Problem> {
+        if let Some(far) = &self.far {
+            return far.push_branch(name);
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(ops::push_branch(&self.repo, name, &stop, |p| self.step(p))?)
@@ -274,6 +434,9 @@ impl Session {
 
     /// Moves the commits only the current branch has on top of another one.
     pub fn rebase(&self, name: String, remote_only: bool, stash_first: bool) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.rebase(name, remote_only, stash_first);
+        }
         let _turn = self.turn();
         let (how, stashed) = branches::rebase(&self.repo, &name, remote_only, stash_first)?;
         let (ops::Joined::Done(made), Some(stash)) = (how, stashed) else { return Ok(self.joined(how)) };
@@ -283,12 +446,18 @@ impl Session {
 
     /// What would change if the current branch ended at this commit.
     pub fn span(&self, id: String) -> Result<SpanInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.span(id);
+        }
         let s = ops::span(&self.repo, id_of(&id)?)?;
         Ok(SpanInfo { leaves: s.leaves, only: s.only, joins: s.joins })
     }
 
     /// Moves the current branch from `head` to another commit. With `keep`, your files stay as they are.
     pub fn move_branch(&self, head: String, to: String, keep: bool, stash_first: bool) -> Result<MovedInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.move_branch(head, to, keep, stash_first);
+        }
         let _turn = self.turn();
         let (undo, stashed) = ops::move_to(&self.repo, id_of(&head)?, id_of(&to)?, keep, stash_first)?;
         Ok(MovedInfo { undo: self.remember(undo), stashed: stashed.is_some() })
@@ -296,6 +465,9 @@ impl Session {
 
     /// How two commits are related, and what only one of them has.
     pub fn compare(&self, look: &Look, left: String, right: String) -> Result<Meeting, Problem> {
+        if let Some(far) = &self.far {
+            return far.compare(look, left, right);
+        }
         let m = compare::meet(&self.repo, id_of(&left)?, id_of(&right)?)?;
         let list = |o: &compare::Only| {
             let bare = |c: &compare::Commit| BareCommit { id: c.id.to_string(), title: c.title.clone(), author: c.author.clone(), you: look.history.is_you(&c.email), time: c.time };
@@ -317,19 +489,31 @@ impl Session {
 
     /// The files that differ between two commits.
     pub fn files_between(&self, from: String, to: String) -> Result<Vec<FileInfo>, Problem> {
+        if let Some(far) = &self.far {
+            return far.files_between(from, to);
+        }
         Ok(self.between(&from, &to)?.files().into_iter().map(Into::into).collect())
     }
 
     pub fn diff_between(&self, from: String, to: String, path: String, all: bool, loose: bool) -> Result<DiffInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.diff_between(from, to, path, all, loose);
+        }
         Ok(self.between(&from, &to)?.file(&self.repo.gix()?, &path, all, loose)?.into())
     }
 
     pub fn pictures_between(&self, from: String, to: String, path: String) -> Result<Pictures, Problem> {
+        if let Some(far) = &self.far {
+            return far.pictures_between(from, to, path);
+        }
         Ok(self.between(&from, &to)?.versions(&self.repo.gix()?, &path)?.into())
     }
 
     /// Commits that no branch, tag or server has any more, the latest first. With `deep`, git goes through all it has.
     pub fn gone(&self, look: &Look, deep: bool) -> Result<Vec<GoneLine>, Problem> {
+        if let Some(far) = &self.far {
+            return far.gone(look, deep);
+        }
         let commit = |c: gone::Gone| BareCommit { id: c.id.to_string(), you: look.history.is_you(&c.email), title: c.title, author: c.author, time: c.time };
         let line = |l: gone::Line| GoneLine { why: l.why.into(), branch: l.branch, left: l.left, commits: l.commits.into_iter().map(commit).collect(), count: l.count };
         Ok(gone::find(&self.repo, deep)?.into_iter().map(line).collect())
@@ -337,18 +521,27 @@ impl Session {
 
     /// Puts a deleted stash back on the list.
     pub fn restore_stash(&self, id: String) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.restore_stash(id);
+        }
         let _turn = self.turn();
         Ok(gone::put_back_stash(&self.repo, id_of(&id)?)?)
     }
 
     /// The newest commits of this branch that no server has, newest first.
     pub fn loose_commits(&self, look: &Look) -> Result<Vec<LooseCommit>, Problem> {
+        if let Some(far) = &self.far {
+            return far.loose_commits(look);
+        }
         let all = tidy::loose(&self.repo)?.into_iter();
         Ok(all.map(|c| LooseCommit { id: c.id.to_string(), you: look.history.is_you(&c.email), message: c.message, author: c.author, time: c.time, shared: c.shared }).collect())
     }
 
     /// Makes those commits into these, oldest first. The ones that aren't in any step go away.
     pub fn tidy(&self, head: String, steps: Vec<TidyStep>, stash_first: bool) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.tidy(head, steps, stash_first);
+        }
         let _turn = self.turn();
         let step = |s: TidyStep| Ok(tidy::Step { ids: s.ids.iter().map(|id| id_of(id)).collect::<Result<_, Problem>>()?, message: s.message });
         let steps = steps.into_iter().map(step).collect::<Result<Vec<_>, Problem>>()?;
@@ -359,33 +552,51 @@ impl Session {
     }
 
     pub fn merge(&self, name: String, remote_only: bool) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.merge(name, remote_only);
+        }
         let _turn = self.turn();
         Ok(self.joined(ops::merge(&self.repo, &name, remote_only)?))
     }
 
     pub fn cherry_pick(&self, id: String) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.cherry_pick(id);
+        }
         let _turn = self.turn();
         Ok(self.joined(ops::cherry_pick(&self.repo, &id)?))
     }
 
     pub fn revert(&self, id: String, is_merge: bool) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.revert(id, is_merge);
+        }
         let _turn = self.turn();
         Ok(self.joined(ops::revert(&self.repo, &id, is_merge)?))
     }
 
     /// All tags on commits, newest first.
     pub fn tags(&self) -> Result<Vec<TagInfo>, Problem> {
+        if let Some(far) = &self.far {
+            return far.tags();
+        }
         Ok(tags::list(&self.repo)?.into_iter().map(Into::into).collect())
     }
 
     /// Tags a commit, with a message or without.
     pub fn new_tag(&self, name: String, commit: String, message: String) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.new_tag(name, commit, message);
+        }
         let _turn = self.turn();
         Ok(self.remember(tags::make(&self.repo, &name, id_of(&commit)?, &message)?))
     }
 
     /// Deletes a tag here, and on `server` if that is given.
     pub fn delete_tag(&self, name: String, id: String, server: Option<String>) -> Result<DeletedInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.noting(far.delete_tag(name, id, server));
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         let gone = tags::delete(&self.repo, &name, id_of(&id)?, server.as_deref(), &stop)?;
@@ -393,11 +604,17 @@ impl Session {
     }
 
     pub fn server_tags(&self, server: String) -> Result<Vec<ServerTag>, Problem> {
+        if let Some(far) = &self.far {
+            return far.server_tags(server);
+        }
         let stop = self.fresh_stop();
         Ok(tags::on_server(&self.repo, &server, &stop)?.into_iter().map(|(name, id)| ServerTag { name, id: id.to_string() }).collect())
     }
 
     pub fn push_tags(&self, server: String, names: Vec<String>) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.push_tags(server, names);
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(tags::push(&self.repo, &server, &names, &stop, |p| self.step(p))?)
@@ -405,6 +622,9 @@ impl Session {
 
     /// Gets the tags of a server that aren't here yet.
     pub fn fetch_tags(&self, server: String) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.fetch_tags(server);
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(tags::fetch(&self.repo, &server, &stop, |p| self.step(p))?)
@@ -412,16 +632,25 @@ impl Session {
 
     /// The servers this repository knows.
     pub fn remotes(&self) -> Result<Vec<RemoteInfo>, Problem> {
+        if let Some(far) = &self.far {
+            return far.remotes();
+        }
         Ok(remotes::list(&self.repo)?.into_iter().map(Into::into).collect())
     }
 
     pub fn add_remote(&self, name: String, url: String) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.add_remote(name, url);
+        }
         let _turn = self.turn();
         Ok(self.remember(remotes::add(&self.repo, &name, &url)?))
     }
 
     /// Gives a server another name or other addresses. One that is still the way [`Session::remotes`] shows it stays.
     pub fn edit_remote(&self, name: String, to: String, url: String, push_url: String) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.edit_remote(name, to, url, push_url);
+        }
         let _turn = self.turn();
         self.make_way();
         Ok(self.remember(remotes::edit(&self.repo, &name, &to, &url, &push_url)?))
@@ -429,12 +658,18 @@ impl Session {
 
     /// Forgets a server. Nothing changes over there.
     pub fn remove_remote(&self, name: String) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.remove_remote(name);
+        }
         let _turn = self.turn();
         self.make_way();
         Ok(self.remember(remotes::remove(&self.repo, &name)?))
     }
 
     pub fn fetch_remote(&self, name: String) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.fetch_remote(name);
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(remotes::fetch(&self.repo, &name, &stop, |p| self.step(p))?)
@@ -442,6 +677,9 @@ impl Session {
 
     /// Fetches, and forgets branches that were deleted on that server.
     pub fn prune_remote(&self, name: String) -> Result<DeletedInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.prune_remote(name);
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         let (names, undo) = remotes::prune(&self.repo, &name, &stop, |p| self.step(p))?;
@@ -450,6 +688,9 @@ impl Session {
 
     /// Sends the current branch to this server, and says where it went.
     pub fn push_to(&self, remote: String) -> Result<String, Problem> {
+        if let Some(far) = &self.far {
+            return far.push_to(remote);
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(ops::push_to(&self.repo, &remote, &stop, |p| self.step(p))?)
@@ -457,36 +698,57 @@ impl Session {
 
     /// Puts all changes aside. Nothing comes back when there were none.
     pub fn stash(&self, message: String) -> Result<Option<u32>, Problem> {
+        if let Some(far) = &self.far {
+            return far.stash(message);
+        }
         let _turn = self.turn();
         Ok(ops::stash(&self.repo, &message)?.map(|id| self.remember(ops::Undo::Unstash(id))))
     }
 
     /// The files in a stash.
     pub fn stash_files(&self, id: String) -> Result<Vec<FileInfo>, Problem> {
+        if let Some(far) = &self.far {
+            return far.stash_files(id);
+        }
         Ok(stashes::files(&self.repo.gix()?, id_of(&id)?)?.into_iter().map(Into::into).collect())
     }
 
     /// How many files are in each of these.
     pub fn stash_counts(&self, ids: Vec<String>) -> Result<Vec<u32>, Problem> {
+        if let Some(far) = &self.far {
+            return far.stash_counts(ids);
+        }
         let lib = self.repo.gix()?;
         ids.iter().map(|id| Ok(stashes::count(&lib, id_of(id)?).unwrap_or(0) as u32)).collect()
     }
 
     pub fn stash_diff(&self, id: String, path: String, all: bool, loose: bool) -> Result<DiffInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.stash_diff(id, path, all, loose);
+        }
         Ok(stashes::in_stash(&self.repo.gix()?, id_of(&id)?, &path, all, loose)?.into())
     }
 
     pub fn stash_pictures(&self, id: String, path: String) -> Result<Pictures, Problem> {
+        if let Some(far) = &self.far {
+            return far.stash_pictures(id, path);
+        }
         Ok(stashes::versions(&self.repo.gix()?, id_of(&id)?, &path)?.into())
     }
 
     /// Brings a stash back, and can leave a copy on the list. It can only be undone when nothing else was changed.
     pub fn unstash(&self, id: String, keep: bool) -> Result<Option<u32>, Problem> {
+        if let Some(far) = &self.far {
+            return far.unstash(id, keep);
+        }
         let _turn = self.turn();
         Ok(stashes::bring_back(&self.repo, id_of(&id)?, keep)?.map(|u| self.remember(u)))
     }
 
     pub fn delete_stashes(&self, ids: Vec<String>) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.delete_stashes(ids);
+        }
         let _turn = self.turn();
         let ids = ids.iter().map(|id| id_of(id)).collect::<Result<Vec<_>, _>>()?;
         Ok(self.remember(stashes::delete(&self.repo, &ids)?))
@@ -494,12 +756,18 @@ impl Session {
 
     /// Opens a stash on a new branch, at the commit where it was made.
     pub fn stash_branch(&self, id: String, name: String) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.stash_branch(id, name);
+        }
         let _turn = self.turn();
         Ok(stashes::branch(&self.repo, id_of(&id)?, &name)?)
     }
 
     /// Throws the changes to these files away.
     pub fn discard(&self, files: Vec<FileInfo>) -> Result<Option<u32>, Problem> {
+        if let Some(far) = &self.far {
+            return far.discard(files);
+        }
         let _turn = self.turn();
         let paths: Vec<String> = files.into_iter().flat_map(|f| f.old_path.into_iter().chain([f.path])).collect();
         Ok(ops::discard(&self.repo, &paths)?.map(|u| self.remember(u)))
@@ -507,11 +775,17 @@ impl Session {
 
     /// Throws some changed lines of a file away, counted in the diff with this stamp.
     pub fn discard_lines(&self, file: FileInfo, lines: Vec<u32>, stamp: i64) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.discard_lines(file, lines, stamp);
+        }
         let _turn = self.turn();
         Ok(self.remember(lines::discard(&self.repo, &file.into(), &lines, stamp as u64)?))
     }
 
     pub fn undo(&self, step: u32) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.undo(step);
+        }
         let _turn = self.turn();
         let known = self.undos.lock().unwrap_or_else(|e| e.into_inner()).1.get(&step).cloned();
         let stop = self.fresh_stop();
@@ -519,6 +793,9 @@ impl Session {
     }
 
     pub fn fetch(&self) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.fetch();
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(ops::fetch(&self.repo, &stop, |p| self.step(p))?)
@@ -527,6 +804,9 @@ impl Session {
     /// Fetches without getting in the way of anything: other work goes on, and whatever else talks to a server stops
     /// this first. Then the problem is [`super::types::ProblemKind::Stopped`].
     pub fn fetch_quietly(&self) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.fetch_quietly();
+        }
         let stopped = || Fault::new(FaultKind::Stopped, "Stopped.");
         let (stop, _fetching) = {
             let _turn = self.turn.try_lock().map_err(|_| stopped())?;
@@ -541,10 +821,16 @@ impl Session {
     /// Stops [`Session::fetch_quietly`].
     #[frb(sync)]
     pub fn stop_fetching_quietly(&self) {
+        if let Some(far) = &self.far {
+            return far.nudge(Nudge::StopQuiet);
+        }
         self.quiet.lock().unwrap_or_else(|e| e.into_inner()).stop();
     }
 
     pub fn pull(&self) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.pull();
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(self.joined(ops::pull(&self.repo, &stop, |p| self.step(p))?))
@@ -552,6 +838,9 @@ impl Session {
 
     /// Sends the current branch and says where it went.
     pub fn push(&self) -> Result<String, Problem> {
+        if let Some(far) = &self.far {
+            return far.push();
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(ops::push(&self.repo, &stop, |p| self.step(p))?)
@@ -559,6 +848,9 @@ impl Session {
 
     /// What the server would lose by [`Session::push_over`].
     pub fn lost(&self, look: &Look) -> Result<LostInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.lost(look);
+        }
         let lost = ops::lost(&self.repo)?;
         let some = lost.some.into_iter().map(|[summary, who, email]| LostCommit { you: look.history.is_you(&email), summary, who }).collect();
         Ok(LostInfo { tip: lost.tip.to_string(), count: lost.count, some })
@@ -566,6 +858,9 @@ impl Session {
 
     /// Replaces the branch on the server by the current one, as long as it still ends at `tip`.
     pub fn push_over(&self, tip: String) -> Result<String, Problem> {
+        if let Some(far) = &self.far {
+            return far.push_over(tip);
+        }
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(ops::push_over(&self.repo, id_of(&tip)?, &stop, |p| self.step(p))?)
@@ -574,27 +869,39 @@ impl Session {
     /// How far the running fetch, pull or push is, from 0 to 1.
     #[frb(sync)]
     pub fn progress(&self) -> f64 {
-        f64::from(self.done.load(Ordering::Relaxed)) / 1000.0
+        f64::from(self.far.as_ref().map_or(&self.done, |f| &*f.done).load(Ordering::Relaxed)) / 1000.0
     }
 
     /// Stops the running fetch, pull or push.
     #[frb(sync)]
     pub fn stop(&self) {
+        if let Some(far) = &self.far {
+            return far.nudge(Nudge::Stop);
+        }
         self.stop.lock().unwrap_or_else(|e| e.into_inner()).stop();
     }
 
     pub fn clash(&self) -> Result<ClashInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.clash();
+        }
         Ok(conflict::read(&self.repo)?.into())
     }
 
     /// The commit behind one side of a decision.
     pub fn who_said(&self, look: &Look, path: String, spot: u32, theirs: bool) -> Result<Option<WhoSaid>, Problem> {
+        if let Some(far) = &self.far {
+            return far.who_said(look, path, spot, theirs);
+        }
         let said = conflict::said(&self.repo, &path, spot as usize, theirs)?;
         Ok(said.map(|s| WhoSaid { you: look.history.is_you(&s.email), summary: s.summary, who: s.who, time: s.time }))
     }
 
     /// Writes the decisions down and carries on with whatever was under way.
     pub fn finish(&self, decided: Vec<Decided>) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.finish(decided);
+        }
         let _turn = self.turn();
         let choices: Vec<conflict::Choice> = decided.into_iter().map(Into::into).collect();
         Ok(self.joined(conflict::finish(&self.repo, &choices)?))
@@ -602,12 +909,19 @@ impl Session {
 
     /// Puts everything back the way it was before the merge.
     pub fn cancel(&self) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.cancel();
+        }
         let _turn = self.turn();
         Ok(conflict::cancel(&self.repo)?)
     }
 
     /// Tells git who is committing, in this repository or in all of them.
     pub fn set_identity(&self, name: String, email: String, everywhere: bool) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            // everywhere means on this computer, and the servers go by that
+            return if everywhere { super::library::set_git_identity(name, email) } else { far.call("set_identity", &(name, email)) };
+        }
         Ok(ops::set_identity(Some(&self.repo.root), &name, &email, everywhere)?)
     }
 
@@ -639,7 +953,7 @@ impl Session {
 
     fn fresh_stop(&self) -> Arc<Stop> {
         self.make_way();
-        self.done.store(0, Ordering::Relaxed);
+        self.step(0.0);
         let stop = Arc::new(Stop::default());
         *self.stop.lock().unwrap_or_else(|e| e.into_inner()) = stop.clone();
         stop
@@ -658,6 +972,9 @@ impl Session {
     }
 
     fn step(&self, p: f64) {
-        self.done.store((p * 1000.0) as u32, Ordering::Relaxed);
+        let now = (p * 1000.0) as u32;
+        if self.done.swap(now, Ordering::Relaxed) != now {
+            self.tell.iter().for_each(|t| t(now));
+        }
     }
 }

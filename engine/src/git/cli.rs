@@ -1,10 +1,12 @@
 //! Runs the installed git program.
 
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use super::{Fault, FaultKind, Outcome};
 
@@ -35,7 +37,7 @@ impl Ran {
 }
 
 /// A git command that never waits for typed input, always speaks English to us, and takes paths literally.
-pub fn git(dir: &Path) -> Command {
+fn plain(dir: &Path) -> Command {
     let mut c = Command::new("git");
     c.current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -56,11 +58,50 @@ pub fn git(dir: &Path) -> Command {
     c
 }
 
+/// A git command that may change something.
+pub fn git(dir: &Path) -> Command {
+    let mut c = plain(dir);
+    if let Some((name, email)) = lent(dir) {
+        c.env("GIT_CONFIG_COUNT", "2").env("GIT_CONFIG_KEY_0", "user.name").env("GIT_CONFIG_VALUE_0", name);
+        c.env("GIT_CONFIG_KEY_1", "user.email").env("GIT_CONFIG_VALUE_1", email);
+    }
+    c
+}
+
 /// Like [`git`], for looking only: takes no locks, so it can't get in the way of a git running elsewhere.
 pub fn look(dir: &Path) -> Command {
-    let mut c = git(dir);
-    c.env("GIT_OPTIONAL_LOCKS", "0");
+    let mut c = plain(dir);
+    // `git diff` writes down what it found out about unchanged files, whatever the variable says
+    c.env("GIT_OPTIONAL_LOCKS", "0").args(["-c", "diff.autoRefreshIndex=false"]);
     c
+}
+
+/// Who commits, when that isn't up to the computer git runs on. See [`crate::far`].
+static LENT: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// Whether folders have a name and email address of their own, and when we looked.
+static OWN: Mutex<Option<HashMap<PathBuf, (Instant, bool)>>> = Mutex::new(None);
+
+/// Commits as this person from now on, except where a repository says something else itself.
+pub fn lend(name: String, email: String) {
+    let who = (!name.is_empty() && !email.is_empty()).then_some((name, email));
+    *LENT.lock().unwrap_or_else(|e| e.into_inner()) = who;
+}
+
+/// The name and email address lent to the repository in this folder.
+pub fn lent(dir: &Path) -> Option<(String, String)> {
+    let who = LENT.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+    let mut own = OWN.lock().unwrap_or_else(|e| e.into_inner());
+    let own = own.get_or_insert_default();
+    let has_own = match own.get(dir) {
+        Some((at, has)) if at.elapsed() < Duration::from_secs(3) => *has,
+        _ => {
+            let has = run(plain(dir).args(["config", "--local", "--includes", "--get", "user.email"]), None).is_ok_and(|r| r.ok());
+            own.insert(dir.into(), (Instant::now(), has));
+            has
+        }
+    };
+    (!has_own).then_some(who)
 }
 
 fn missing(e: std::io::Error) -> Fault {

@@ -8,7 +8,7 @@ use super::repo::Repo;
 use super::Outcome;
 
 /// What a signature was made with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SignKind {
     Pgp,
     Ssh,

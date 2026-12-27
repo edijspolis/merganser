@@ -54,6 +54,8 @@ Future<HttpServer> serve(String folder) async {
 /// Signing in to a server with a username and password.
 void main() {
   setUpAll(wake);
+  // git here and git on a server don't share passwords, as this expects
+  if (far) return;
 
   testWidgets('asks who you are, and goes on with what you were doing', (t) async {
     final lab = await Lab.open(t);

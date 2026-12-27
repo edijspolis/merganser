@@ -42,13 +42,19 @@ fn keys() -> MutexGuard<'static, Vec<Key>> {
 
 /// Uses this name and password for a server until the app closes. `keep` lets git remember them for longer.
 pub fn sign_in(server: &str, user: &str, password: &str, keep: bool) -> Outcome<()> {
+    check(server, user, password)?;
+    let mut keys = keys();
+    keys.retain(|k| k.server != server);
+    keys.push(Key { server: server.into(), user: user.into(), password: password.into(), keep });
+    Ok(())
+}
+
+/// Whether git can be told these.
+pub fn check(server: &str, user: &str, password: &str) -> Outcome<()> {
     let known = address(server).filter(|(s, _)| s == server).is_some();
     if !known || [user, password].iter().any(|t| t.contains(['\n', '\r', '\0'])) {
         return Err(Fault::other("Git can't use that username and password."));
     }
-    let mut keys = keys();
-    keys.retain(|k| k.server != server);
-    keys.push(Key { server: server.into(), user: user.into(), password: password.into(), keep });
     Ok(())
 }
 

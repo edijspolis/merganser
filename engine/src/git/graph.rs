@@ -202,6 +202,63 @@ impl Graph {
         self.link_starts.push(self.links.len() as u32);
     }
 
+    /// Everything as bytes, for another computer. Rows are counted from each other, so that a commit on top changes
+    /// little of what follows.
+    pub fn pack(&self) -> Vec<Vec<u8>> {
+        // without any commits, there is still an end of the first row's lines
+        let counts = |starts: &[u32]| starts.windows(2).take(self.len()).flat_map(|w| (w[1] - w[0]).to_le_bytes()).collect();
+        let up = (0..self.len() as u32).flat_map(|r| self.parents(r).iter().map(move |p| if *p == MISSING { MISSING } else { p.wrapping_sub(r) }));
+        vec![
+            self.ids.iter().flat_map(|id| id.as_bytes().iter().copied()).collect(),
+            self.times.iter().flat_map(|t| t.to_le_bytes()).collect(),
+            counts(&self.parent_starts),
+            up.flat_map(u32::to_le_bytes).collect(),
+            self.lanes.iter().flat_map(|l| l.to_le_bytes()).collect(),
+            self.colors.clone(),
+            counts(&self.link_starts),
+            self.links.iter().flat_map(|l| l.to_le_bytes()).collect(),
+            [&(self.widest as u32).to_le_bytes()[..], &[self.complete as u8]].concat(),
+        ]
+    }
+
+    /// The opposite of [`Graph::pack`]. Nothing when the bytes don't fit together.
+    pub fn unpack(parts: &[Vec<u8>]) -> Option<Graph> {
+        let [ids, times, ups, parents, lanes, colors, links_of, links, rest] = parts else { return None };
+        let u32s = |b: &[u8]| b.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect::<Vec<_>>();
+        let starts = |counts: &[u8], all: usize| {
+            let mut at = 0u32;
+            let mut out = vec![0];
+            for n in u32s(counts) {
+                at = at.checked_add(n)?;
+                out.push(at);
+            }
+            (at as usize == all).then_some(out)
+        };
+        let ids = ids.chunks(20).map(|b| ObjectId::try_from(b).ok()).collect::<Option<Vec<_>>>()?;
+        let mut g = Graph {
+            rows: ids.iter().enumerate().map(|(row, id)| (*id, row as u32)).collect(),
+            times: times.as_chunks::<8>().0.iter().map(|c| i64::from_le_bytes(*c)).collect(),
+            parent_starts: starts(ups, parents.len() / 4)?,
+            parents: u32s(parents),
+            lanes: lanes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect(),
+            colors: colors.clone(),
+            link_starts: starts(links_of, links.len() / 4)?,
+            links: u32s(links),
+            widest: u32::from_le_bytes(*rest.first_chunk()?) as usize,
+            complete: rest.get(4) == Some(&1),
+            ids,
+        };
+        let n = g.len();
+        if [g.times.len(), g.lanes.len(), g.colors.len(), g.parent_starts.len() - 1, g.link_starts.len() - 1] != [n; 5] {
+            return None;
+        }
+        for r in 0..n {
+            let (from, to) = (g.parent_starts[r] as usize, g.parent_starts[r + 1] as usize);
+            g.parents[from..to].iter_mut().filter(|p| **p != MISSING).for_each(|p| *p = p.wrapping_add(r as u32));
+        }
+        Some(g)
+    }
+
     /// Marks `from` and its first parents.
     pub fn first_parents(&self, from: Option<u32>) -> Bits {
         let mut out = Bits::new(self.len());
@@ -382,6 +439,14 @@ impl Bits {
 
     pub fn set(&mut self, row: u32) {
         self.0[row as usize / 64] |= 1 << (row % 64);
+    }
+
+    pub fn pack(&self) -> Vec<u8> {
+        self.0.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    pub fn unpack(bytes: &[u8]) -> Self {
+        Bits(bytes.as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c)).collect())
     }
 
     pub fn count(&self) -> u32 {

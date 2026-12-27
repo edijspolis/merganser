@@ -1,4 +1,5 @@
 use flutter_rust_bridge::frb;
+use serde::{Deserialize, Serialize};
 
 use crate::git::{commit, conflict, diff, fault, files, gone, history, keys, library, remotes, repo, signs, stashes::Stash, status, tags};
 
@@ -14,7 +15,7 @@ macro_rules! same_names {
     };
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum ProblemKind {
     NoGit,
     NotARepository,
@@ -33,7 +34,7 @@ pub enum ProblemKind {
 same_names!(fault::FaultKind, ProblemKind, NoGit, NotARepository, Untrusted, LocalChanges, SignIn, Offline, Behind, Busy, NoIdentity, Stale, Unfinished, Stopped, Other);
 
 /// Something went wrong, in words for the person and in git's own.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Problem {
     pub kind: ProblemKind,
     pub message: String,
@@ -43,14 +44,14 @@ pub struct Problem {
 }
 
 /// Who commits.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
     pub name: String,
     pub email: String,
 }
 
 /// A server that wants to know who you are.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SignInAsk {
     /// Such as `https://example.com:8080`.
     pub server: String,
@@ -72,11 +73,12 @@ impl From<keys::Ask> for SignInAsk {
 
 impl From<fault::Fault> for Problem {
     fn from(f: fault::Fault) -> Self {
+        f.ask.iter().for_each(|a| crate::far::link::asked_here(&a.server));
         Problem { kind: f.kind.into(), message: f.message, detail: f.detail, ask: f.ask.map(Into::into) }
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum Underway {
     Merge,
     CherryPick,
@@ -87,7 +89,7 @@ pub enum Underway {
 }
 same_names!(repo::Doing, Underway, Merge, CherryPick, Revert, Rebase, CleanUp, Other);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum FileState {
     New,
     Edited,
@@ -98,7 +100,7 @@ pub enum FileState {
 }
 same_names!(diff::ChangeKind, FileState, New, Edited, Deleted, Renamed, Submodule, Conflict);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum LineState {
     Same,
     Added,
@@ -108,7 +110,7 @@ pub enum LineState {
 }
 same_names!(diff::LineKind, LineState, Same, Added, Removed, Gap);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum RefKind {
     Local,
     Remote,
@@ -116,7 +118,7 @@ pub enum RefKind {
 }
 same_names!(history::MarkKind, RefKind, Local, Remote, Tag);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum DecisionKind {
     Lines,
     WeDeleted,
@@ -126,7 +128,7 @@ pub enum DecisionKind {
 }
 same_names!(conflict::ClashKind, DecisionKind, Lines, WeDeleted, TheyDeleted, Whole, Settled);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum Side {
     Ours,
     Theirs,
@@ -143,7 +145,7 @@ impl From<Side> for conflict::Take {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct BranchInfo {
     pub name: String,
     /// The same without the server, as long as that leaves no doubt.
@@ -195,7 +197,7 @@ impl From<&repo::Branch> for BranchInfo {
 }
 
 /// A branch that has to go.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct DoomedBranch {
     pub name: String,
     /// Where it was when you decided that.
@@ -206,7 +208,7 @@ pub struct DoomedBranch {
     pub server: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct DeletedInfo {
     pub undo: u32,
     /// What is gone, here or on the server.
@@ -216,7 +218,7 @@ pub struct DeletedInfo {
 }
 
 /// Changes put aside for later.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct StashInfo {
     pub id: String,
     pub name: String,
@@ -232,7 +234,7 @@ impl From<&Stash> for StashInfo {
 }
 
 /// A name for a commit that stays where it is.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct TagInfo {
     pub name: String,
     /// What the name points to: the commit, or a note with a message about it.
@@ -252,7 +254,7 @@ impl From<tags::Tag> for TagInfo {
 }
 
 /// A server the repository knows.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RemoteInfo {
     pub name: String,
     /// The address, without a password that may be in it.
@@ -274,7 +276,7 @@ impl From<remotes::Remote> for RemoteInfo {
 }
 
 /// What it would mean for the current branch to end at another commit.
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub struct SpanInfo {
     /// Commits that leave the branch.
     pub leaves: u32,
@@ -284,7 +286,7 @@ pub struct SpanInfo {
     pub joins: u32,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub struct MovedInfo {
     pub undo: u32,
     /// Your changes were put aside, and are still there.
@@ -292,7 +294,7 @@ pub struct MovedInfo {
 }
 
 /// How it came that no branch has a commit any more.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GoneWhy {
     /// It was amended, and this is how it was before.
     Amended,
@@ -313,7 +315,7 @@ pub enum GoneWhy {
 same_names!(gone::Why, GoneWhy, Amended, Rewritten, Moved, Deleted, Loose, Replaced, Stash, Unknown);
 
 /// A commit as one line of a list.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct BareCommit {
     pub id: String,
     pub title: String,
@@ -323,7 +325,7 @@ pub struct BareCommit {
 }
 
 /// How two commits are related.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Meeting {
     /// The last commit both have, unless they have nothing in common.
     pub base: Option<String>,
@@ -335,7 +337,7 @@ pub struct Meeting {
 }
 
 /// Lost commits that hang together.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct GoneLine {
     pub why: GoneWhy,
     /// The branch they were on.
@@ -348,7 +350,7 @@ pub struct GoneLine {
 }
 
 /// A commit that no server has.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LooseCommit {
     pub id: String,
     /// All of it.
@@ -361,21 +363,21 @@ pub struct LooseCommit {
 }
 
 /// A commit that comes out of a clean-up: these, oldest first, made into one.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct TidyStep {
     pub ids: Vec<String>,
     /// What it says from now on. Otherwise it keeps the message of the first one.
     pub message: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ServerTag {
     pub name: String,
     pub id: String,
 }
 
 /// Where the repository stands.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RepoState {
     /// The branch you're on, unless a bare commit is checked out.
     pub branch: Option<String>,
@@ -401,14 +403,14 @@ pub struct RepoState {
     pub widest: u32,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RefName {
     pub name: String,
     pub kind: RefKind,
     pub color: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignKind {
     Pgp,
     Ssh,
@@ -416,7 +418,7 @@ pub enum SignKind {
 }
 same_names!(signs::SignKind, SignKind, Pgp, Ssh, X509);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignState {
     /// It fits the commit, and you trust the key.
     Good,
@@ -434,7 +436,7 @@ pub enum SignState {
 same_names!(signs::SignState, SignState, Good, Untrusted, Expired, Revoked, Bad, Unknown);
 
 /// What came of checking the signature of a commit.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct SignInfo {
     pub id: String,
     pub state: SignState,
@@ -448,7 +450,7 @@ impl From<signs::Sign> for SignInfo {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CommitRow {
     pub id: String,
     /// The texts are read. Until then they are empty.
@@ -493,7 +495,7 @@ impl From<history::Row> for CommitRow {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct FileInfo {
     pub path: String,
     pub old_path: Option<String>,
@@ -523,7 +525,7 @@ impl From<FileInfo> for diff::FileSum {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CommitInfo {
     pub id: String,
     pub short: String,
@@ -559,7 +561,7 @@ impl From<diff::Detail> for CommitInfo {
 }
 
 /// A commit that changed a file.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct FileStep {
     pub id: String,
     pub summary: String,
@@ -572,7 +574,7 @@ pub struct FileStep {
     pub old_path: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct FileHistory {
     pub steps: Vec<FileStep>,
     /// There are older ones, too.
@@ -580,7 +582,7 @@ pub struct FileHistory {
 }
 
 /// Where some lines of a file come from.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LineOrigin {
     /// Nothing for lines that aren't committed yet.
     pub id: Option<String>,
@@ -595,7 +597,7 @@ pub struct LineOrigin {
     pub before_path: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct BlameInfo {
     pub origins: Vec<LineOrigin>,
     pub lines: Vec<DiffLine>,
@@ -609,7 +611,7 @@ pub struct BlameInfo {
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct DiffLine {
     pub state: LineState,
     /// Line numbers before and after, 0 where there is none.
@@ -630,7 +632,7 @@ impl From<diff::Line> for DiffLine {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct DiffInfo {
     pub path: String,
     pub old_path: Option<String>,
@@ -664,7 +666,7 @@ impl From<diff::FileDiff> for DiffInfo {
 }
 
 /// A picture before and after a change, as the bytes of its file.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Pictures {
     pub old: Option<Vec<u8>>,
     pub new: Option<Vec<u8>>,
@@ -676,7 +678,7 @@ impl From<diff::Versions> for Pictures {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ChangeInfo {
     pub file: FileInfo,
     pub staged: bool,
@@ -685,7 +687,7 @@ pub struct ChangeInfo {
     pub stamp: i64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ChangesInfo {
     pub changes: Vec<ChangeInfo>,
     pub clashes: Vec<String>,
@@ -699,7 +701,7 @@ impl From<status::Status> for ChangesInfo {
 }
 
 /// A file to commit, without the lines that are left out.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct TickedFile {
     pub path: String,
     pub left_out: Vec<u32>,
@@ -712,7 +714,7 @@ impl From<TickedFile> for commit::Pick {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum JoinKind {
     Nothing,
     Done,
@@ -720,7 +722,7 @@ pub enum JoinKind {
 }
 
 /// How a command that adds commits went.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct JoinResult {
     pub kind: JoinKind,
     /// The commit you're on now.
@@ -729,7 +731,7 @@ pub struct JoinResult {
     pub undo: Option<u32>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ClashPart {
     /// Someone has to decide here; `text` is empty then.
     pub spot: bool,
@@ -738,7 +740,7 @@ pub struct ClashPart {
     pub theirs: Vec<DiffLine>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ClashFileInfo {
     pub path: String,
     pub kind: DecisionKind,
@@ -747,7 +749,7 @@ pub struct ClashFileInfo {
     pub stamp: i64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ClashInfo {
     pub underway: Option<Underway>,
     pub ours: String,
@@ -765,7 +767,7 @@ impl From<conflict::Clash> for ClashInfo {
 }
 
 /// The decisions for one file.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Decided {
     pub path: String,
     pub sides: Vec<Side>,
@@ -779,7 +781,7 @@ impl From<Decided> for conflict::Choice {
 }
 
 /// The commit behind one side of a decision.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct WhoSaid {
     pub summary: String,
     pub who: String,
@@ -788,7 +790,7 @@ pub struct WhoSaid {
 }
 
 /// A commit that only the server has.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LostCommit {
     pub summary: String,
     pub who: String,
@@ -796,7 +798,7 @@ pub struct LostCommit {
 }
 
 /// What the server would lose if your branch took the place of the one there.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LostInfo {
     pub tip: String,
     pub count: u32,
@@ -804,7 +806,7 @@ pub struct LostInfo {
     pub some: Vec<LostCommit>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct PeekRow {
     pub lane: u32,
     pub color: u32,
@@ -812,7 +814,7 @@ pub struct PeekRow {
 }
 
 /// What the list of repositories says about one of them.
-#[derive(Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RepoPeek {
     pub name: String,
     pub branch: Option<String>,

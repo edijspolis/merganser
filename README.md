@@ -29,6 +29,9 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
 - **Fetching by itself**: every ten minutes, or as often as you like, Merganser asks the servers of the open repository what
   is new. It never asks for a password then, and waits while you talk to a server yourself. As with any program that does
   this, name the commit you expect when you use `git push --force-with-lease` in a terminal.
+- **Folders on a server**: when a folder is mounted over SSH (sshfs), git can run on that server instead of reading every
+  file over the network. Merganser asks first, then puts a small program into `.cache/merganser` there and talks to it over
+  one SSH connection, with your key. Settings switches it off again, which deletes the program.
 - **Signs of work**: whatever takes longer than a moment shows it, with a line along the edge of the view that is waiting, dots
   in the field that searches, or a word in the corner.
 - **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
@@ -97,6 +100,7 @@ The screens are Flutter (`lib/`). The engine is Rust (`engine/`), and the two ta
 | | |
 |---|---|
 | `engine/src/git/` | history, lanes, diffs, status, commits, merges |
+| `engine/src/far/` | the same engine on a server, and the connection to it |
 | `engine/src/api/` | what the app can ask for; generates `lib/engine/` |
 | `lib/model/` | what is open, what is ticked, what is going on |
 | `lib/screens/` | the four screens and the window around them |
@@ -109,12 +113,18 @@ After changing `engine/src/api/`, run `flutter_rust_bridge_codegen generate`. Af
 
     tool/test.sh                            # everything, takes a minute or two
     tool/test.sh test/history_test.dart     # of the app, only this
+    tool/test.sh --far                      # of the app, with git on a pretended server
 
 All of it works on throwaway repositories in the temporary folder. The app's tests click through real screens with the
 real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/test.sh` keeps pictures of what they saw.
 
 ## Good to know
 
+- Git on a server needs Linux on a 64-bit Intel or AMD processor there, git 2.34 or newer, and an SSH key that works without
+  a question. Commits get your name and email address from this computer, unless the repository has its own. They aren't
+  signed, because your signing key stays here. When you sign in to fetch or push, the password is sent to that server and
+  kept in its memory only, for as long as Merganser is connected.
+- `tool/package.sh` builds the program for servers. `tool/run.sh` doesn't, so there you don't get the offer.
 - On Linux with X11, Flutter copies every frame through memory. The moving river costs a bit more than half of one
   processor core there while you use the window. It comes to rest after 15 seconds without input and when another
   window is in front, and then costs nothing. "Still the water" in Find (Ctrl+K) switches it off.

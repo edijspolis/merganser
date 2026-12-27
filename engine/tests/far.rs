@@ -1,0 +1,381 @@
+//! Repositories on a server: the real program answers, only ssh is pretended. The folder it would be mounted on is there
+//! but empty, so whatever still looks at this computer finds nothing.
+
+mod lab;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use lab::{run, Lab, NOW};
+use merganser_engine::api::library::*;
+use merganser_engine::api::session::{open_session, Session};
+use merganser_engine::api::types::*;
+use merganser_engine::far::wire::{pack, receive, send, unpack, Opened, Reply, Say};
+use merganser_engine::git::sample;
+
+/// Everything about the server is in the environment, so one test at a time has it.
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+struct Far {
+    lab: Lab,
+    _one: std::sync::MutexGuard<'static, ()>,
+}
+
+const HOST: &str = "me@far.test";
+
+/// The program without what is only for debuggers, as that is most of it.
+fn program() -> &'static Path {
+    static SMALL: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    SMALL.get_or_init(|| {
+        let to = Path::new(env!("CARGO_TARGET_TMPDIR")).join("merganser-server");
+        let done = Command::new("strip").arg("-o").arg(&to).arg(env!("CARGO_BIN_EXE_merganser-server")).status();
+        if done.is_ok_and(|s| s.success()) { to } else { env!("CARGO_BIN_EXE_merganser-server").into() }
+    })
+}
+
+impl Far {
+    fn new() -> Far {
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let lab = Lab::new();
+        for dir in ["server/home", "server/srv", "mount"] {
+            std::fs::create_dir_all(lab.path(dir)).unwrap();
+        }
+        std::fs::write(lab.path("server/home/gitconfig"), "[user]\n\tname = Root\n\temail = root@far.test\n[init]\n\tdefaultBranch = main\n[protocol \"file\"]\n\tallow = always\n").unwrap();
+        std::fs::write(lab.path("mounts"), format!("1 0 0:1 / / rw - ext4 /dev/sda rw\n2 1 0:2 / {} rw - fuse.sshfs {HOST}:{} rw\n", lab.path("mount").display(), lab.path("server/srv").display())).unwrap();
+        std::env::set_var("PRETEND_SERVER", lab.path("server"));
+        std::env::set_var("MERGANSER_MOUNTS", lab.path("mounts"));
+        std::env::set_var("MERGANSER_SSH", Path::new(env!("CARGO_MANIFEST_DIR")).join("../tool/pretend/ssh"));
+        std::env::set_var("MERGANSER_SERVER", program());
+        use_server(HOST.into(), true);
+        Far { lab, _one: one }
+    }
+
+    /// The sample project on the server, and an empty folder where it would be mounted.
+    fn sample() -> Far {
+        let far = Far::new();
+        sample::create(&far.there(""), NOW).unwrap();
+        std::fs::create_dir_all(far.here("tidewatch/lib")).unwrap();
+        far
+    }
+
+    fn here(&self, name: &str) -> PathBuf {
+        self.lab.path("mount").join(name)
+    }
+
+    fn there(&self, name: &str) -> PathBuf {
+        self.lab.path("server/srv").join(name)
+    }
+
+    fn open(&self, name: &str) -> Session {
+        let s = open_session(self.here(name).to_string_lossy().into_owned()).map_err(|p| format!("{} {}", p.message, p.detail)).unwrap();
+        assert_eq!(s.server().as_deref(), Some("far.test"));
+        s
+    }
+
+    fn calls(&self) -> usize {
+        std::fs::read_to_string(self.lab.path("server/calls")).unwrap_or_default().lines().count()
+    }
+
+    fn program(&self) -> Vec<PathBuf> {
+        std::fs::read_dir(self.lab.path("server/home/.cache/merganser")).into_iter().flatten().flatten().map(|e| e.path()).collect()
+    }
+
+    /// Ends the programs on the server, as a broken connection would.
+    fn cut(&self) {
+        let own = self.program().pop().unwrap();
+        for p in std::fs::read_dir("/proc").unwrap().flatten() {
+            if std::fs::read_link(p.path().join("exe")).is_ok_and(|e| e == own) {
+                Command::new("kill").arg("-9").arg(p.file_name()).status().unwrap();
+            }
+        }
+    }
+}
+
+impl Drop for Far {
+    fn drop(&mut self) {
+        use_server(HOST.into(), false);
+    }
+}
+
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(10), "waited too long for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn tick(c: &ChangesInfo) -> Vec<TickedFile> {
+    c.changes.iter().map(|c| TickedFile { path: c.file.path.clone(), left_out: c.left_out.clone(), stamp: c.stamp }).collect()
+}
+
+/// Everything a look says, to compare two of them.
+fn all(s: &Session, limit: u32) -> String {
+    let look = s.look(limit).unwrap();
+    let count = look.state().commits;
+    look.read_rows(0, count);
+    format!("{:?}\n{:?}", look.state(), look.rows(0, count))
+}
+
+#[test]
+fn shows_the_same_as_here() {
+    let far = Far::sample();
+    let (s, near) = (far.open("tidewatch"), open_session(far.there("tidewatch").to_string_lossy().into_owned()).unwrap());
+    assert_eq!(near.server(), None);
+    assert_eq!((s.name(), s.path()), ("tidewatch".into(), far.here("tidewatch").to_string_lossy().into_owned()));
+    assert_eq!(all(&s, 5), all(&near, 5));
+    assert_eq!(all(&s, 0), all(&near, 0));
+
+    let (look, near_look) = (s.look(0).unwrap(), near.look(0).unwrap());
+    assert!(look.rows(0, 5).iter().all(|r| r.known), "the first screen comes with its texts");
+    let id = look.rows(3, 1)[0].id.clone();
+    assert_eq!(look.row_of(id.clone()), Some(3));
+    assert_eq!(look.search("tide".into(), false).unwrap(), near_look.search("tide".into(), false).unwrap());
+    let info = s.commit_info(&look, id.clone()).unwrap();
+    assert_eq!(format!("{info:?}"), format!("{:?}", near.commit_info(&near_look, id.clone()).unwrap()));
+    let path = info.files[0].path.clone();
+    let diff = |s: &Session| format!("{:?}", s.commit_diff(id.clone(), path.clone(), true, false).unwrap());
+    assert_eq!(diff(&s), diff(&near));
+    assert_eq!(format!("{:?}", s.changes().unwrap()), format!("{:?}", near.changes().unwrap()));
+    assert_eq!(format!("{:?}", s.blame(&look, path.clone(), None, true).unwrap()), format!("{:?}", near.blame(&near_look, path, None, true).unwrap()));
+    assert_eq!(s.here().unwrap(), near.here().unwrap());
+    assert_eq!(far.calls(), 1, "all of it goes over one connection");
+}
+
+#[test]
+fn sends_only_what_is_new_in_a_look() {
+    let far = Far::sample();
+    let s = far.open("tidewatch");
+    all(&s, 0);
+    std::fs::write(far.there("tidewatch/new.txt"), "x\n").unwrap();
+    run(&far.there("tidewatch"), &["add", "new.txt"]);
+    run(&far.there("tidewatch"), &["commit", "-qm", "On top"]);
+    run(&far.there("tidewatch"), &["branch", "side", "HEAD~3"]);
+    let near = open_session(far.there("tidewatch").to_string_lossy().into_owned()).unwrap();
+    let (a, b) = (s.look(0).unwrap(), near.look(0).unwrap());
+    let n = b.state().commits;
+    b.read_rows(0, n);
+    // only the colours go by the order in which branches turned up
+    let plain = |rows: Vec<CommitRow>| rows.into_iter().map(|r| (r.id, r.summary, r.author, r.mine, r.lane, r.parents, r.refs.into_iter().map(|r| r.name).collect::<Vec<_>>())).collect::<Vec<_>>();
+    a.read_rows(0, n);
+    assert_eq!(plain(a.rows(0, n)), plain(b.rows(0, n)));
+    assert_eq!(a.rows(0, 1)[0].summary, "On top");
+}
+
+#[test]
+fn changes_things_there_as_you() {
+    let far = Far::sample();
+    let s = far.open("tidewatch");
+    let before = s.here().unwrap();
+    let made = s.commit(tick(&s.changes().unwrap()), "From afar".into()).unwrap();
+    let dir = far.there("tidewatch");
+    // the sample has a name and address of its own, and those count
+    assert_eq!(run(&dir, &["log", "-1", "--format=%s %ae"]).trim(), format!("From afar {}", run(&dir, &["config", "user.email"]).trim()));
+    s.undo(made.undo.unwrap()).unwrap();
+    assert_eq!(s.here().unwrap(), before);
+
+    s.set_identity("x".into(), "x@y".into(), false).unwrap();
+    assert_eq!(run(&dir, &["config", "--local", "user.email"]).trim(), "x@y");
+    run(&dir, &["config", "--unset", "user.email"]);
+    run(&dir, &["config", "--unset", "user.name"]);
+    std::thread::sleep(Duration::from_millis(3100));
+    s.commit(tick(&s.changes().unwrap()), "Again".into()).unwrap();
+    assert_eq!(run(&dir, &["log", "-1", "--format=%an %ae %ce"]).trim(), "Tester tester@example.com tester@example.com", "not the one of the server");
+    assert!(s.look(5).unwrap().rows(0, 1)[0].you);
+    let who = git_identity(Some(s.path())).unwrap();
+    assert_eq!(who.email, "tester@example.com");
+
+    s.new_branch("afar".into(), None).unwrap();
+    s.switch_branch("main".into(), false, false).unwrap();
+    assert_eq!(s.here().unwrap().0.as_deref(), Some("main"));
+    // files that others have to read stay readable
+    let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(dir.join(".git/refs/heads/afar")).unwrap().permissions());
+    assert_eq!(mode & 0o044, 0o044 & !umask());
+}
+
+fn umask() -> u32 {
+    let out = Command::new("sh").args(["-c", "umask"]).output().unwrap().stdout;
+    u32::from_str_radix(String::from_utf8_lossy(&out).trim(), 8).unwrap()
+}
+
+#[test]
+fn talks_to_other_servers_from_there() {
+    let far = Far::sample();
+    let dir = far.there("tidewatch");
+    run(&far.there(""), &["init", "-q", "--bare", "hub.git"]);
+    let s = far.open("tidewatch");
+    if let Some(r) = s.remotes().unwrap().first() {
+        s.remove_remote(r.name.clone()).unwrap();
+    }
+    s.add_remote("origin".into(), far.there("hub.git").to_string_lossy().into_owned()).unwrap();
+    s.push().unwrap();
+    let branch = s.here().unwrap().0.unwrap();
+    assert_eq!(run(&far.there("hub.git"), &["rev-parse", &branch]), run(&dir, &["rev-parse", "HEAD"]));
+    s.fetch().unwrap();
+    s.fetch_quietly().unwrap();
+    let p = s.push_to("nowhere".into()).unwrap_err();
+    assert!(!p.message.is_empty());
+}
+
+#[test]
+fn tells_how_far_a_push_is_and_stops_it() {
+    let far = Far::sample();
+    run(&far.there(""), &["init", "-q", "--bare", "hub.git"]);
+    let hook = far.there("hub.git/hooks/pre-receive");
+    std::fs::write(&hook, "#!/bin/sh\necho 'Updating files:  50% (1/2)' >&2\nsleep 2\n").unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let s = far.open("tidewatch");
+    s.add_remote("hub".into(), far.there("hub.git").to_string_lossy().into_owned()).unwrap();
+    std::thread::scope(|t| {
+        let work = t.spawn(|| s.push_to("hub".into()));
+        until("the progress to arrive", || s.progress() > 0.9);
+        s.stop();
+        assert!(matches!(work.join().unwrap().unwrap_err().kind, ProblemKind::Stopped));
+    });
+}
+
+/// A web server that turns everyone away, and remembers who came.
+fn closed_door() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{BufRead, BufReader, Write};
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let (address, heard) = (format!("http://{}", door.local_addr().unwrap()), std::sync::Arc::<std::sync::Mutex<Vec<String>>>::default());
+    let log = heard.clone();
+    std::thread::spawn(move || {
+        for mut s in door.incoming().flatten() {
+            let lines = BufReader::new(s.try_clone().unwrap()).lines().map_while(Result::ok).take_while(|l| !l.is_empty());
+            log.lock().unwrap().extend(lines.filter(|l| l.to_lowercase().starts_with("authorization")));
+            let _ = s.write_all(b"HTTP/1.1 401 No\r\nWWW-Authenticate: Basic realm=\"x\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    });
+    (address, heard)
+}
+
+#[test]
+fn a_password_goes_only_where_it_was_asked_for() {
+    let far = Far::sample();
+    let (address, heard) = closed_door();
+    let (s, near) = (far.open("tidewatch"), open_session(far.there("tidewatch").to_string_lossy().into_owned()).unwrap());
+    s.add_remote("web".into(), format!("{address}/x.git")).unwrap();
+    let ask = s.fetch_remote("web".into()).unwrap_err().ask.expect("it wants to know who we are");
+    assert_eq!((ask.server.clone(), ask.wrong), (address.clone(), false));
+
+    sign_in(ask.server.clone(), "ann".into(), "secret".into(), false).unwrap();
+    // git on this computer doesn't get to know it
+    assert!(!near.fetch_remote("web".into()).unwrap_err().ask.unwrap().wrong);
+    assert!(heard.lock().unwrap().is_empty());
+    let ask = s.fetch_remote("web".into()).unwrap_err().ask.unwrap();
+    assert!(ask.wrong && heard.lock().unwrap().len() == 1);
+    // what was wrong is forgotten
+    assert!(!s.fetch_remote("web".into()).unwrap_err().ask.unwrap().wrong);
+
+    // now this computer asks, and the server doesn't hear of it
+    near.fetch_remote("web".into()).unwrap_err();
+    sign_in(ask.server, "bob".into(), "other".into(), false).unwrap();
+    let before = heard.lock().unwrap().len();
+    assert!(!s.fetch_remote("web".into()).unwrap_err().ask.unwrap().wrong);
+    assert_eq!(heard.lock().unwrap().len(), before);
+}
+
+#[test]
+fn comes_back_after_the_connection_breaks() {
+    let far = Far::sample();
+    let s = far.open("tidewatch");
+    let look = s.look(0).unwrap();
+    let step = s.new_branch("one".into(), None).unwrap();
+    let pulse = s.pulse();
+    std::fs::write(far.lab.path("server/down"), "").unwrap();
+    far.cut();
+    until("the end of the connection", || s.cut_off());
+    let p = s.changes().unwrap_err();
+    assert!(matches!(p.kind, ProblemKind::Offline), "{p:?}");
+    assert_eq!(p.message, "far.test can't be reached.");
+    assert_eq!(s.pulse(), pulse, "nothing is known, so nothing seems to change");
+    assert!(look.rows(0, 3)[0].known, "what is on screen stays");
+    let calls = far.calls();
+    for _ in 0..20 {
+        s.changes().unwrap_err();
+    }
+    assert_eq!(far.calls(), calls, "it doesn't knock again and again");
+
+    std::fs::remove_file(far.lab.path("server/down")).unwrap();
+    reach_server(HOST.into()).unwrap();
+    assert_ne!(s.pulse(), pulse, "everything may have changed meanwhile");
+    assert!(!s.cut_off());
+    let id = look.rows(0, 1)[0].id.clone();
+    s.commit_info(&look, id).unwrap();
+    let other = s.new_branch("two".into(), None).unwrap();
+    assert_ne!(step, other);
+    assert_eq!(s.undo(step).unwrap_err().message, "That can't be undone any more.");
+    assert_eq!(s.here().unwrap().0.as_deref(), Some("two"));
+    s.undo(other).unwrap();
+}
+
+#[test]
+fn a_change_ends_well_without_the_app() {
+    let far = Far::sample();
+    let dir = far.there("tidewatch");
+    let hook = dir.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\ntouch started\nsleep 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let near = open_session(dir.to_string_lossy().into_owned()).unwrap();
+    let files = tick(&near.changes().unwrap());
+    let mut server = Command::new(env!("CARGO_BIN_EXE_merganser-server")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let (mut to, mut from) = (server.stdin.take().unwrap(), server.stdout.take().unwrap());
+    let mut ask = |session, what: &str, args| send(&mut to, &Say::Ask { ticket: 1, session, what: what.into(), args }).unwrap();
+    ask(0, "open", pack(&(&dir, pack(&0u32).unwrap())).unwrap());
+    assert!(matches!(receive(&mut from).unwrap(), Reply::Hello(_)));
+    let Reply::Answer { result: Ok(opened), .. } = receive(&mut from).unwrap() else { panic!("it opens") };
+    ask(unpack::<Opened>(&opened).unwrap().session, "commit", pack(&(files, "Slow")).unwrap());
+    until("the commit to begin", || dir.join("started").exists());
+    drop((to, from));
+    assert!(server.wait().unwrap().success());
+    assert_eq!(run(&dir, &["log", "-1", "--format=%s"]).trim(), "Slow");
+    assert!(!dir.join(".git/index.lock").exists());
+}
+
+#[test]
+fn works_here_when_the_server_is_away() {
+    let far = Far::new();
+    sample::create(&far.here(""), NOW).unwrap();
+    std::fs::write(far.lab.path("server/down"), "").unwrap();
+    let path = far.here("tidewatch").to_string_lossy().into_owned();
+    let s = open_session(path.clone()).unwrap();
+    assert_eq!((s.server(), s.apart().unwrap().message), (None, "far.test can't be reached.".into()));
+    assert!(peek_repository(path).is_ok());
+    assert_eq!(far.calls(), 1);
+}
+
+#[test]
+fn finds_its_way_between_folders() {
+    let far = Far::sample();
+    assert_eq!(server_of(far.here("tidewatch").to_string_lossy().into_owned()).as_deref(), Some(HOST));
+    assert_eq!(server_of(far.there("tidewatch").to_string_lossy().into_owned()), None);
+    std::fs::create_dir_all(far.there("tidewatch/lib")).unwrap();
+    assert_eq!(far.open("tidewatch/lib").path(), far.here("tidewatch").to_string_lossy(), "a folder inside leads to the repository");
+    assert_eq!(find_repositories(far.here("").to_string_lossy().into_owned(), 3), [far.here("tidewatch").to_string_lossy()]);
+    assert_eq!(peek_repository(far.here("tidewatch").to_string_lossy().into_owned()).unwrap().name, "tidewatch");
+    std::fs::create_dir_all(far.there("fresh")).unwrap();
+    let fresh = far.here("fresh").to_string_lossy().into_owned();
+    assert!(matches!(open_session(fresh.clone()).err().unwrap().kind, ProblemKind::NotARepository));
+    start_repository(fresh.clone()).unwrap();
+    assert!(far.there("fresh/.git").exists() && !far.here("fresh/.git").exists());
+    assert_eq!(far.open("fresh").look(0).unwrap().state().commits, 0);
+    trust_folder(fresh).unwrap();
+    assert!(std::fs::read_to_string(far.lab.path("server/home/gitconfig")).unwrap().contains("srv/fresh"));
+}
+
+#[test]
+fn leaves_nothing_behind() {
+    let far = Far::sample();
+    let s = far.open("tidewatch");
+    let [own] = &far.program()[..] else { panic!("one program, no unfinished ones") };
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(own).unwrap().permissions()) & 0o777, 0o700);
+    assert!(s.changes().is_ok());
+    leave_server(HOST.into()).unwrap();
+    assert!(!far.lab.path("server/home/.cache/merganser").exists());
+    // the open repository goes on until it is closed
+    assert!(s.changes().is_ok());
+    assert!(open_session(far.here("tidewatch").to_string_lossy().into_owned()).is_err(), "git runs here again, where nothing is");
+}
