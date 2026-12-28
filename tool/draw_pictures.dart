@@ -5,6 +5,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:merganser/look/ink.dart';
+import 'package:merganser/look/logo.dart';
+import 'package:merganser/look/water.dart';
 import 'package:merganser/model/desk.dart';
 import 'package:merganser/model/settings.dart';
 
@@ -36,7 +39,62 @@ void main() {
     await picture(lab, 'history');
     lab.shell.setLight(Light.night);
     await picture(lab, 'history-dark');
+    // the colours stay for the next picture, too
+    lab.shell.setLight(Light.day);
+    await lab.rest();
     await lab.close();
+  });
+
+  // what GitHub shows with a link to the project, in the size it asks for
+  testWidgets('social preview', (t) async {
+    const size = Size(1280, 640);
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final from = '${Platform.environment['PICTURES']}/history.png', edge = GlobalKey();
+    final window = (await t.runAsync(() async => (await (await ui.instantiateImageCodec(File(from).readAsBytesSync())).getNextFrame()).image))!;
+    await t.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: RepaintBoundary(
+          key: edge,
+          child: ColoredBox(
+            color: Ink.deep,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // as high as the water of the window, so that both are equally dark where they meet
+                const Positioned(left: 0, right: 0, top: _Flowing.top - 145 * _Flowing.scale, height: 900 * _Flowing.scale, child: Water()),
+                CustomPaint(painter: _Flowing(window)),
+                Positioned(
+                  left: 72,
+                  top: 0,
+                  bottom: 0,
+                  width: 500,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Logo(size: 132),
+                      const SizedBox(height: 28),
+                      Text('Merganser', style: Type.display(88, weight: FontWeight.w700, height: 1, spacing: -1.8)),
+                      const SizedBox(height: 18),
+                      Text('A fast git client where\nyour history is a river', style: Type.ui(size: 32, color: Ink.foam)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pump();
+    final box = t.renderObject<RenderRepaintBoundary>(find.byKey(edge));
+    await t.runAsync(() async {
+      final bytes = await (await box.toImage()).toByteData(format: ui.ImageByteFormat.png);
+      File('${Platform.environment['PICTURES']}/social-preview.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    });
   });
 
   testWidgets('changes', (t) async {
@@ -104,4 +162,31 @@ void main() {
     await picture(lab, 'search');
     await lab.close();
   });
+}
+
+/// The commits of the history on the right, coming out of the water.
+class _Flowing extends CustomPainter {
+  _Flowing(this.window);
+  final ui.Image window;
+  static const top = 34.0, scale = 670 / 700;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // the list without what is above it, in the pixels of a picture that is twice as large as the window
+    const list = Rect.fromLTWH(0, 290, 1400, 1510);
+    final to = Rect.fromLTWH(610, top, 670, list.height / 2 * scale);
+    canvas
+      ..saveLayer(to, Paint())
+      ..drawImageRect(window, list, to, Paint()..filterQuality = FilterQuality.high)
+      ..drawRect(
+        to,
+        Paint()
+          ..blendMode = BlendMode.dstIn
+          ..shader = ui.Gradient.linear(to.topLeft, to.topLeft + const Offset(40, 0), const [Color(0x00000000), Color(0xff000000)]),
+      )
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(_Flowing old) => false;
 }
