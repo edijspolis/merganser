@@ -154,6 +154,36 @@ pub fn done(c: &mut Command, input: Option<&[u8]>) -> Outcome<Ran> {
 pub struct Stop {
     asked: AtomicBool,
     child: Mutex<Option<Child>>,
+    #[cfg(windows)]
+    family: Mutex<Option<Family>>,
+}
+
+/// A program on Windows with everything it starts. Stopping only git would leave its helpers behind, and those keep
+/// what we read from open.
+#[cfg(windows)]
+struct Family(std::os::windows::io::OwnedHandle);
+
+#[cfg(windows)]
+impl Family {
+    fn of(child: &Child) -> Option<Self> {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+        // SAFETY: the job is a new handle that nobody else closes, and the child is alive as long as it is borrowed
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return None;
+            }
+            let job = OwnedHandle::from_raw_handle(job);
+            (AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0).then_some(Self(job))
+        }
+    }
+
+    fn stop(&self) {
+        use std::os::windows::io::AsRawHandle;
+        // SAFETY: the handle is open as long as this exists
+        unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.0.as_raw_handle(), 1) };
+    }
 }
 
 impl Stop {
@@ -164,6 +194,10 @@ impl Stop {
             #[cfg(unix)]
             if let Some(group) = rustix::process::Pid::from_raw(child.id() as i32) {
                 let _ = rustix::process::kill_process_group(group, rustix::process::Signal::TERM);
+            }
+            #[cfg(windows)]
+            if let Some(family) = self.family.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                family.stop();
             }
             #[cfg(not(unix))]
             let _ = child.kill();
@@ -199,6 +233,10 @@ fn heard(c: &mut Command, stop: &Stop, aloud: bool, mut step: impl FnMut(&str)) 
     };
     let (stdout, stderr) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
     let (mut quiet, loud): (Box<dyn Read + Send>, Box<dyn Read>) = if aloud { (Box::new(stderr), Box::new(stdout)) } else { (Box::new(stdout), Box::new(stderr)) };
+    #[cfg(windows)]
+    {
+        *stop.family.lock().unwrap_or_else(|e| e.into_inner()) = Family::of(&child);
+    }
     *stop.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
     if stop.asked() {
         stop.stop(); // asked before there was anything to stop

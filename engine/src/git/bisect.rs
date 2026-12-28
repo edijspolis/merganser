@@ -70,6 +70,13 @@ fn names(line: &str) -> Vec<String> {
     all
 }
 
+/// What comes after `# first bad commit: [` in the log. Git 2.56 puts quotes around the word, as in `# first 'bad' commit: [`.
+fn verdict<'a>(line: &'a str, says: &str, bad: &str) -> Option<&'a str> {
+    let rest = line.strip_prefix("# ")?.strip_prefix(says)?.strip_prefix(' ')?;
+    let rest = rest.strip_prefix(bad).or_else(|| rest.strip_prefix('\'')?.strip_prefix(bad)?.strip_prefix('\''))?;
+    rest.strip_prefix(" commit: [")
+}
+
 /// Where the search stands. Nothing, when there is none.
 pub fn read(repo: &Repo) -> Outcome<Option<Hunt>> {
     if !under_way(repo) {
@@ -91,10 +98,10 @@ pub fn read(repo: &Repo) -> Outcome<Option<Hunt>> {
     let log = note(repo, "BISECT_LOG");
     hunt.back = steps(&log).1.is_some();
     // what git found out last is at the end
-    let about = |line: &str, says: &str| line.strip_prefix(says).and_then(|r| ObjectId::from_hex(r.get(..40)?.as_bytes()).ok());
+    let about = |line: &str, says: &str| ObjectId::from_hex(verdict(line, says, &bad)?.get(..40)?.as_bytes()).ok();
     for line in log.lines().rev().take_while(|l| l.starts_with('#')) {
-        hunt.found = hunt.found.or(about(line, &format!("# first {bad} commit: [")));
-        hunt.either.extend(about(line, &format!("# possible first {bad} commit: [")));
+        hunt.found = hunt.found.or(about(line, "first"));
+        hunt.either.extend(about(line, "possible first"));
     }
     hunt.at = repo.head(&repo.gix()?)?.id;
     if hunt.broken.is_some() && !hunt.works.is_empty() {
@@ -214,9 +221,14 @@ pub fn back(repo: &Repo) -> Outcome<()> {
     let (dir, terms) = (ops::scratch(repo)?, note(repo, "BISECT_TERMS"));
     let file = dir.0.join("log");
     std::fs::write(&file, all[..last].join("\n") + "\n")?;
+    let home = note(repo, "BISECT_START");
     let ran = cli::run(git(&repo.root).args(["bisect", "replay"]).arg(&file), None)?;
     if !under_way(repo) {
         return Err(fault(&ran));
+    }
+    if note(repo, "BISECT_START") != home {
+        // git 2.56 takes the commit that was tried last for where it began
+        std::fs::write(repo.git_dir.join("BISECT_START"), home)?;
     }
     if !repo.git_dir.join("BISECT_TERMS").exists() && !terms.is_empty() {
         std::fs::write(repo.git_dir.join("BISECT_TERMS"), terms)?;
@@ -236,6 +248,17 @@ pub fn stop(repo: &Repo, stash_first: bool) -> Outcome<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_the_verdict() {
+        use super::verdict;
+        for line in ["# first bad commit: [12ab] Oops", "# first 'bad' commit: [12ab] Oops"] {
+            assert_eq!(verdict(line, "first", "bad"), Some("12ab] Oops"));
+            assert_eq!((verdict(line, "possible first", "bad"), verdict(line, "first", "slow")), (None, None));
+        }
+        assert_eq!(verdict("# possible first 'slow' commit: [3]", "possible first", "slow"), Some("3]"));
+        assert_eq!(verdict("# bad: [12ab] first bad commit: [3]", "first", "bad"), None);
+    }
+
     #[test]
     fn reads_names() {
         assert_eq!(super::names(" 'a b' 'it'\\''s'\n"), ["a b", "it's"]);
