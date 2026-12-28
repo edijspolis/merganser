@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use gix::bstr::ByteSlice;
 use gix::ObjectId;
@@ -130,8 +131,15 @@ pub struct All {
     pub kinds: Vec<Kind>,
 }
 
+/// Git LFS finds its files with a pattern, so it would find none if git took paths literally.
+fn lfs(dir: &Path) -> Command {
+    let mut c = git(dir);
+    c.env("GIT_LITERAL_PATHSPECS", "0").arg("lfs");
+    c
+}
+
 pub fn installed() -> bool {
-    cli::run(git(&std::env::temp_dir()).args(["lfs", "version"]), None).is_ok_and(|r| r.ok())
+    cli::run(lfs(&std::env::temp_dir()).arg("version"), None).is_ok_and(|r| r.ok())
 }
 
 fn needed() -> Outcome<()> {
@@ -204,7 +212,7 @@ pub fn read(repo: &Repo) -> Outcome<All> {
 fn prepare(repo: &Repo) -> Outcome<()> {
     needed()?;
     if repo.gix()?.config_snapshot().string("filter.lfs.clean").is_none() {
-        cli::done(git(&repo.root).args(["lfs", "install", "--local"]), None)?;
+        cli::done(lfs(&repo.root).args(["install", "--local"]), None)?;
     }
     Ok(())
 }
@@ -216,13 +224,13 @@ pub fn track(repo: &Repo, pattern: &str) -> Outcome<()> {
         return Err(Fault::other("Write which files, such as *.psd."));
     }
     prepare(repo)?;
-    cli::done(git(&repo.root).args(["lfs", "track", "--", pattern]), None)?;
+    cli::done(lfs(&repo.root).args(["track", "--", pattern]), None)?;
     Ok(())
 }
 
 pub fn untrack(repo: &Repo, pattern: &str) -> Outcome<()> {
     needed()?;
-    cli::done(git(&repo.root).args(["lfs", "untrack", "--", pattern]), None)?;
+    cli::done(lfs(&repo.root).args(["untrack", "--", pattern]), None)?;
     Ok(())
 }
 
@@ -282,7 +290,7 @@ pub struct Old {
 /// Finds out what [`clear`] would delete.
 pub fn old(repo: &Repo) -> Outcome<Old> {
     needed()?;
-    let ran = cli::done(git(&repo.root).args(["lfs", "prune", "--dry-run"]), None)?;
+    let ran = cli::done(lfs(&repo.root).args(["prune", "--dry-run"]), None)?;
     Ok(ran.printed().split(['\r', '\n']).find_map(read_old).unwrap_or_default())
 }
 

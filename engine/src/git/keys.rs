@@ -93,7 +93,7 @@ fn talk_by(mut c: Command, dir: &Path, args: &[&str], stop: &Stop, step: impl Fn
     let lent = lend(&mut c);
     let aloud = args.first() == Some(&"lfs");
     if aloud {
-        c.env("GIT_LFS_FORCE_PROGRESS", "1");
+        c.env("GIT_LFS_FORCE_PROGRESS", "1").env("GIT_LITERAL_PATHSPECS", "0");
     }
     match if aloud { cli::watched_aloud(c.args(args), stop, step) } else { cli::watched(c.args(args), stop, step) } {
         Ok(ran) => {

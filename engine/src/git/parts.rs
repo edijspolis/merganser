@@ -1,7 +1,7 @@
 //! Repositories inside this one. Git calls them submodules, and each commit says which of their commits it goes with.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gix::bstr::ByteSlice;
 use gix::ObjectId;
@@ -157,9 +157,41 @@ pub fn update(repo: &Repo, paths: &[String], stop: &Stop, mut step: impl FnMut(f
         step(part(0.0));
         keep(repo, path, path, &mut kept)?;
         let args = ["submodule", "update", "--init", "--recursive", "--progress", "--", path];
-        keys::talk(&repo.root, &args, stop, |s| step(part(ops::progress(s).unwrap_or(0.0)))).map_err(|f| excuse(f, path))?;
+        let fresh = if cfg!(windows) { untouched(repo, path)? } else { None };
+        keys::talk(&repo.root, &args, stop, |s| step(part(ops::progress(s).unwrap_or(0.0)))).map_err(|f| {
+            if let (Some(store), FaultKind::Stopped) = (&fresh, f.kind) {
+                sweep(store, &repo.root.join(path));
+            }
+            excuse(f, path)
+        })?;
     }
     Ok(kept)
+}
+
+/// Where git will keep a submodule, when there is nothing of it on this computer yet.
+fn untouched(repo: &Repo, path: &str) -> Outcome<Option<PathBuf>> {
+    let Some(name) = name_of(repo, path)? else { return Ok(None) };
+    let (store, folder) = (repo.git_dir.join("modules").join(name), repo.root.join(path));
+    let empty = match folder.read_dir() {
+        Ok(mut all) => all.next().is_none(),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
+    Ok((empty && store.symlink_metadata().is_err()).then_some(store))
+}
+
+/// Clears away what a stopped download left. Elsewhere git does so itself, but on Windows it can't be asked to stop,
+/// and the next try would go on with the half of it that is there.
+fn sweep(store: &Path, folder: &Path) {
+    for left in [store, folder] {
+        // the programs that were stopped may hold on to their files for a moment
+        for _ in 0..20 {
+            match std::fs::remove_dir_all(left) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::thread::sleep(std::time::Duration::from_millis(50)),
+                _ => break,
+            }
+        }
+    }
+    let _ = std::fs::create_dir_all(folder);
 }
 
 /// The name git knows the submodule at a path by, which needn't be the path.
