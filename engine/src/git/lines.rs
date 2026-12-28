@@ -86,7 +86,7 @@ pub fn put_back(repo: &Repo, edit: &Edit) -> Outcome<()> {
     Ok(())
 }
 
-fn staged(repo: &Repo, path: &str) -> Outcome<Option<Staged>> {
+pub(super) fn staged(repo: &Repo, path: &str) -> Outcome<Option<Staged>> {
     let ran = cli::done(look(&repo.root).args(["--literal-pathspecs", "ls-files", "--stage", "-z", "--", path]), None)?;
     let text = ran.text();
     let mut parts = text.split(['\0', '\t']).next().unwrap_or_default().split(' ');

@@ -94,6 +94,14 @@ calls! {
         remove_tree(path: String, stash: bool, lose: bool) -> bool;
         restore_stash(id: String) -> ();
         tidy(head: String, steps: Vec<TidyStep>, stash_first: bool) -> JoinResult;
+        split_commit(head: String, id: String, keep: Vec<TickedFile>, message: String, rest: Option<String>) -> JoinResult;
+        amend_older(head: String, id: String, files: Vec<TickedFile>, message: String) -> JoinResult;
+        patch_of(ids: Vec<String>, files: Vec<TickedFile>) -> Vec<u8>;
+        look_at_patch(bytes: Vec<u8>) -> PatchInfo;
+        use_patch(bytes: Vec<u8>, commits: bool, stash_first: bool) -> JoinResult;
+        stash_some(files: Vec<TickedFile>, message: String) -> u32;
+        add_part(url: String, path: String) -> u32;
+        remove_part(path: String) -> u32;
         merge(name: String, remote_only: bool) -> JoinResult;
         cherry_pick(ids: Vec<String>) -> JoinResult;
         revert(ids: Vec<String>, some_merge: bool) -> JoinResult;

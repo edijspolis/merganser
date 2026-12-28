@@ -1,7 +1,7 @@
 use flutter_rust_bridge::frb;
 use serde::{Deserialize, Serialize};
 
-use crate::git::{been, bisect, commit, conflict, diff, fault, files, gone, history, ignore, keys, library, parts, remotes, repo, shelf, signs, stashes::Stash, status, tags};
+use crate::git::{been, bisect, commit, conflict, diff, fault, files, gone, history, ignore, keys, library, parts, patch, remotes, repo, shelf, signs, stashes::Stash, status, tags};
 
 /// Translates one plain enum into another with the same names.
 macro_rules! same_names {
@@ -510,6 +510,41 @@ pub struct TidyStep {
 pub struct ServerTag {
     pub name: String,
     pub id: String,
+}
+
+/// A commit in a patch file.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct PatchLetter {
+    pub title: String,
+    pub author: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct PatchedFile {
+    pub path: String,
+    pub added: u32,
+    pub removed: u32,
+    pub binary: bool,
+}
+
+/// What a patch file holds.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct PatchInfo {
+    /// The commits in it, oldest first. There are none in a plain diff.
+    pub letters: Vec<PatchLetter>,
+    pub files: Vec<PatchedFile>,
+    /// Why it can't be applied to the files as they are now, if that is so.
+    pub trouble: Option<String>,
+}
+
+impl From<patch::Patch> for PatchInfo {
+    fn from(p: patch::Patch) -> Self {
+        PatchInfo {
+            letters: p.letters.into_iter().map(|l| PatchLetter { title: l.title, author: l.author }).collect(),
+            files: p.files.into_iter().map(|f| PatchedFile { path: f.path, added: f.added, removed: f.removed, binary: f.binary }).collect(),
+            trouble: p.trouble,
+        }
+    }
 }
 
 /// Where the repository stands.

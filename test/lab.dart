@@ -148,6 +148,14 @@ class Lab {
   }
 
   /// Takes the app down again, so that no timer outlives the test.
+  /// Presses a key together with Ctrl.
+  Future<void> ctrl(LogicalKeyboardKey key) async {
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(key);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await rest();
+  }
+
   Future<void> close() async {
     await t.pumpWidget(const SizedBox());
     shell.dispose();

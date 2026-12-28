@@ -6,11 +6,12 @@ use gix::bstr::ByteSlice;
 use gix::ObjectId;
 
 use super::cli::{self, git, look};
-use super::diff::{self, FileDiff, FileSum};
+use super::commit::{self, Pick};
+use super::diff::{self, ChangeKind, FileDiff, FileSum, LineKind};
 use super::fault::unreadable;
 use super::ops::{self, Undo};
 use super::repo::Repo;
-use super::{branches, Fault, FaultKind, Outcome};
+use super::{branches, lines, rewrite, status, Fault, FaultKind, Outcome};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stash {
@@ -185,6 +186,70 @@ fn fits(repo: &Repo, id: ObjectId) -> Outcome<()> {
         }
     }
     Ok(())
+}
+
+/// Puts only some of the uncommitted changes aside, down to single lines. The others stay where they are.
+pub fn some(repo: &Repo, picks: &[Pick], message: &str) -> Outcome<Undo> {
+    repo.nothing_under_way()?;
+    let lib = repo.gix()?;
+    let head = repo.head(&lib)?;
+    let up = head.id.ok_or_else(|| Fault::other("This works from the first commit on. Make that one first."))?;
+    let moved_on = |path: &str| Fault::new(FaultKind::Stale, format!("{path} changed in the meantime. Look at it again first."));
+    let changes = status::read(repo)?.changes;
+    let (mut old, mut new, mut lines) = (Vec::new(), Vec::new(), Vec::new());
+    for pick in picks {
+        let sum = &changes.iter().find(|c| c.sum.path == pick.path).ok_or_else(|| moved_on(&pick.path))?.sum;
+        match sum.kind {
+            ChangeKind::Submodule => return Err(Fault::other(format!("{} is a repository of its own, so it can't be stashed here.", sum.path))),
+            ChangeKind::New if !pick.left_out.is_empty() => return Err(Fault::other(format!("{} is new, so it can only be stashed as a whole.", sum.path))),
+            ChangeKind::New => new.push(pick.clone()),
+            _ => old.push(pick.clone()),
+        }
+        if !pick.left_out.is_empty() {
+            let changed = status::seen(repo, sum)?.hunks.iter().flat_map(|h| &h.lines).filter(|l| l.kind != LineKind::Same).count() as u32;
+            lines.push((sum.clone(), (0..changed).filter(|n| !pick.left_out.contains(n)).collect::<Vec<_>>(), pick.stamp));
+        }
+    }
+    if old.is_empty() && new.is_empty() {
+        return Err(Fault::other("Nothing is ticked, so there is nothing to stash."));
+    }
+    // the same shape that git gives a stash: the changes, on top of the last commit and what was staged, which is
+    // nothing here, and the new files apart
+    let here = head.branch.unwrap_or_else(|| "(no branch)".into());
+    let title = cli::done(look(&repo.root).args(["log", "-1", "--no-show-signature", "--format=%h %s"]), None)?.text();
+    let raw = format!("On {here}: {}", message.split_whitespace().collect::<Vec<_>>().join(" "));
+    let write = |tree: ObjectId, ups: &[ObjectId], text: &str| -> Outcome<ObjectId> {
+        let mut c = git(&repo.root);
+        c.args(["commit-tree", "-F", "-"]).args(ups.iter().flat_map(|up| ["-p".into(), up.to_string()])).arg(tree.to_string());
+        ObjectId::from_hex(cli::done(&mut c, Some(text.as_bytes()))?.text().as_bytes()).map_err(unreadable)
+    };
+    let staged = write(rewrite::tree_of(&lib, up)?, &[up], &format!("index on {here}: {title}\n"))?;
+    let mut ups = vec![up, staged];
+    if !new.is_empty() {
+        ups.push(write(commit::only(repo, &new)?, &[], &format!("untracked files on {here}: {title}\n"))?);
+    }
+    let id = write(commit::tree_with(repo, &lib, &old)?, &ups, &format!("{raw}\n"))?;
+
+    // the lines go first, as those are the ones that git may not let go
+    let mut back = Vec::new();
+    let mut take = || -> Outcome<()> {
+        for (sum, lines, stamp) in &lines {
+            back.push(lines::discard(repo, sum, lines, *stamp)?);
+        }
+        let whole: Vec<String> = picks.iter().filter(|p| p.left_out.is_empty()).filter_map(|p| changes.iter().find(|c| c.sum.path == p.path)).flat_map(|c| c.sum.old_path.iter().chain([&c.sum.path])).cloned().collect();
+        if !whole.is_empty() {
+            back.extend(ops::discard(repo, &whole)?);
+        }
+        put_back(repo, &[(id, raw.clone())])
+    };
+    if let Err(fault) = take() {
+        for step in back.iter().rev() {
+            ops::undo(repo, step, &cli::Stop::default())?;
+        }
+        return Err(fault);
+    }
+    back.push(Undo::Unstow(id));
+    Ok(Undo::All(back))
 }
 
 fn drop_one(repo: &Repo, id: ObjectId) -> Outcome<()> {

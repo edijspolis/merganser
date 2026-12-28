@@ -300,11 +300,11 @@ class _ChangeSheetState extends State<ChangeSheet> {
       else
         SliverLayoutBuilder(
           builder: (_, box) {
-            _sideways.room(diff.widest * 16 * codeWidth + 32, box.crossAxisExtent - _TickLine.numbers(_digits));
+            _sideways.room(diff.widest * 16 * codeWidth + 32, box.crossAxisExtent - TickLine.numbers(_digits));
             return SliverFixedExtentList.builder(
-              itemExtent: _TickLine.height,
+              itemExtent: TickLine.height,
               itemCount: lines.length,
-              itemBuilder: (_, i) => _TickLine(
+              itemBuilder: (_, i) => TickLine(
                 lines[i],
                 sideways: _sideways,
                 digits: _digits,
@@ -321,8 +321,8 @@ class _ChangeSheetState extends State<ChangeSheet> {
 }
 
 /// A line of a unified diff with a box to tick.
-class _TickLine extends StatelessWidget {
-  const _TickLine(this.line, {required this.sideways, required this.digits, required this.taken, required this.onTap, required this.onRightTap});
+class TickLine extends StatelessWidget {
+  const TickLine(this.line, {super.key, required this.sideways, required this.digits, required this.taken, required this.onTap, required this.onRightTap});
   final DiffLine line;
   final Sideways sideways;
   final int digits;

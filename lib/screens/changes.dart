@@ -7,6 +7,7 @@ import '../look/field.dart';
 import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/paper_tab.dart';
+import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
 import '../model/desk.dart';
@@ -15,6 +16,7 @@ import '../model/words.dart';
 import 'commit_sheet.dart';
 import 'partners.dart';
 import 'parts.dart';
+import 'patch.dart';
 import 'file_sheet.dart';
 import 'stashes.dart';
 
@@ -45,7 +47,13 @@ class ChangesScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
           child: Row(
             children: [
-              Expanded(child: Text('${plural(changes.length, 'file')} changed', style: Type.display(titleSize(context)))),
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text('${plural(changes.length, 'file')} changed', style: Type.display(titleSize(context))),
+                ),
+              ),
               if (changes.length > 1)
                 Tap(
                   onTap: () => desk.tickAll(ticked < changes.length),
@@ -58,6 +66,7 @@ class ChangesScreen extends StatelessWidget {
                     style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.calm),
                   ),
                 ),
+              _More(shell, desk),
             ],
           ),
         ),
@@ -81,6 +90,39 @@ class ChangesScreen extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What else can be done with the changes, and with those of others.
+class _More extends StatelessWidget {
+  const _More(this.shell, this.desk);
+  final Shell shell;
+  final Desk desk;
+
+  @override
+  Widget build(BuildContext context) => Tap(
+    onTap: () {
+      final free = desk.busy == null && !desk.merging, n = desk.ticked;
+      showPaperMenu(context, width: 320, [
+        if (free && n > 0 && desk.choosy) MenuEntry('Stash what is ticked', note: 'The rest stays here', onTap: desk.stashTicked),
+        if (n > 0)
+          MenuEntry(
+            'Save what is ticked as a patch',
+            note: 'A file to send to someone',
+            onTap: () => shell.savePatch(desk, name: '${desk.name} changes'),
+          ),
+        MenuEntry('Apply a patch', note: 'From a file that someone sent you', onTap: () => choosePatch(context, shell)),
+        if (free) MenuEntry('Add a submodule', note: 'Another repository inside this one', onTap: shell.askAddPart),
+      ]);
+    },
+    label: 'More',
+    tip: 'Patches, stashing a part, submodules',
+    radius: 12,
+    height: 36,
+    child: const SizedBox(
+      width: 40,
+      child: Center(child: MarkIcon(Mark.more, size: 16, color: Ink.calm)),
+    ),
+  );
 }
 
 /// Files with conflicts can't be committed yet; this leads to where they are settled.
@@ -161,6 +203,11 @@ class _FileRow extends StatelessWidget {
         MenuEntry('Show its folder', note: 'In the file manager', onTap: () => shell.showFolder(f.path)),
       ],
       if (canDiscard(f)) MenuEntry(discardWord(f), note: 'You can undo this', onTap: () => desk.discard([change])),
+      MenuEntry(
+        'Save as a patch',
+        note: 'A file to send to someone',
+        onTap: () => shell.savePatch(desk, files: [desk.pick(f.path, ticks.on ? ticks : Ticks())], name: baseName(f.path)),
+      ),
       MenuEntry(
         'Copy the path',
         onTap: () {
@@ -276,7 +323,7 @@ class _Panel extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          amending ? 'Last message' : 'Message',
+                          desk.amendingOlder ? 'Message of ${desk.amending!.substring(0, 7)}' : (amending ? 'Last message' : 'Message'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Type.ui(weight: FontWeight.w600),
@@ -316,6 +363,11 @@ class _Panel extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text('${desk.here!.upstream} has this commit already, so you\'ll have to force push after this.', style: Type.ui(size: 15, color: Ink.mist)),
+                ),
+              if (desk.amendingOlder)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text('What is ticked goes into that older commit.', style: Type.ui(size: 15, color: Ink.mist)),
                 ),
               FieldFrame(
                 child: Field(
@@ -391,7 +443,18 @@ class _Nothing extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Nothing to commit', style: Type.display(titleSize(context))),
+        Row(
+          children: [
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text('Nothing to commit', style: Type.display(titleSize(context))),
+              ),
+            ),
+            _More(shell, desk),
+          ],
+        ),
         const SizedBox(height: 20),
         const Duck(168),
         const SizedBox(height: 18),

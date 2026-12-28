@@ -375,6 +375,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PartInfo> dco_decode_list_part_info(dynamic raw);
 
   @protected
+  List<PatchLetter> dco_decode_list_patch_letter(dynamic raw);
+
+  @protected
+  List<PatchedFile> dco_decode_list_patched_file(dynamic raw);
+
+  @protected
   List<PeekRow> dco_decode_list_peek_row(dynamic raw);
 
   @protected
@@ -478,6 +484,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PartMove dco_decode_part_move(dynamic raw);
+
+  @protected
+  PatchInfo dco_decode_patch_info(dynamic raw);
+
+  @protected
+  PatchLetter dco_decode_patch_letter(dynamic raw);
+
+  @protected
+  PatchedFile dco_decode_patched_file(dynamic raw);
 
   @protected
   PeekRow dco_decode_peek_row(dynamic raw);
@@ -913,6 +928,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PartInfo> sse_decode_list_part_info(SseDeserializer deserializer);
 
   @protected
+  List<PatchLetter> sse_decode_list_patch_letter(SseDeserializer deserializer);
+
+  @protected
+  List<PatchedFile> sse_decode_list_patched_file(SseDeserializer deserializer);
+
+  @protected
   List<PeekRow> sse_decode_list_peek_row(SseDeserializer deserializer);
 
   @protected
@@ -1018,6 +1039,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PartMove sse_decode_part_move(SseDeserializer deserializer);
+
+  @protected
+  PatchInfo sse_decode_patch_info(SseDeserializer deserializer);
+
+  @protected
+  PatchLetter sse_decode_patch_letter(SseDeserializer deserializer);
+
+  @protected
+  PatchedFile sse_decode_patched_file(SseDeserializer deserializer);
 
   @protected
   PeekRow sse_decode_peek_row(SseDeserializer deserializer);
@@ -1523,6 +1553,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_part_info(List<PartInfo> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_patch_letter(
+    List<PatchLetter> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_patched_file(
+    List<PatchedFile> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_peek_row(List<PeekRow> self, SseSerializer serializer);
 
   @protected
@@ -1674,6 +1716,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_part_move(PartMove self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_patch_info(PatchInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_patch_letter(PatchLetter self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_patched_file(PatchedFile self, SseSerializer serializer);
 
   @protected
   void sse_encode_peek_row(PeekRow self, SseSerializer serializer);

@@ -195,6 +195,31 @@ void main() {
       expect(page.asked.length, asked + 2);
     });
 
+    test('notices that another one was installed', () async {
+      final here = File('${folder.path}/version'), u = fresh()..program = '${folder.path}/merganser';
+      await u.lookAround();
+      expect(u.installed, null, reason: 'only packages know what they are');
+      u.build = '100';
+      await u.lookAround();
+      expect(u.installed, null, reason: 'there is no such file');
+      here.writeAsStringSync('1.5.0 100\n');
+      await u.lookAround();
+      expect((u.installed, u.due), (null, false));
+      here.writeAsStringSync('1.5.0 200\n');
+      await u.lookAround();
+      expect((u.installed, u.due), ('1.5.0', true), reason: 'the same version can be built again');
+      u.notYet();
+      expect((u.installed, u.due), ('1.5.0', false));
+      here.writeAsStringSync('1.6.0 300\n');
+      await u.lookAround();
+      expect((u.installed, u.due), ('1.6.0', true));
+      var left = 0;
+      u.leave = () => left++;
+      await u.restart();
+      expect(started.last, [u.program]);
+      expect(left, 1);
+    });
+
     test('throws away what is damaged, too long or cut short', () async {
       for (final sent in [
         [...page.package]..[5] ^= 1,
@@ -257,6 +282,22 @@ void main() {
     await lab.rest();
     await lab.tap(find.bySemanticsLabel('Not now'));
     expect(find.text('Merganser 1.6.0 is out'), findsNothing);
+    // once it is installed, a restart is all that is missing
+    var left = 0;
+    u
+      ..build = '100'
+      ..program = '${lab.folder.path}/merganser'
+      ..leave = () => left++;
+    File('${lab.folder.path}/version').writeAsStringSync('1.6.0 200');
+    lab.shell.focus(true);
+    await lab.until(() => u.due, 'the new version');
+    await lab.rest();
+    await lab.shot('update-restart');
+    lab.desk.message.text = 'Half a mess';
+    await lab.tap('Restart to use it');
+    await lab.until(() => left == 1, 'the end of this one');
+    expect(File('${lab.folder.path}/settings/settings.json').readAsStringSync(), contains('Half a mess'));
+    expect(lab.started.single.$1, [u.program]);
     await t.runAsync(page.close);
     await lab.close();
   });

@@ -32,7 +32,8 @@ pub struct Made {
     pub before: Option<ObjectId>,
 }
 
-struct OwnIndex(PathBuf);
+/// A place to put files together without anybody noticing.
+pub(super) struct OwnIndex(PathBuf);
 
 impl OwnIndex {
     /// Starts from the real index, because that one remembers which files needn't be read again.
@@ -48,7 +49,20 @@ impl OwnIndex {
         Ok(own)
     }
 
-    fn git(&self, repo: &Repo) -> Command {
+    /// Starts with nothing in it.
+    pub(super) fn empty(repo: &Repo) -> Self {
+        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        OwnIndex(repo.git_dir.join(format!("merganser-files-{}-{n}", std::process::id())))
+    }
+
+    /// Keeps what is in it as a tree.
+    pub(super) fn tree(&self, repo: &Repo) -> Outcome<ObjectId> {
+        let ran = cli::done(self.git(repo).arg("write-tree"), None)?;
+        ObjectId::from_hex(ran.text().as_bytes()).map_err(unreadable)
+    }
+
+    pub(super) fn git(&self, repo: &Repo) -> Command {
         let mut c = git(&repo.root);
         c.env("GIT_INDEX_FILE", &self.0);
         c
@@ -93,18 +107,11 @@ pub fn people(repo: &Repo) -> Outcome<Vec<(String, String)>> {
     Ok(all.into_iter().filter(|(_, mail)| seen.insert(mail.to_lowercase())).take(500).collect())
 }
 
-fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>) -> Outcome<Made> {
-    if let Some(last) = last {
-        repo.expect_head(last)?;
-    }
-    let lib = repo.gix()?;
-    if super::repo::doing(&lib).is_some() {
-        return Err(Fault::new(FaultKind::Unfinished, "Finish or cancel what is under way first."));
-    }
-    let head = repo.head(&lib)?;
+/// The files of the last commit with these changes, in an index of their own, and every path that has to do with them.
+fn filled(repo: &Repo, lib: &gix::Repository, picks: &[Pick]) -> Outcome<(OwnIndex, Vec<u8>)> {
     let status = status::read(repo)?;
     let index = OwnIndex::new(repo)?;
-    let start: &[&str] = if head.id.is_some() { &["read-tree", "--reset", "HEAD"] } else { &["read-tree", "--empty"] };
+    let start: &[&str] = if repo.head(lib)?.id.is_some() { &["read-tree", "--reset", "HEAD"] } else { &["read-tree", "--empty"] };
     cli::done(index.git(repo).args(start), None)?;
 
     // files to take as they are, entries to write by hand, and everything the real index must hear about
@@ -115,7 +122,7 @@ fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>) -> 
     };
     for pick in picks {
         let change = status.changes.iter().find(|c| c.sum.path == pick.path).ok_or_else(|| moved_on(&pick.path))?;
-        let partly = if pick.left_out.is_empty() { None } else { Some(part_of(repo, &lib, change, pick)?) };
+        let partly = if pick.left_out.is_empty() { None } else { Some(part_of(repo, lib, change, pick)?) };
         for path in change.sum.old_path.iter().chain([&pick.path]) {
             push(&mut touched, path);
         }
@@ -134,6 +141,43 @@ fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>) -> 
     if !whole.is_empty() {
         cli::done(index.git(repo).args(["update-index", "-z", "--add", "--remove", "--stdin"]), Some(&whole))?;
     }
+    Ok((index, touched))
+}
+
+/// What the last commit would hold with these changes in it.
+pub(super) fn tree_with(repo: &Repo, lib: &gix::Repository, picks: &[Pick]) -> Outcome<ObjectId> {
+    filled(repo, lib, picks)?.0.tree(repo)
+}
+
+/// Only these new files, and nothing else.
+pub(super) fn only(repo: &Repo, picks: &[Pick]) -> Outcome<ObjectId> {
+    let index = OwnIndex::empty(repo);
+    let paths: Vec<u8> = picks.iter().flat_map(|p| p.path.bytes().chain([0])).collect();
+    cli::done(index.git(repo).args(["read-tree", "--empty"]), None)?;
+    cli::done(index.git(repo).args(["update-index", "-z", "--add", "--stdin"]), Some(&paths))?;
+    index.tree(repo)
+}
+
+/// The tree to compare that with. Before the first commit, that is an empty one.
+pub(super) fn start(repo: &Repo) -> Outcome<String> {
+    let index = OwnIndex::empty(repo);
+    if repo.head(&repo.gix()?)?.id.is_some() {
+        return Ok("HEAD^{tree}".into());
+    }
+    cli::done(index.git(repo).args(["read-tree", "--empty"]), None)?;
+    Ok(index.tree(repo)?.to_string())
+}
+
+fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>) -> Outcome<Made> {
+    if let Some(last) = last {
+        repo.expect_head(last)?;
+    }
+    let lib = repo.gix()?;
+    if super::repo::doing(&lib).is_some() {
+        return Err(Fault::new(FaultKind::Unfinished, "Finish or cancel what is under way first."));
+    }
+    let head = repo.head(&lib)?;
+    let (index, touched) = filled(repo, &lib, picks)?;
 
     let mut c = index.git(repo);
     c.args(["commit", "--quiet", "--file=-"]).args(last.is_some().then_some("--amend"));

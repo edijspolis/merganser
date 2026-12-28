@@ -2,6 +2,15 @@
 
 Each version has a heading of its own. `tool/release.sh` publishes the text under it, and the app shows it as it is here.
 
+## 1.8.0
+
+- Split a commit that no server has yet: untick files or click lines, and they become the next commit or are uncommitted again.
+- Amend an older commit, not only the last one: the ticked changes go into it, and its message can be changed.
+- Save commits or ticked changes as a patch file, and apply one, as commits or only to the files.
+- Stash only what is ticked, down to single lines.
+- Add and remove submodules.
+- When a new version was installed while Merganser is open, it says so and offers to restart.
+
 ## 1.7.0
 
 - Several repositories open in tabs. Ctrl+Tab goes to the next one, Ctrl+W closes one, and they are there again next time.

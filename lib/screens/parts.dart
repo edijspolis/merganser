@@ -52,6 +52,7 @@ class _Parts extends StatelessWidget {
       MenuEntry('Download it', note: 'From ${p.url}', onTap: () => _close(dialog, () => desk.updateParts([p])))
     else if (p.at != p.wanted)
       MenuEntry('Move it to the commit that belongs here', note: p.ahead > 0 ? 'Your commits in it stay on a branch' : '', onTap: () => _close(dialog, () => desk.updateParts([p]))),
+    if (desk.busy == null && !desk.merging) MenuEntry('Remove it', note: 'From the next commit on', onTap: () => _close(dialog, () => shell.askRemovePart(p))),
     if (p.url.isNotEmpty)
       MenuEntry(
         'Copy the address',
@@ -108,6 +109,7 @@ class _Parts extends StatelessWidget {
                     solid: old.isEmpty,
                     onTap: able ? () => _close(dialog, () => desk.updateParts(missing)) : null,
                   ),
+                PaperButton('Add one', onTap: able && !desk.merging ? () => _close(dialog, shell.askAddPart) : null),
                 PaperButton('Close', onTap: () => Navigator.of(dialog).pop()),
               ],
             ),

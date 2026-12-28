@@ -10,7 +10,7 @@ use gix::ObjectId;
 use super::types::*;
 use crate::far::link::{self, Far, Seen, Snag};
 use crate::far::wire::Nudge;
-use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, remotes, repo::Repo, repo::Snapshot, shelf, signs, stashes, status, tags, tidy, told, trees, Fault, FaultKind};
+use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, patch, remotes, repo::Repo, repo::Snapshot, rewrite, shelf, signs, stashes, status, tags, tidy, told, trees, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -906,6 +906,114 @@ impl Session {
         let (ops::Joined::Done(made), Some(stash)) = (how, stashed) else { return Ok(self.joined(how)) };
         let undo = ops::Undo::All(vec![ops::Undo::Move(made), ops::Undo::Unstash(stash)]);
         Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(undo)) })
+    }
+
+    /// Keeps some of the changes of an older commit, and makes the rest into a commit after it. Without a message for that,
+    /// the rest stays in the files, uncommitted.
+    pub fn split_commit(&self, head: String, id: String, keep: Vec<TickedFile>, message: String, rest: Option<String>) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.split_commit(head, id, keep, message, rest);
+        }
+        let _turn = self.turn();
+        let keep: Vec<commit::Pick> = keep.into_iter().map(Into::into).collect();
+        Ok(self.rewritten(rewrite::split(&self.repo, id_of(&head)?, id_of(&id)?, &keep, &message, rest.as_deref())?))
+    }
+
+    /// Puts uncommitted changes into an older commit, and changes its message.
+    pub fn amend_older(&self, head: String, id: String, files: Vec<TickedFile>, message: String) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.amend_older(head, id, files, message);
+        }
+        let _turn = self.turn();
+        let picks: Vec<commit::Pick> = files.into_iter().map(Into::into).collect();
+        Ok(self.rewritten(rewrite::amend(&self.repo, id_of(&head)?, id_of(&id)?, &picks, &message)?))
+    }
+
+    fn rewritten(&self, how: ops::Joined) -> JoinResult {
+        let ops::Joined::Done(made) = how else { return self.joined(how) };
+        JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(ops::Undo::Rewrite(made))) }
+    }
+
+    /// Saves commits, oldest first, or these uncommitted changes as a patch file on this computer.
+    pub fn save_patch(&self, ids: Vec<String>, files: Vec<TickedFile>, to: String) -> Result<(), Problem> {
+        let bytes = match &self.far {
+            Some(far) => far.patch_of(ids, files)?,
+            None => self.patch_of(ids, files)?,
+        };
+        Ok(shelf::save(&bytes, false, Path::new(&to))?)
+    }
+
+    pub(crate) fn patch_of(&self, ids: Vec<String>, files: Vec<TickedFile>) -> Result<Vec<u8>, Problem> {
+        if ids.is_empty() {
+            let picks: Vec<commit::Pick> = files.into_iter().map(Into::into).collect();
+            return Ok(patch::of_changes(&self.repo, &picks)?);
+        }
+        Ok(patch::of_commits(&self.repo, &ids.iter().map(|id| id_of(id)).collect::<Result<Vec<_>, _>>()?)?)
+    }
+
+    /// Says what the patch file at a place on this computer holds, and whether it fits.
+    pub fn read_patch(&self, from: String) -> Result<PatchInfo, Problem> {
+        let bytes = patch::open(Path::new(&from))?;
+        match &self.far {
+            Some(far) => far.look_at_patch(bytes),
+            None => self.look_at_patch(bytes),
+        }
+    }
+
+    pub(crate) fn look_at_patch(&self, bytes: Vec<u8>) -> Result<PatchInfo, Problem> {
+        Ok(patch::read(&self.repo, &bytes)?.into())
+    }
+
+    /// Changes the files the way a patch file on this computer says, or with `commits` makes the commits in it.
+    pub fn apply_patch(&self, from: String, commits: bool, stash_first: bool) -> Result<JoinResult, Problem> {
+        let bytes = patch::open(Path::new(&from))?;
+        match &self.far {
+            Some(far) => far.use_patch(bytes, commits, stash_first),
+            None => self.use_patch(bytes, commits, stash_first),
+        }
+    }
+
+    pub(crate) fn use_patch(&self, bytes: Vec<u8>, commits: bool, stash_first: bool) -> Result<JoinResult, Problem> {
+        let _turn = self.turn();
+        if !commits {
+            let undo = patch::apply(&self.repo, &bytes)?;
+            return Ok(JoinResult { kind: JoinKind::Done, id: None, undo: Some(self.remember(undo)) });
+        }
+        let (how, stashed) = patch::commit(&self.repo, &bytes, stash_first)?;
+        let (ops::Joined::Done(made), Some(stash)) = (how, stashed) else { return Ok(self.joined(how)) };
+        let undo = ops::Undo::All(vec![ops::Undo::Move(made), ops::Undo::Unstash(stash)]);
+        Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(undo)) })
+    }
+
+    /// Puts only these changes aside.
+    pub fn stash_some(&self, files: Vec<TickedFile>, message: String) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.stash_some(files, message);
+        }
+        let _turn = self.turn();
+        let picks: Vec<commit::Pick> = files.into_iter().map(Into::into).collect();
+        Ok(self.remember(stashes::some(&self.repo, &picks, &message)?))
+    }
+
+    /// Puts another repository inside this one.
+    pub fn add_part(&self, url: String, path: String) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.add_part(url, path);
+        }
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        let undo = parts::add(&self.repo, &url, &path, &stop, |p| self.step(p))?;
+        Ok(self.remember(undo))
+    }
+
+    /// Takes a submodule out.
+    pub fn remove_part(&self, path: String) -> Result<u32, Problem> {
+        if let Some(far) = &self.far {
+            return far.remove_part(path);
+        }
+        let _turn = self.turn();
+        let undo = parts::remove(&self.repo, &path)?;
+        Ok(self.remember(undo))
     }
 
     pub fn merge(&self, name: String, remote_only: bool) -> Result<JoinResult, Problem> {

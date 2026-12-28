@@ -10,7 +10,7 @@ use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
 use super::repo::{doing, Doing, Repo};
-use super::{branches, keys, lines, remotes, stashes, tags, trees, Fault, FaultKind, Outcome};
+use super::{branches, keys, lines, parts, patch, remotes, rewrite, stashes, tags, trees, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,6 +19,16 @@ pub enum Undo {
     Commit(Made),
     /// Move the branch, and the files with it, to where it was.
     Move(Made),
+    /// Move the branch to where it was, and leave the files as they are.
+    Rewrite(Made),
+    /// Take a patch back, which is kept under this id.
+    Patch(ObjectId),
+    /// Take a new stash off the list, as its changes are back already.
+    Unstow(ObjectId),
+    /// Take a new submodule away.
+    Unpart(String),
+    /// Bring a submodule back.
+    Part(Box<parts::Gone>),
     /// Go back to a branch, or to a commit when no branch was checked out. A stash may wait there.
     Switch { to: String, detached: bool, stashed: Option<ObjectId> },
     /// Bring a stash back.
@@ -361,6 +371,15 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
             }
             Ok(())
         }
+        Undo::Rewrite(made) => {
+            repo.expect_head(made.id)?;
+            let to = made.before.ok_or_else(|| Fault::other("There is nothing before this commit."))?;
+            rewrite::go(repo, &repo.gix()?, made.id, to, "undo")
+        }
+        Undo::Patch(kept) => patch::take_back(repo, *kept),
+        Undo::Unstow(id) => stashes::delete(repo, &[*id]).map(drop),
+        Undo::Unpart(path) => parts::forget(repo, path),
+        Undo::Part(gone) => parts::put_back(repo, gone, stop),
         Undo::Switch { to, detached, stashed } => {
             cli::done(git(&repo.root).args(["switch", "--quiet"]).args(detached.then_some("--detach")).arg(to), None)?;
             if let Some(id) = stashed {

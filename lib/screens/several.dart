@@ -43,6 +43,18 @@ class SeveralSheet extends StatelessWidget {
                     if (back.isNotEmpty) PaperButton('Revert ${some(back)}'.trim(), solid: copies.isEmpty, onTap: free ? () => desk.revertAll(back) : null),
                     if (all case [final newer, final older])
                       PaperButton('Compare them', onTap: () => shell.compare?.call(Version.commit(older.id, older.summary), Version.commit(newer.id, newer.summary))),
+                    if (all.any((c) => c.parents < 2))
+                      PaperButton(
+                        'Save as a patch',
+                        onTap: () => shell.savePatch(
+                          desk,
+                          ids: [
+                            for (final c in all.reversed)
+                              if (c.parents < 2) c.id,
+                          ],
+                          name: all.last.summary,
+                        ),
+                      ),
                     PaperButton(
                       'Copy the hashes',
                       onTap: () {

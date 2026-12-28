@@ -56,6 +56,51 @@ class Updates {
   /// Which version this is. Only packages know; one built to work on it is empty and never looks.
   String version = const String.fromEnvironment('MERGANSER_VERSION');
 
+  /// Tells this build from every other one, also from one with the same version.
+  String build = const String.fromEnvironment('MERGANSER_BUILD');
+
+  /// The program itself. It is looked up at the start, as another one may take its place later.
+  String program = Platform.resolvedExecutable;
+
+  /// The version that was installed while this one was running, if there is one.
+  String? installed;
+  String? _quiet, _there;
+
+  /// Whether to say so at the edge of the window.
+  bool get due => installed != null && _quiet != _there;
+
+  /// Finds out whether another version took the place of this one. Every package has a file that says which it is.
+  Future<void> lookAround() async {
+    if (build.isEmpty) return;
+    String there;
+    try {
+      there = (await File('${folderName(program)}/version').readAsString()).trim();
+    } on FileSystemException {
+      // it was removed, or is being replaced right now
+      return;
+    }
+    if (_gone || there == _there) return;
+    _there = there;
+    final [version, ...rest] = there.split(' ');
+    installed = version.isEmpty || rest.join() == build ? null : version;
+    tell();
+  }
+
+  void notYet() {
+    _quiet = _there;
+    tell();
+  }
+
+  /// Ends this program; the tests put something else here.
+  void Function() leave = () => exit(0);
+
+  /// Starts the version that is installed now, in place of this one.
+  Future<void> restart() async {
+    settings.saveNow();
+    await opener.start([program], folderName(program));
+    leave();
+  }
+
   /// Where the releases are.
   static const page = 'https://github.com/edijspolis/merganser/releases';
   String place = page;

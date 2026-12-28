@@ -317,7 +317,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
               mainAxisSize: MainAxisSize.min,
               spacing: 10,
               children: [
-                if (shell.updates.news case final u?) UpdateNews(shell, u, key: const ValueKey('news')),
+                ?UpdateNews.of(context, shell),
                 if (shell.message case final m?) _Say(key: ValueKey(shell.said), shell: shell, message: m),
                 if (shell.doing case final text?) _Doing(text, key: const ValueKey('doing')),
               ],

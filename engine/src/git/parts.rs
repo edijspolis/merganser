@@ -7,8 +7,9 @@ use gix::bstr::ByteSlice;
 use gix::ObjectId;
 
 use super::cli::{self, git, look, Stop};
+use super::ops::Undo;
 use super::repo::Repo;
-use super::{keys, ops, Fault, FaultKind, Outcome};
+use super::{keys, lines, ops, Fault, FaultKind, Outcome};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Part {
@@ -159,6 +160,150 @@ pub fn update(repo: &Repo, paths: &[String], stop: &Stop, mut step: impl FnMut(f
         keys::talk(&repo.root, &args, stop, |s| step(part(ops::progress(s).unwrap_or(0.0)))).map_err(|f| excuse(f, path))?;
     }
     Ok(kept)
+}
+
+/// The name git knows the submodule at a path by, which needn't be the path.
+fn name_of(repo: &Repo, path: &str) -> Outcome<Option<String>> {
+    let ran = cli::run(look(&repo.root).args(["config", "-z", "--file", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"]), None)?;
+    let found = cli::fields(&ran.out).find_map(|e| {
+        let text = e.to_str_lossy().into_owned();
+        let (key, value) = text.split_once('\n')?;
+        (value == path).then(|| key.strip_prefix("submodule.")?.strip_suffix(".path").map(String::from))?
+    });
+    Ok(found)
+}
+
+/// Puts another repository inside this one. That still has to be committed.
+pub fn add(repo: &Repo, url: &str, path: &str, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<Undo> {
+    repo.nothing_under_way()?;
+    let (url, path) = (url.trim(), path.trim().trim_end_matches(['/', '\\']));
+    if url.is_empty() || path.is_empty() {
+        return Err(Fault::other("It needs an address and a folder."));
+    }
+    if Path::new(path).components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return Err(Fault::other("The folder has to be inside this repository."));
+    }
+    if repo.root.join(path).symlink_metadata().is_ok() {
+        return Err(Fault::other(format!("There is something at {path} already.")));
+    }
+    // one that was removed leaves its commits there, and git would take those for the new one
+    let stores = repo.common_dir.join("modules");
+    let mut name = path.to_string();
+    for n in 2.. {
+        if stores.join(&name).symlink_metadata().is_err() {
+            break;
+        }
+        name = format!("{path}-{n}");
+    }
+    let args = ["submodule", "add", "--progress", "--name", &name, "--", url, path];
+    if let Err(fault) = keys::talk(&repo.root, &args, stop, |s| step(ops::progress(s).unwrap_or(0.0))) {
+        // what came so far is of no use to anyone
+        if name_of(repo, path)?.is_none() {
+            for left in [stores.join(&name), repo.root.join(path)] {
+                let _ = std::fs::remove_dir_all(left);
+            }
+        }
+        let fault = if fault.detail.contains("You appear to have cloned an empty repository") || fault.detail.contains("does not have a commit checked out") {
+            Fault { kind: FaultKind::Other, message: "That repository has no commits yet, so there is nothing to put here.".into(), ..fault }
+        } else if fault.detail.contains("ignored by one of your .gitignore files") {
+            Fault { message: format!("Git ignores {path} here, because of a rule in .gitignore."), ..fault }
+        } else {
+            excuse(fault, path)
+        };
+        return Err(fault);
+    }
+    // it brings submodules of its own, but it is there without them, too
+    let inner = ["submodule", "update", "--init", "--recursive", "--progress", "--", path];
+    keys::talk(&repo.root, &inner, stop, |s| step(ops::progress(s).unwrap_or(0.0))).ok();
+    Ok(Undo::Unpart(path.into()))
+}
+
+/// A submodule that was removed, and how things were before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gone {
+    path: String,
+    name: String,
+    wanted: ObjectId,
+    at: Option<ObjectId>,
+    branch: Option<String>,
+    /// `.gitmodules` before and after, as it was on disk.
+    before: Vec<u8>,
+    after: Option<Vec<u8>>,
+    staged: Option<lines::Staged>,
+}
+
+/// Takes a submodule out of this repository. Its commits stay in git's own folder, so that it can come back.
+pub fn remove(repo: &Repo, path: &str) -> Outcome<Undo> {
+    repo.nothing_under_way()?;
+    let missing = || Fault::new(FaultKind::Stale, format!("There is no submodule at {path} any more."));
+    let part = list(repo)?.into_iter().find(|p| p.path == path).ok_or_else(missing)?;
+    let (name, wanted) = (name_of(repo, path)?.ok_or_else(missing)?, part.wanted.ok_or_else(missing)?);
+    if part.changed {
+        return Err(Fault::other(format!("Files in {path} were changed. Open it, and commit or throw that away first.")));
+    }
+    let list = repo.root.join(".gitmodules");
+    let (before, staged) = (std::fs::read(&list)?, lines::staged(repo, ".gitmodules")?);
+    // the second letter tells what isn't staged
+    if cli::done(look(&repo.root).args(["status", "--porcelain", "--untracked-files=all", "--", ".gitmodules"]), None)?.out.get(1).is_some_and(|c| *c != b' ') {
+        return Err(Fault::new(FaultKind::LocalChanges, "Your changes to .gitmodules are in the way. Commit or stash them first."));
+    }
+    if part.at.is_some() {
+        // older ones keep their commits in their own folder, which goes away now
+        cli::done(git(&repo.root).args(["submodule", "--quiet", "absorbgitdirs", "--", path]), None)?;
+    }
+    cli::done(git(&repo.root).args(["rm", "--quiet", "--force", "--", path]), None)?;
+    // git leaves the folders around it, even when nothing else is in them
+    for up in Path::new(path).ancestors().skip(1).filter(|p| !p.as_os_str().is_empty()) {
+        if std::fs::remove_dir(repo.root.join(up)).is_err() {
+            break;
+        }
+    }
+    let _ = cli::run(git(&repo.root).args(["config", "--remove-section", &format!("submodule.{name}")]), None)?;
+    let mut after = std::fs::read(&list).ok();
+    if after.as_ref().is_some_and(|t| t.trim_ascii().is_empty()) {
+        // without any submodules, the file says nothing
+        cli::done(git(&repo.root).args(["rm", "--quiet", "--force", "--", ".gitmodules"]), None)?;
+        after = None;
+    }
+    Ok(Undo::Part(Box::new(Gone { path: path.into(), name, wanted, at: part.at, branch: part.branch, before, after, staged })))
+}
+
+/// Undoes that.
+pub(super) fn put_back(repo: &Repo, gone: &Gone, stop: &Stop) -> Outcome<()> {
+    let (list, path) = (repo.root.join(".gitmodules"), &gone.path);
+    if std::fs::read(&list).ok() != gone.after || repo.root.join(path).read_dir().is_ok_and(|mut d| d.next().is_some()) {
+        return Err(Fault::new(FaultKind::Stale, "The submodules have changed since, so this can't be undone here any more."));
+    }
+    std::fs::write(&list, &gone.before)?;
+    let mut entries = format!("160000 {}\t{path}\0", gone.wanted);
+    if let Some((mode, id)) = &gone.staged {
+        entries += &format!("{mode} {id}\t.gitmodules\0");
+    }
+    cli::done(git(&repo.root).args(["update-index", "-z", "--index-info"]), Some(entries.as_bytes()))?;
+    // one that wasn't downloaded is an empty folder
+    std::fs::create_dir_all(repo.root.join(path))?;
+    let Some(at) = gone.at else { return Ok(()) };
+    keys::talk(&repo.root, &["submodule", "update", "--init", "--", path], stop, |_| {}).map_err(|f| excuse(f, path))?;
+    let there = inside(&repo.root, path).ok_or_else(|| Fault::other(format!("{path} couldn't be put back.")))?;
+    let mut c = git(&there.root);
+    match &gone.branch {
+        Some(branch) => c.args(["switch", "--quiet", branch]),
+        None => c.args(["switch", "--quiet", "--detach", &at.to_string()]),
+    };
+    cli::done(&mut c, None).map(drop)
+}
+
+/// Takes back that a submodule was added, and what was downloaded for it, unless you made commits in it.
+pub(super) fn forget(repo: &Repo, path: &str) -> Outcome<()> {
+    let yours = match inside(&repo.root, path) {
+        Some(there) => count(&there, &["--all", "--not", "--remotes"])? > 0,
+        None => false,
+    };
+    let Undo::Part(gone) = remove(repo, path)? else { return Ok(()) };
+    if !yours {
+        let _ = std::fs::remove_dir_all(repo.common_dir.join("modules").join(&gone.name));
+    }
+    Ok(())
 }
 
 fn excuse(fault: Fault, path: &str) -> Fault {

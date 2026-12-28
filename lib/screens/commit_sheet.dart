@@ -21,6 +21,7 @@ import 'pictures.dart';
 import 'shelf.dart';
 import 'signature.dart';
 import 'tags.dart';
+import 'split.dart';
 import 'tidy.dart';
 
 /// How large the headings on paper are.
@@ -295,9 +296,19 @@ class _CommitSheetState extends State<CommitSheet> {
               ],
               if (hunt == null && !info.mine && info.parents.length < 2) PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info)),
               if (hunt == null && info.mine && info.parents.isNotEmpty) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
-              if (hunt == null && info.id == desk.state.head) PaperButton('Amend', onTap: desk.busy != null ? null : desk.startAmending),
+              if (hunt == null && info.id == desk.state.head)
+                PaperButton('Amend', onTap: desk.busy != null ? null : desk.startAmending)
+              else if (hunt == null && desk.state.loose.contains(info.id) && !desk.merging)
+                PaperButton('Amend', onTap: desk.busy != null ? null : () => desk.startAmending(info.id)),
+              if (hunt == null && desk.state.loose.contains(info.id) && !desk.merging && info.files.isNotEmpty)
+                PaperButton('Split', onTap: desk.busy != null ? null : () => showSplit(context, widget.shell, info)),
               if (hunt == null && desk.state.loose.contains(info.id) && !desk.merging) PaperButton('Clean up', onTap: desk.busy != null ? null : () => showTidy(context, widget.shell, at: info.id)),
               PaperButton('Browse files', onTap: () => showShelf(context, widget.shell, info.id, info.title, open: _openPath(info))),
+              if (info.parents.length < 2 && info.files.isNotEmpty)
+                PaperButton(
+                  'Save as a patch',
+                  onTap: () => widget.shell.savePatch(desk, ids: [info.id], name: info.title),
+                ),
               PaperButton(
                 'Copy hash',
                 onTap: () {

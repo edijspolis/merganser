@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `between`, `checked`, `copy_at`, `fresh_stop`, `history`, `id_of`, `joined`, `make_way`, `new`, `number`, `remember`, `root`, `serving`, `sides`, `start_reading`, `step`, `turn`
+// These functions are ignored because they are not marked as `pub`: `between`, `checked`, `copy_at`, `fresh_stop`, `history`, `id_of`, `joined`, `look_at_patch`, `make_way`, `new`, `number`, `patch_of`, `remember`, `rewritten`, `root`, `serving`, `sides`, `start_reading`, `step`, `turn`, `use_patch`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `From`
 
 Future<Session> openSession({required String path}) =>
@@ -43,6 +43,9 @@ abstract class Look implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Session>>
 abstract class Session implements RustOpaqueInterface {
+  /// Puts another repository inside this one.
+  Future<int> addPart({required String url, required String path});
+
   Future<int> addRemote({required String name, required String url});
 
   /// Makes a folder with a branch in it, which may be a new one. Returns the folder.
@@ -60,8 +63,23 @@ abstract class Session implements RustOpaqueInterface {
     required String message,
   });
 
+  /// Puts uncommitted changes into an older commit, and changes its message.
+  Future<JoinResult> amendOlder({
+    required String head,
+    required String id,
+    required List<TickedFile> files,
+    required String message,
+  });
+
   /// Why git runs here, when it should run on the server.
   Problem? apart();
+
+  /// Changes the files the way a patch file on this computer says, or with `commits` makes the commits in it.
+  Future<JoinResult> applyPatch({
+    required String from,
+    required bool commits,
+    required bool stashFirst,
+  });
 
   /// Takes the last answer back.
   Future<void> backHunt();
@@ -361,6 +379,9 @@ abstract class Session implements RustOpaqueInterface {
   /// before both changes, ours and theirs. Returns their paths in this order.
   Future<List<String>> putSides({required String path, required String folder});
 
+  /// Says what the patch file at a place on this computer holds, and whether it fits.
+  Future<PatchInfo> readPatch({required String from});
+
   /// Moves the commits only the current branch has on top of another one.
   Future<JoinResult> rebase({
     required String name,
@@ -370,6 +391,9 @@ abstract class Session implements RustOpaqueInterface {
 
   /// The servers this repository knows.
   Future<List<RemoteInfo>> remotes();
+
+  /// Takes a submodule out.
+  Future<int> removePart({required String path});
 
   /// Forgets a server. Nothing changes over there.
   Future<int> removeRemote({required String name});
@@ -402,6 +426,13 @@ abstract class Session implements RustOpaqueInterface {
     required String to,
   });
 
+  /// Saves commits, oldest first, or these uncommitted changes as a patch file on this computer.
+  Future<void> savePatch({
+    required List<String> ids,
+    required List<TickedFile> files,
+    required String to,
+  });
+
   /// Those of these commits that added or removed a text. With `exact`, capital letters matter. Asking for something
   /// else about a file ends it, so ask for a few hundred at a time.
   Future<List<CodeFind>> searchCode({
@@ -425,6 +456,16 @@ abstract class Session implements RustOpaqueInterface {
 
   /// What would change if the current branch ended at this commit.
   Future<SpanInfo> span({required String id});
+
+  /// Keeps some of the changes of an older commit, and makes the rest into a commit after it. Without a message for that,
+  /// the rest stays in the files, uncommitted.
+  Future<JoinResult> splitCommit({
+    required String head,
+    required String id,
+    required List<TickedFile> keep,
+    required String message,
+    String? rest,
+  });
 
   /// Looks for the commit that broke something, between one that works and one that doesn't.
   Future<void> startHunt({
@@ -453,6 +494,12 @@ abstract class Session implements RustOpaqueInterface {
   Future<List<FileInfo>> stashFiles({required String id});
 
   Future<Pictures> stashPictures({required String id, required String path});
+
+  /// Puts only these changes aside.
+  Future<int> stashSome({
+    required List<TickedFile> files,
+    required String message,
+  });
 
   /// Stops the running fetch, pull or push.
   void stop();

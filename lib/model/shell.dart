@@ -61,6 +61,7 @@ class Shell extends ChangeNotifier {
         unawaited(fetchIfDue());
         unawaited(forges.look());
         unawaited(updates.lookIfDue());
+        unawaited(updates.lookAround());
       });
     }
   }
@@ -173,9 +174,22 @@ class Shell extends ChangeNotifier {
     _front = on;
     desk?.focused = on;
     if (!on) return;
+    unawaited(updates.lookAround());
     unawaited(desk?.refresh());
     unawaited(forges.look());
     if (screen == Screen.repositories) unawaited(peekAll());
+  }
+
+  /// Starts the version of Merganser that was installed meanwhile. Messages you began to write are kept like when you
+  /// close the window.
+  Future<void> restart() async {
+    final open = {?desk, for (final t in tabs) ?t.desk};
+    if (open.where((d) => d.busy != null).firstOrNull case final d?) return say(Message('Wait until ${d.name} is done with this: ${d.busy}'));
+    try {
+      await updates.restart();
+    } on ProcessException catch (e) {
+      say(Message('It didn\'t start. ${e.message}', trouble: true));
+    }
   }
 
   // ---- fetching by itself ----
@@ -881,6 +895,40 @@ class Shell extends ChangeNotifier {
       ),
     );
   }
+
+  void askAddPart() {
+    final d = desk!;
+    ask?.call(
+      Question(
+        title: 'Add a submodule',
+        note: 'Another repository inside this one. Each commit here then says which of its commits belongs to it.',
+        fields: [('Address', ''), ('Folder in ${d.name}, if it isn\'t called the same', '')],
+        button: 'Add',
+        onDone: (answers, _) async {
+          final [url, to] = answers.map((a) => a.trim()).toList();
+          final path = to.isEmpty ? cloneName(url: url) ?? '' : to;
+          if (url.isEmpty) return 'Paste the address of a repository first.';
+          if (path.isEmpty) return 'Write what the folder should be called.';
+          if (d.busy != null) return 'Merganser is still busy with something else. Try again in a moment.';
+          unawaited(d.addPart(url, path));
+          return null;
+        },
+      ),
+    );
+  }
+
+  void askRemovePart(PartInfo p) => ask?.call(
+    Question(
+      title: 'Remove ${baseName(p.path)}?',
+      note: 'The folder ${p.path} goes away, with everything git ignores in it. Its commits stay on this computer, so you can undo this.',
+      fields: const [],
+      button: 'Remove it',
+      onDone: (_, _) async {
+        unawaited(desk!.removePart(p));
+        return null;
+      },
+    ),
+  );
 
   void askEditRemote(RemoteInfo r) => ask?.call(
     Question(
@@ -1599,14 +1647,35 @@ class Shell extends ChangeNotifier {
   /// Asks where a file should be saved.
   Future<String?> Function(String name) askPlace = (name) async => (await getSaveLocation(suggestedName: name))?.path;
 
+  /// Asks for a file to open.
+  Future<String?> Function() askFile = () async => (await openFile())?.path;
+
   /// Saves a file as it was at a commit, wherever you say. [tell] hears what became of it.
-  Future<void> saveOld(Desk d, String id, String path, void Function(String text, {bool trouble}) tell) async {
-    final to = await askPlace(baseName(path));
+  Future<void> saveOld(Desk d, String id, String path, void Function(String text, {bool trouble}) tell) => _saveAs(baseName(path), tell, (to) => d.session.saveFile(id: id, path: path, to: to));
+
+  /// Saves commits as a patch file, or with none of them the uncommitted changes that are ticked. The commits come
+  /// oldest first.
+  Future<void> savePatch(Desk d, {List<String> ids = const [], List<TickedFile>? files, required String name}) {
+    if (d.changes == null && ids.isEmpty) return Future.value();
+    final picked = ids.isEmpty ? (files ?? d.tickedFiles) : const <TickedFile>[];
+    if (ids.isEmpty && picked.isEmpty) {
+      say(const Message('Tick what the patch should hold first'));
+      return Future.value();
+    }
+    // something every system takes as a name
+    final plain = name.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+    final short = plain.length > 60 ? plain.substring(0, 60) : plain;
+    void tell(String text, {bool trouble = false}) => say(Message(text, trouble: trouble));
+    return _saveAs('${short.isEmpty ? 'changes' : short}.patch', tell, (to) => d.session.savePatch(ids: ids, files: picked, to: to));
+  }
+
+  Future<void> _saveAs(String name, void Function(String text, {bool trouble}) tell, Future<void> Function(String to) write) async {
+    final to = await askPlace(name);
     if (to == null) return;
     Future<String?> save() async {
       tell('Saving ${baseName(to)}');
       try {
-        await d.session.saveFile(id: id, path: path, to: to);
+        await write(to);
         tell('Saved as $to');
         return null;
       } on Problem catch (p) {

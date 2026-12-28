@@ -13,6 +13,7 @@ use super::commit::Made;
 use super::fault::unreadable;
 use super::ops::{self, Joined};
 use super::repo::{doing, Repo};
+use super::rewrite::tree_of;
 use super::{stashes, Fault, FaultKind, Outcome};
 
 /// Nobody goes through more than this by hand.
@@ -101,7 +102,7 @@ pub fn tidy(repo: &Repo, head: ObjectId, steps: &[Step], stash_first: bool) -> O
     Ok((how?, stashed))
 }
 
-fn moved_on() -> Fault {
+pub(super) fn moved_on() -> Fault {
     Fault::new(FaultKind::Stale, "The branch has moved on in the meantime. Look at its commits again.")
 }
 
@@ -109,17 +110,16 @@ fn moved_on() -> Fault {
 fn in_place(repo: &Repo, lib: &gix::Repository, head: ObjectId, base: Option<ObjectId>, steps: &[Step]) -> Outcome<Joined> {
     let mut at = base;
     for s in steps {
-        at = Some(write(repo, lib, s.ids[0], s.ids[s.ids.len() - 1], at, s.message.as_deref())?);
+        at = Some(write(repo, lib, s.ids[0], tree_of(lib, s.ids[s.ids.len() - 1])?, at, s.message.as_deref())?);
     }
     let id = at.ok_or_else(moved_on)?;
     cli::done(git(&repo.root).args(["update-ref", "-m", "clean up commits", "HEAD", &id.to_string(), &head.to_string()]), None).map_err(|f| Fault { detail: f.detail, ..moved_on() })?;
     Ok(Joined::Done(Made { id, before: Some(head) }))
 }
 
-/// Writes a new version of a commit, with the files of another one.
-fn write(repo: &Repo, lib: &gix::Repository, of: ObjectId, files: ObjectId, up: Option<ObjectId>, message: Option<&str>) -> Outcome<ObjectId> {
+/// Writes a new version of a commit, with the files of this tree.
+pub(super) fn write(repo: &Repo, lib: &gix::Repository, of: ObjectId, tree: ObjectId, up: Option<ObjectId>, message: Option<&str>) -> Outcome<ObjectId> {
     let commit = lib.find_commit(of).map_err(unreadable)?;
-    let tree = lib.find_commit(files).map_err(unreadable)?.tree_id().map_err(unreadable)?;
     let who = commit.author().map_err(unreadable)?;
     let message = match message {
         Some(m) => m.trim().to_string(),
@@ -140,7 +140,7 @@ fn replay(repo: &Repo, lib: &gix::Repository, head: ObjectId, base: Option<Objec
         let first = match &s.message {
             Some(m) => {
                 let up = lib.find_commit(s.ids[0]).map_err(unreadable)?.parent_ids().next().map(|p| p.detach());
-                write(repo, lib, s.ids[0], s.ids[0], up, Some(m))?
+                write(repo, lib, s.ids[0], tree_of(lib, s.ids[0])?, up, Some(m))?
             }
             None => s.ids[0],
         };

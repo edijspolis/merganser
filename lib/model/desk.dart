@@ -266,7 +266,7 @@ class Desk extends ChangeNotifier {
       openChange = null;
       changeDiff = changeLoose = null;
     }
-    if (amending != null && amending != head) stopAmending();
+    if (amending != null && _amendingAt != head) stopAmending();
     unawaited(_select(head));
     // no need to wait for a look that began before
     late final Future<void> mine;
@@ -479,7 +479,7 @@ class Desk extends ChangeNotifier {
     // the first full look isn't news, it only adds what is further down
     growth = (look: growth.look + 1, rows: full ? came : 0);
     // someone else moved on, so what was the last commit isn't any more
-    if (amending != null && amending != state.head) stopAmending();
+    if (amending != null && _amendingAt != state.head) stopAmending();
     _picked.removeWhere((id) => next.rowOf(id: id) == null);
     if (!several) _picked.clear();
     if (selected == null || next.rowOf(id: selected!) == null) selected = state.head;
@@ -822,8 +822,11 @@ class Desk extends ChangeNotifier {
     _tell();
   }
 
-  /// The commit that gets a new version, while you're at that.
-  String? amending;
+  /// The commit that gets a new version, while you're at that, and where the branch was when that began.
+  String? amending, _amendingAt;
+
+  /// It isn't the newest one, so those after it are written anew as well.
+  bool get amendingOlder => amending != null && amending != _amendingAt;
   String _before = '', _kept = '';
 
   /// Who else wrote the next commit, and who that was before you began to amend.
@@ -843,17 +846,18 @@ class Desk extends ChangeNotifier {
   String get draft => amending == null ? message.text : _kept;
 
   /// The commit you're on is on the server already.
-  bool get published => here?.upstream != null && ahead == 0;
+  bool get published => here?.upstream != null && ahead == 0 && !amendingOlder;
 
-  /// Shows the message of the last commit, to change it or to add the ticked files.
-  Future<void> startAmending() async {
-    final id = state.head;
+  /// Shows the message of the last commit, or of an older one that no server has, to change it or to add the ticked files.
+  Future<void> startAmending([String? older]) async {
+    final head = state.head, id = older ?? head;
     if (id == null || busy != null || _stuck()) return;
-    if (amending == null) {
+    if (amending != id) {
+      stopAmending();
       try {
         final text = await session.messageOf(id: id);
-        if (_gone || state.head != id || amending != null) return;
-        _amend(id, text, before: text);
+        if (_gone || state.head != head || amending != null) return;
+        _amend(id, text, before: text, at: head!);
       } on Problem catch (p) {
         return _report(p);
       }
@@ -862,11 +866,12 @@ class Desk extends ChangeNotifier {
     _tell();
   }
 
-  void _amend(String id, String text, {required String before}) {
+  void _amend(String id, String text, {required String before, required String at}) {
     _kept = draft;
     if (amending == null) _keptPartners = partners;
     partners = const [];
     amending = id;
+    _amendingAt = at;
     _before = before;
     message.text = text;
   }
@@ -890,9 +895,20 @@ class Desk extends ChangeNotifier {
     return null;
   }
 
+  TickedFile pick(String path, Ticks t) => TickedFile(path: path, leftOut: Uint32List.fromList(t.out.toList()..sort()), stamp: t.stamp);
+
+  /// What is ticked, down to single lines.
+  List<TickedFile> get tickedFiles => [
+    for (final c in changes ?? const <ChangeInfo>[])
+      if (ticksOf(c).on) pick(c.file.path, ticksOf(c)),
+  ];
+
+  /// Something that could be stashed is left out.
+  bool get choosy => changes?.any((c) => c.file.state != FileState.submodule && (!ticksOf(c).on || ticksOf(c).partly)) ?? false;
+
   Future<void> commit() async {
     if (blocked != null) return;
-    final last = amending, before = _before;
+    final last = amending, before = _before, at = _amendingAt, older = amendingOlder, after = older ? state.loose.indexOf(last!) : 0;
     final wrote = message.text,
         whom = partners,
         text = withPartners(wrote, whom),
@@ -900,12 +916,14 @@ class Desk extends ChangeNotifier {
           for (final c in changes!)
             if (ticksOf(c).partly) c.file.path,
         };
-    final files = [
-      for (final c in changes!)
-        if (ticksOf(c).on) TickedFile(path: c.file.path, leftOut: Uint32List.fromList(ticksOf(c).out.toList()..sort()), stamp: ticksOf(c).stamp),
-    ];
+    final files = tickedFiles;
     await _run(last == null ? 'Committing' : 'Amending', () async {
-      final done = last == null ? await session.commit(files: files, message: text) : await session.amend(last: last, files: files, message: text);
+      final done = last == null
+          ? await session.commit(files: files, message: text)
+          : older
+          ? await session.amendOlder(head: at!, id: last, files: files, message: text)
+          : await session.amend(last: last, files: files, message: text);
+      if (done.kind == JoinKind.nothing) return say(const Message('That commit has all of this already'));
       if (last == null) {
         message.clear();
         partners = const [];
@@ -919,19 +937,23 @@ class Desk extends ChangeNotifier {
       selected = done.id;
       place = Place.history;
       await refresh();
+      // the commit is where it was, below those that were written anew
+      if (older && after > 0 && after < state.loose.length) select(state.loose[after]);
       say(
         Message(
           last == null
               ? 'Committed to ${state.branch ?? 'no branch'}'
               : rewritten
               ? 'Amended. ${here!.upstream} still has the old version'
+              : older
+              ? 'Amended "${text.trim().split('\n').first}"'
               : 'Amended the last commit',
           action: 'Undo',
           onAction: () => undo(
             done.undo!,
             after: () {
               if (last != null) {
-                _amend(last, text, before: before);
+                _amend(last, text, before: before, at: at!);
               } else if (message.text.isEmpty) {
                 message.text = wrote;
                 partners = whom;
@@ -1352,6 +1374,21 @@ class Desk extends ChangeNotifier {
     });
   }
 
+  /// Puts another repository inside this one.
+  Future<void> addPart(String url, String path) => _run('Downloading', () async {
+    final step = await session.addPart(url: url, path: path);
+    place = Place.changes;
+    await refresh();
+    say(Message('Added $path. Commit it, so that others get it, too', action: 'Undo', onAction: () => undo(step)));
+  });
+
+  Future<void> removePart(PartInfo p) => _run('Removing ${baseName(p.path)}', () async {
+    final step = await session.removePart(path: p.path);
+    place = Place.changes;
+    await refresh();
+    say(Message('Removed ${p.path}. Commit that, so that it counts for others, too', action: 'Undo', onAction: () => undo(step)));
+  });
+
   /// The latest steps you took, or those of a branch.
   Future<BeenInfo> been({String? branch, required int most}) => session.been(look: _look, branch: branch, most: most);
 
@@ -1480,6 +1517,38 @@ class Desk extends ChangeNotifier {
     );
   }
 
+  /// Leaves some of what a commit does in it. The rest becomes a commit after it, or is uncommitted again without a message.
+  Future<void> splitCommit(CommitInfo c, {required String head, required List<TickedFile> keep, required String message, String? rest}) async {
+    if (_stuck()) return;
+    final after = state.loose.indexOf(c.id);
+    await _run(rest == null ? 'Taking it out' : 'Splitting the commit', () async {
+      final how = await session.splitCommit(head: head, id: c.id, keep: keep, message: message, rest: rest);
+      stopAmending();
+      selected = how.id;
+      place = rest == null ? Place.changes : Place.history;
+      await refresh();
+      // what stayed is below the commit with the rest
+      final now = rest == null ? after : after + 1;
+      if (after >= 0 && now < state.loose.length) select(state.loose[now]);
+      say(Message(rest == null ? 'Took it out of the commit. It is uncommitted now' : 'Split it into two commits', action: 'Undo', onAction: () => undo(how.undo!)));
+    });
+  }
+
+  /// Does what a patch file says, as commits or only to the files.
+  Future<void> applyPatch(String from, PatchInfo patch, {required bool commits, bool stashFirst = false}) async {
+    if (_stuck()) return;
+    await _run('Applying the patch', () async {
+      final how = await session.applyPatch(from: from, commits: commits, stashFirst: stashFirst);
+      if (commits) {
+        final done = patch.letters.length == 1 ? 'Added "${patch.letters.single.title}"' : 'Added ${plural(patch.letters.length, 'commit')}';
+        return _joined(how, done: stashFirst ? '$done. Your own changes are stashed' : done, nothing: 'There was nothing to add');
+      }
+      place = Place.changes;
+      await refresh();
+      say(Message('Changed ${plural(patch.files.length, 'file')}', action: 'Undo', onAction: () => undo(how.undo!)));
+    }, instead: (p) => _stashFor(p, 'Stash and go on', () => applyPatch(from, patch, commits: commits, stashFirst: true)));
+  }
+
   Future<void> merge(BranchInfo b) async {
     if (_stuck()) return;
     await _run('Merging ${shortName(b)} into $hereName', () async {
@@ -1537,6 +1606,37 @@ class Desk extends ChangeNotifier {
       final step = await session.stash(message: text.isEmpty ? plural(n, 'changed file') : text);
       await refresh();
       say(step == null ? const Message('There was nothing to stash') : Message('Stashed ${plural(n, 'file')}', action: 'Undo', onAction: () => undo(step)));
+    });
+  }
+
+  /// Puts only what is ticked aside, down to single lines.
+  Future<void> stashTicked() async {
+    if (_stuck()) return;
+    final all = changes ?? const <ChangeInfo>[],
+        some = [
+          for (final c in all)
+            if (c.file.state != FileState.submodule && ticksOf(c).on) c,
+        ];
+    if (some.isEmpty) return say(const Message('Tick what you want to stash first'));
+    final before = {for (final c in some) c.file.path: ticks[c.file.path]}, text = draft.trim();
+    await _run('Putting your changes aside', () async {
+      final step = await session.stashSome(
+        files: [for (final c in some) pick(c.file.path, ticksOf(c))],
+        message: text.isEmpty ? (some.length == 1 ? 'Changes to ${baseName(some.single.file.path)}' : plural(some.length, 'changed file')) : text,
+      );
+      // what stays was left out on purpose
+      for (final c in some) {
+        if (ticksOf(c).partly) ticks[c.file.path] = Ticks(on: false);
+      }
+      await refresh();
+      final part = some.any((c) => before[c.file.path]?.partly ?? false);
+      say(
+        Message(
+          part ? 'Stashed what was ticked' : 'Stashed ${plural(some.length, 'file')}',
+          action: 'Undo',
+          onAction: () => undo(step, after: () => before.forEach((path, t) => t == null ? null : ticks[path] = t)),
+        ),
+      );
     });
   }
 

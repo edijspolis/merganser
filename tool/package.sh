@@ -6,7 +6,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)
 # only a package knows its version, and looks for newer ones
-flutter build linux --release --dart-define=MERGANSER_VERSION="$version"
+stamp=$(date +%s)
+flutter build linux --release --dart-define=MERGANSER_VERSION="$version" --dart-define=MERGANSER_BUILD="$stamp"
 
 # The part that runs on servers brings everything it needs, as they may be older than this computer.
 target=x86_64-unknown-linux-gnu
@@ -26,6 +27,8 @@ mkdir -p "$root/DEBIAN" "$root/usr/bin" "$app" "$doc"
 cp -r --no-preserve=mode,ownership build/linux/*/release/bundle/. "$app"
 cp -r --no-preserve=mode,ownership linux/packaging/share "$root/usr"
 cp --no-preserve=mode,ownership engine/target/$target/release/merganser-server "$app"
+# a running program looks here to see whether another one took its place
+echo "$version $stamp" > "$app/version"
 chmod 755 "$app/merganser" "$app/merganser-server"
 ln -s ../lib/merganser/merganser "$root/usr/bin/merganser"
 strip --strip-unneeded "$app/merganser" "$app"/lib/*_plugin.so

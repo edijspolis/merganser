@@ -26,10 +26,12 @@ import 'history.dart';
 import 'online.dart';
 import 'partners.dart';
 import 'parts.dart';
+import 'patch.dart';
 import 'recover.dart';
 import 'remotes.dart';
 import 'requests.dart';
 import 'settings.dart';
+import 'split.dart';
 import 'shelf.dart';
 import 'stashes.dart';
 import 'tags.dart';
@@ -217,6 +219,24 @@ class _FindState extends State<_Find> {
           _Item('Add a co-author', 'Action', () => showPartners(context, shell), also: 'pair with partner'),
         ],
         if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
+        if (words.isNotEmpty) ...[
+          if (d.ticked > 0 && d.choosy && !d.merging) _Item('Stash what is ticked', 'Action', d.stashTicked, also: 'some lines files part of the changes put aside'),
+          if (d.ticked > 0) _Item('Save what is ticked as a patch', 'Action', () => shell.savePatch(d, name: '${d.name} changes'), also: 'diff file export send'),
+          _Item('Apply a patch', 'Action', () => choosePatch(context, shell), also: 'diff file import am mail'),
+          if (d.info case final c? when c.parents.length < 2 && c.files.isNotEmpty) ...[
+            _Item(
+              'Save ${c.short} as a patch',
+              c.title,
+              () => shell.savePatch(d, ids: [c.id], name: c.title),
+              also: 'diff file export send format',
+            ),
+            if (d.state.loose.contains(c.id) && !d.merging && d.hunt == null) ...[
+              _Item('Split ${c.short} in two', c.title, () => showSplit(context, shell, c), also: 'commit edit take out lines apart'),
+              if (c.id != d.state.head) _Item('Amend ${c.short}', c.title, () => d.startAmending(c.id), also: 'edit older commit fixup add changes message'),
+            ],
+          ],
+          if (!d.merging) _Item('Add a submodule', 'Action', shell.askAddPart, also: 'repository inside nested'),
+        ],
         if (d.state.stashes case [final s, ...]) ...[
           _Item('Bring back the stash', s.name, () => d.unstash(s)),
           _Item('Look at ${plural(d.state.stashes.length, 'stash')}', 'Action', () => showStashes(context, shell), also: 'list stashes'),
@@ -239,7 +259,10 @@ class _FindState extends State<_Find> {
           also: 'diff whitespace view',
         ),
       ],
-      if (shell.updates.found case final u?) _Item('Get Merganser ${u.version}', 'Action', () => showUpdate(context, shell), also: 'update upgrade new version'),
+      if (shell.updates.installed case final v?)
+        _Item('Restart to use Merganser $v', 'Action', shell.restart, also: 'update upgrade new version')
+      else if (shell.updates.found case final u?)
+        _Item('Get Merganser ${u.version}', 'Action', () => showUpdate(context, shell), also: 'update upgrade new version'),
       if (words.isNotEmpty) _Item('Settings', 'Action', () => showSettings(context, shell), also: 'preferences options configure fetch background name email identity'),
       if (words.isNotEmpty)
         _Item(motion.still ? 'Let the water flow' : 'Still the water', 'Action', () {

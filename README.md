@@ -8,6 +8,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   what is merged, and pull or push a branch without switching to it.
 - **Clean up commits**: before you push, put commits in another order, squash them into one, change their messages or drop
   them. The button is on every commit that no server has yet.
+- **Split or amend an older commit**, also before you push. Split takes files or single lines out of it, which become the next
+  commit or are uncommitted again. Amend puts the ticked changes into it. Your files stay as they are on disk.
 - **Move a branch** to any commit (reset). What the commits after it changed can stay as uncommitted files, and your own
   uncommitted work is never overwritten.
 - **Lost commits**: find commits that are on no branch any more, after a reset, an amend or a deleted branch, look at them
@@ -23,6 +25,8 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   Or amend the last commit: change its message, or add the ticked files to it.
 - **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.
   All of that can be undone.
+- **Patches**: save a commit, several of them or what is ticked in Changes as a file, and apply one that someone sent you, as
+  commits or only to the files. The dots at the top of Changes have both, and you see what is in a patch before it is applied.
 - **Ignoring**: right-click a new file in Changes to ignore only that, everything with the same ending or its whole folder, for
   everyone or just for you.
 - **Several commits**: hold Shift and click, or use Shift+↑ and ↓, to pick a stretch of commits. Then hold Ctrl and click to add or
@@ -44,7 +48,7 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   push to any one of them, and forget branches that were deleted there. With a fork, what's new in the original shows up as `upstream/main`.
 - **Several folders** (worktrees): open a branch in a folder of its own, next to what you're working on, and remove the folder
   again. What was changed there can be stashed first.
-- **Submodules**: download them or bring them to the commit that belongs here, one or all. Merganser offers that after a clone,
+- **Submodules**: add and remove them (the dots at the top of Changes, or Ctrl+K), download them or bring them to the commit that belongs here, one or all. Merganser offers that after a clone,
   a switch or a pull, and never does it by itself. A changed submodule lists its commits, and commits of yours that are on no
   branch get one before anything moves.
 - **Big files** (Git LFS): choose which types of files stay on the server until they are needed, download the missing ones, lock
@@ -59,11 +63,13 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   in the field that searches, or a word in the corner.
 - **Dark look**: follows your system, or is chosen in Settings or from Ctrl+K. The water is dark either way.
 - **New versions**: an installed Merganser asks GitHub at the start and once a day whether there is a newer one, and says so at the edge
-  of the window. It shows what is new and downloads the package, but you install it. Settings switches the asking off.
+  of the window. It shows what is new and downloads the package, but you install it. Once that is done, Merganser offers
+  to restart. Settings switches the asking off.
 - **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
 - **Signatures**: a shield on every signed commit, with a tick when git can verify it and a cross when something is wrong.
   Click the badge on a commit to see who signed it and what is missing.
-- **Stashes**: everything you put aside, from the button under the commit message. Look inside, bring any of them back,
+- **Stashes**: everything you put aside, from the button under the commit message, or only what is ticked, from the dots at the
+  top of Changes. Look inside, bring any of them back,
   keep a copy, open one on a new branch, or delete it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it. Or open a file in a merge tool, such as
   Meld, KDiff3, Sublime Merge or VS Code. What you save there counts once you finish the merge, and you can start a file over.
@@ -188,7 +194,12 @@ real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/te
 - A merge tool of your own needs `$MERGED` in its command, and can have `$LOCAL`, `$REMOTE` and `$BASE`, as in git's
   `mergetool.<tool>.cmd`. Without a choice in Settings, Merganser takes the one in git's global `merge.tool` when it knows it.
 - The list of git commands is in memory only: the last 400 that could change something and the last 400 that only read.
-- Submodules can't be added or removed here, only downloaded and updated.
+- An older commit can only be split or amended when the commits after it didn't change the same lines. Otherwise nothing
+  happens; commit on its own and move that down with "Clean up", where such conflicts can be settled.
+- A new file can only be stashed as a whole. While a file has uncommitted changes, git doesn't bring a stash back that changes
+  it, too, so commit what stayed first.
+- A patch that doesn't fit is not applied at all, not even the parts that would.
+- The commits of a submodule you removed stay in `.git/modules`, so that you can undo it. Delete its folder there to free the space.
 - `tool/package.sh` builds the program for servers. `tool/run.sh` doesn't, so there you don't get the offer.
 - On Linux with X11, Flutter copies every frame through memory. The moving river costs a bit more than half of one
   processor core there while you use the window. It comes to rest after 15 seconds without input and when another

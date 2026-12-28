@@ -11,11 +11,24 @@ import '../model/updates.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
 
-/// Says at the edge of the window that there is a new version. It stays until you do something about it.
+/// Says at the edge of the window that there is a new version, or that one is installed and waits for a restart. It
+/// stays until you do something about it.
 class UpdateNews extends StatelessWidget {
-  const UpdateNews(this.shell, this.update, {super.key});
-  final Shell shell;
-  final Update update;
+  const UpdateNews(this.text, {super.key, required this.button, required this.onTap, required this.onClose});
+  final String text, button;
+  final VoidCallback onTap, onClose;
+
+  /// What there is to say now, if anything.
+  static Widget? of(BuildContext context, Shell shell) {
+    final u = shell.updates;
+    if (u.due) {
+      return UpdateNews('Merganser ${u.installed} is installed', key: const ValueKey('restart'), button: 'Restart to use it', onTap: shell.restart, onClose: u.notYet);
+    }
+    if (u.news case final n? when u.installed == null) {
+      return UpdateNews('Merganser ${n.version} is out', key: const ValueKey('news'), button: 'What\'s new', onTap: () => showUpdate(context, shell), onClose: u.later);
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -33,23 +46,23 @@ class UpdateNews extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Merganser ${update.version} is out',
+            text,
             style: Type.ui(weight: FontWeight.w600, color: Ink.foam),
           ),
           const SizedBox(width: 14),
           Tap(
-            onTap: () => showUpdate(context, shell),
+            onTap: onTap,
             color: Ink.accent,
             height: 44,
             center: true,
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Text(
-              'What\'s new',
+              button,
               style: Type.ui(weight: FontWeight.w700, color: Ink.onAccent),
             ),
           ),
           Tap(
-            onTap: shell.updates.later,
+            onTap: onClose,
             label: 'Not now',
             tip: 'Not now',
             height: 44,
@@ -107,6 +120,23 @@ class _About extends StatelessWidget {
 
   Widget _steps(BuildContext context, Updates u) {
     final dim = Type.ui(size: 15, color: Ink.dim);
+    if (u.installed != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Text('Merganser ${u.installed} is installed. This window is still the old one.', style: Type.ui(color: Ink.ink)),
+          PaperButton(
+            'Restart to use it',
+            accent: true,
+            onTap: () {
+              Navigator.of(context).pop();
+              shell.restart();
+            },
+          ),
+        ],
+      );
+    }
     if (u.state == UpdateState.got) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -114,8 +144,8 @@ class _About extends StatelessWidget {
         children: [
           Text(
             u.clicks
-                ? 'Your system\'s installer opens it now. Start Merganser again when it is installed. From a terminal it is:'
-                : 'It is in ${folderName(u.file!)}. Install it from a terminal, then start Merganser again:',
+                ? 'Your system\'s installer opens it now. Merganser asks to restart when that is done. From a terminal it is:'
+                : 'It is in ${folderName(u.file!)}. Install it from a terminal. Merganser asks to restart when that is done:',
             style: Type.ui(color: Ink.ink),
           ),
           SelectableText(u.command, style: Type.mono(14, color: Ink.ink)),
