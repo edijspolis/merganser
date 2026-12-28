@@ -306,7 +306,8 @@ pub fn move_to(repo: &Repo, head: ObjectId, to: ObjectId, keep: bool, stash_firs
 pub fn stash(repo: &Repo, message: &str) -> Outcome<Option<ObjectId>> {
     after_the_first(repo)?;
     let before = stash_id(repo)?;
-    cli::done(git(&repo.root).args(["stash", "push", "--quiet", "--include-untracked", "-m", message]), None)?;
+    // git clears away the new files with a pattern of its own, which some versions take for a name when paths are literal
+    cli::done(git(&repo.root).env("GIT_LITERAL_PATHSPECS", "0").args(["stash", "push", "--quiet", "--include-untracked", "-m", message]), None)?;
     Ok(stash_id(repo)?.filter(|id| Some(*id) != before))
 }
 
