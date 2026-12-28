@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prepares a release of the version in pubspec.yaml: builds the package, and writes latest.json, by which every
 # installed Merganser finds out about it. The packages for macOS and Windows are made on such computers; put them into
-# build/release/<version>/ first, or nobody there hears about this version. Then it helps to publish both on GitHub, and does nothing there by itself.
+# build/release/<version>/ first, each with the .origin file that was made with it, or nobody there hears about this version. Then it helps to publish both on GitHub, and does nothing there by itself.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -24,19 +24,29 @@ fi
 notes=$(awk -v h="## $version" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md | sed -e '/./,$!d')
 [ -n "$notes" ] || no "Write down what is new in CHANGELOG.md first, under the heading \"## $version\"."
 
-bash tool/package.sh > /dev/null
 arch=$(dpkg --print-architecture)
 name=merganser_${version}_$arch.deb
 to=build/release/$version
 mkdir -p "$to"
-cp "build/$name" "$to/$name"
 
 # what each system calls its package in latest.json, and the file; lib/model/updates.dart knows the same
 files=("$arch=$name")
 missing=()
+others=()
 for one in "macos=merganser_${version}_universal.dmg" "windows_x64=merganser_${version}_windows_x64.zip"; do
-    if [ -f "$to/${one#*=}" ]; then files+=("$one"); else missing+=("${one#*=}"); fi
+    if [ -f "$to/${one#*=}" ]; then
+        files+=("$one")
+        others+=("$to/${one#*=}")
+    else
+        missing+=("${one#*=}")
+    fi
 done
+# all of them have to be made from what is published, and this takes less time than finding out later
+. tool/env.sh
+[ ${#others[@]} = 0 ] || dart tool/packing.dart check "${others[@]}" || no "Nothing was made."
+
+bash tool/package.sh > /dev/null
+cp "build/$name" "$to/$name"
 version=$version notes=$notes python3 - "$to" "${files[@]}" <<'END'
 import hashlib, json, os, sys
 to, *files = sys.argv[1:]

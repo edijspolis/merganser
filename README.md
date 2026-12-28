@@ -284,11 +284,10 @@ a warning on other computers, the app would need a "Developer ID" certificate an
 
 ### Make a zip for Windows
 
-There is no script for it. Build it with its version, or it never looks for new ones:
+    powershell -ExecutionPolicy Bypass -File tool\package_windows.ps1
 
-    flutter build windows --release --dart-define=MERGANSER_VERSION=<version>
-
-Then put what is in `build/windows/x64/runner/Release/` into a folder called `merganser`, and zip that as `merganser_<version>_windows_x64.zip`.
+This runs on Windows and makes `build/merganser_<version>_windows_x64.zip`. It adds the parts of Microsoft's runtime that Merganser
+can't start without, as not every computer has them, and takes them from Visual Studio.
 
 ### Publish a version
 
@@ -297,9 +296,12 @@ Raise the version in `pubspec.yaml`, write down what is new in `CHANGELOG.md`, c
     tool/release.sh
 
 builds the package and `latest.json`, the small file by which others hear about it, and says how to publish both on GitHub.
-It runs on Linux and only makes the package for Linux. Make those for Windows and macOS first, on such computers and from the same commit, and
-put them into `build/release/<version>/` where you run it. Then `latest.json` has them, too. It warns when one is missing, as nobody on that
-system would hear about the version. Don't exchange a file after that: `latest.json` has its checksum.
+It runs on Linux and only makes the package for Linux. For the others, pull the same commit on a Mac and on Windows, use the scripts above
+there, and copy each package with the `.origin` file next to it into `build/release/<version>/`. That file says which commit the package was
+made from, and `tool/release.sh` stops when it is another one. It warns when a package is missing, as nobody on that system would hear about
+the version, and when the versions of Dart or Rust differ. Don't exchange a file after that: `latest.json` has its checksum. The `.origin`
+files aren't published.
+
 Only packages look for new versions; a program started with `tool/run.sh` never does.
 
 ## How it is made
@@ -377,5 +379,6 @@ published by the Free Software Foundation, either version 3 of the License, or (
 without any warranty. The whole text is in [LICENSE](LICENSE).
 
 Parts made by others keep their own licences: the fonts Funnel Display, Funnel Sans and JetBrains Mono are under the Open Font
-License (`assets/fonts/`), and `rust_builder/cargokit` has its licence next to it. On Linux, an installed Merganser
-lists those of all libraries in `/usr/share/doc/merganser`.
+License (`assets/fonts/`), and `rust_builder/cargokit` has its licence next to it. Merganser brings those
+of all libraries along: in `/usr/share/doc/merganser` on Linux, in the folder `licences` on Windows, and in
+`Merganser.app/Contents/Resources/licences` on macOS.

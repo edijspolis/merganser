@@ -15,6 +15,9 @@ app=$work/image/Merganser.app
 mkdir "$work/image"
 ditto build/macos/Build/Products/Release/merganser.app "$app"
 ln -s /Applications "$work/image/Applications"
+# before it is signed, as nothing in there may change afterwards
+assets=$app/Contents/Frameworks/App.framework/Resources/flutter_assets
+dart tool/packing.dart licences "$app/Contents/Resources/licences" "$assets" x86_64-apple-darwin aarch64-apple-darwin
 # without a certificate, Flutter leaves a permission for debuggers in the app, and this takes it out
 codesign --force --sign - --entitlements macos/Runner/Release.entitlements "$app"
 codesign --verify --deep --strict "$app"
@@ -26,4 +29,4 @@ hdiutil verify -quiet "$image"
 
 echo
 echo "$image is ready, $(du -h "$image" | cut -f1 | tr -d ' ')."
-echo "For a release, put it into build/release/$version/ on the computer where tool/release.sh runs, before you run that."
+dart tool/packing.dart origin "$image"

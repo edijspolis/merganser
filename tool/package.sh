@@ -58,7 +58,8 @@ Merganser contains these parts made by others:
 - Rust libraries. Their names and licences are in
   /usr/share/doc/merganser/rust-libraries.gz
 END
-python3 tool/licences.py | gzip -9n > "$doc/rust-libraries.gz"
+dart tool/packing.dart rust "$work/rust"
+gzip -9n < "$work/rust" > "$doc/rust-libraries.gz"
 
 # which packages the program needs, found by looking at what it links to
 mkdir "$work/debian"
