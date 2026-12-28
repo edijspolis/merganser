@@ -2,6 +2,11 @@
 
 Each version has a heading of its own. `tool/release.sh` publishes the text under it, and the app shows it as it is here.
 
+## 1.8.1
+
+- On macOS and Windows, too, Merganser tells you when there is a new version, and downloads it when you want it.
+- Fixed: with some versions of git, new files stayed in the folder when everything was stashed, and the stash couldn't be brought back.
+
 ## 1.8.0
 
 - Split a commit that no server has yet: untick files or click lines, and they become the next commit or are uncommitted again.

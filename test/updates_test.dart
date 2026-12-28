@@ -29,7 +29,7 @@ class Releases {
   String latest(Map<String, Object?> more) => jsonEncode({
     'version': version,
     'notes': notes,
-    'packages': {'amd64': more},
+    'packages': {'amd64': more, 'macos': more, 'windows_x64': more},
   });
 
   Future<void> _answer(HttpRequest ask) async {
@@ -83,8 +83,26 @@ void main() {
     });
     expect(Update.read(say('1.6.0', 5, sum), 'amd64')!.file, 'merganser_1.6.0_amd64.deb');
     expect(Update.read(say('1.6.0', 5, sum), 'arm64'), null);
+    String? file(String arch) => Update.read(say('1.6.0', 5, sum).replaceFirst('amd64', arch), arch)?.file;
+    expect(file('macos'), 'merganser_1.6.0_universal.dmg');
+    expect(file('windows_x64'), 'merganser_1.6.0_windows_x64.zip');
     for (final bad in ['', 'x', '[]', '{}', '{"version": 3}', say('../../x', 5, sum), say('1.6.0', -1, sum), say('1.6.0', 5, 'zz'), say('1.6.0', '5', sum), say('1.6.0', 1 << 40, sum)]) {
       expect(Update.read(bad, 'amd64'), null, reason: bad);
+    }
+  });
+
+  test('reads a sum the way every system prints it', () {
+    final sum = '0123456789abcdef' * 4;
+    for (final said in [
+      '$sum  /home/me/a.deb',
+      '\\$sum  /home/me/a\\nb.deb',
+      'SHA256 hash of C:\\a.zip:\r\n$sum\r\nCertUtil: -hashfile command completed successfully.',
+      'SHA256-Hash von C:\\a.zip:\r\n${sum.replaceAllMapped(RegExp('..'), (m) => '${m[0]} ')}\r\nCertUtil: fertig.',
+    ]) {
+      expect(Updates.sumIn(said), sum, reason: said);
+    }
+    for (final said in ['', 'CertUtil: -hashfile command FAILED: 0x80070002', '${sum}0  a.deb']) {
+      expect(Updates.sumIn(said), '', reason: said);
     }
   });
 
@@ -195,6 +213,19 @@ void main() {
       expect(page.asked.length, asked + 2);
     });
 
+    test('opens the disk image on macOS and the zip on Windows', () async {
+      for (final (arch, name, program) in [('macos', 'merganser_1.6.0_universal.dmg', 'open'), ('windows_x64', 'merganser_1.6.0_windows_x64.zip', 'explorer')]) {
+        final u = fresh()..arch = arch;
+        await u.look();
+        await u.get();
+        expect((u.state, u.trouble), (UpdateState.got, null));
+        expect(page.asked.last, '/download/v1.6.0/$name');
+        expect(started.last, [program, '${folder.path}${Platform.pathSeparator}$name']);
+        expect(u.steps, isNotNull);
+      }
+      expect(fresh().steps, null, reason: 'there it is a package');
+    });
+
     test('notices that another one was installed', () async {
       final here = File('${folder.path}/version'), u = fresh()..program = '${folder.path}/merganser';
       await u.lookAround();
@@ -239,6 +270,36 @@ void main() {
       await u.get();
       expect(u.trouble, startsWith('It couldn\'t be saved.'));
     });
+  });
+
+  testWidgets('says how to replace this one where nothing installs it', (t) async {
+    HttpOverrides.global = null;
+    final page = (await t.runAsync(Releases.open))!, lab = await Lab.open(t);
+    final u = lab.shell.updates
+      ..arch = 'macos'
+      ..place = page.place
+      ..folder = (() async => lab.folder.path)
+      ..installer = (() async => true)
+      ..version = '1.5.0';
+    unawaited(u.look());
+    await lab.until(() => u.news != null, 'the news');
+    await lab.rest();
+    await lab.tap('What\'s new');
+    await lab.tap('Get it');
+    await lab.until(() => u.state == UpdateState.got, 'the disk image');
+    await lab.rest();
+    expect(find.textContaining('Quit Merganser'), findsOneWidget);
+    expect(find.textContaining('sudo'), findsNothing);
+    await lab.shot('update-got-macos');
+    await lab.tap('Open it again');
+    expect(
+      [for (final s in lab.started) s.$1],
+      [
+        for (var i = 0; i < 2; i++) ['open', u.file],
+      ],
+    );
+    await t.runAsync(page.close);
+    await lab.close();
   });
 
   testWidgets('tells about it at the edge of the window', (t) async {

@@ -137,6 +137,16 @@ class _About extends StatelessWidget {
         ],
       );
     }
+    if ((u.state, u.steps) case (UpdateState.got, final steps?)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Text('It is in ${folderName(u.file!)}${u.clicks ? ', and opens now' : ''}. $steps', style: Type.ui(color: Ink.ink)),
+          PaperButton(u.clicks ? 'Open it again' : 'Open it', onTap: u.open),
+        ],
+      );
+    }
     if (u.state == UpdateState.got) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,

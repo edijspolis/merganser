@@ -61,8 +61,8 @@ This also opens the repository you are in:
 
 ### On Windows and macOS
 
-Merganser hasn't been tried there as much as on Linux. It doesn't tell you about new versions there, so look at the
-[releases](https://github.com/edijspolis/merganser/releases) now and then. If something doesn't work, it would be good to [hear about it](https://github.com/edijspolis/merganser/issues).
+Merganser hasn't been tried there as much as on Linux. From 1.8.1 on it tells you about new versions there, too, and downloads them. You
+then put the new one in place of the old one yourself. If you have an older one, get the [latest release](https://github.com/edijspolis/merganser/releases/latest) once by hand. If something doesn't work, it would be good to [hear about it](https://github.com/edijspolis/merganser/issues).
 
 ## A look around
 
@@ -214,9 +214,9 @@ Click a line to open it.
 - **Dark look**: follows your system, or is chosen in Settings or from Ctrl+K. The water is dark either way.
 - **Signs of work**: whatever takes longer than a moment shows it, with a line along the edge of the view that is waiting, dots
   in the field that searches, or a word in the corner.
-- **New versions** (only on Linux): an installed Merganser asks GitHub at the start and once a day whether there is a newer one, and says so at the edge
-  of the window. It shows what is new and downloads the package, but you install it. Once that is done, Merganser offers
-  to restart. Settings switches the asking off.
+- **New versions**: an installed Merganser asks GitHub at the start and once a day whether there is a newer one, and says so at the edge
+  of the window. It shows what is new and downloads the package, but you install it. On Linux, Merganser offers
+  to restart once that is done. Settings switches the asking off.
 - **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
 
 </details>
@@ -275,16 +275,20 @@ merganser` takes it off again; your settings stay in `~/.local/share/merganser`.
 
 ### Make a disk image for macOS
 
-There is no script for it yet. After `flutter build macos --release`:
+    tool/package_macos.sh
 
-    mkdir build/dmg
-    ditto build/macos/Build/Products/Release/merganser.app build/dmg/Merganser.app
-    ln -s /Applications build/dmg/Applications
-    codesign --force --sign - --entitlements macos/Runner/Release.entitlements build/dmg/Merganser.app
-    hdiutil create -volname Merganser -srcfolder build/dmg -format UDZO build/merganser_universal.dmg
+This runs on a Mac and makes `build/merganser_<version>_universal.dmg`, for Intel and Apple Silicon.
 
-Without a certificate of its own, Flutter leaves a permission for debuggers in the app, and `codesign` takes it out. To open without
+Without a certificate of its own, Flutter leaves a permission for debuggers in the app, and the script takes it out. To open without
 a warning on other computers, the app would need a "Developer ID" certificate and Apple's notarization.
+
+### Make a zip for Windows
+
+There is no script for it. Build it with its version, or it never looks for new ones:
+
+    flutter build windows --release --dart-define=MERGANSER_VERSION=<version>
+
+Then put what is in `build/windows/x64/runner/Release/` into a folder called `merganser`, and zip that as `merganser_<version>_windows_x64.zip`.
 
 ### Publish a version
 
@@ -293,8 +297,10 @@ Raise the version in `pubspec.yaml`, write down what is new in `CHANGELOG.md`, c
     tool/release.sh
 
 builds the package and `latest.json`, the small file by which others hear about it, and says how to publish both on GitHub.
-It runs on Linux and only makes the package for Linux. Build those for Windows and macOS on such computers, from the same commit, and add them to the release.
-Only packages for Linux look for new versions; a program started with `tool/run.sh` never does.
+It runs on Linux and only makes the package for Linux. Make those for Windows and macOS first, on such computers and from the same commit, and
+put them into `build/release/<version>/` where you run it. Then `latest.json` has them, too. It warns when one is missing, as nobody on that
+system would hear about the version. Don't exchange a file after that: `latest.json` has its checksum.
+Only packages look for new versions; a program started with `tool/run.sh` never does.
 
 ## How it is made
 

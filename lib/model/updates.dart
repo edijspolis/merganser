@@ -37,11 +37,18 @@ class Update {
       final size = package['size'] as int, sum = package['sha256'] as String;
       if (!_number.hasMatch(version) || !_hash.hasMatch(sum) || size <= 0 || size > 500 << 20) return null;
       // the name isn't taken from there, as it becomes a file on this computer
-      return Update(version, (all['notes'] as String? ?? '').trim(), 'merganser_${version}_$arch.deb', size, sum);
+      return Update(version, (all['notes'] as String? ?? '').trim(), _name(version, arch), size, sum);
     } catch (_) {
       return null;
     }
   }
+
+  /// What `tool/release.sh` calls them.
+  static String _name(String version, String arch) => switch (arch) {
+    'macos' => 'merganser_${version}_universal.dmg',
+    'windows_x64' => 'merganser_${version}_windows_x64.zip',
+    _ => 'merganser_${version}_$arch.deb',
+  };
 }
 
 enum UpdateState { idle, looking, getting, got }
@@ -105,9 +112,12 @@ class Updates {
   static const page = 'https://github.com/edijspolis/merganser/releases';
   String place = page;
 
+  /// Which of the packages is for this computer.
   String arch = switch (Abi.current()) {
     Abi.linuxX64 => 'amd64',
     Abi.linuxArm64 => 'arm64',
+    Abi.macosX64 || Abi.macosArm64 => 'macos',
+    Abi.windowsX64 => 'windows_x64',
     _ => '',
   };
 
@@ -227,6 +237,10 @@ class Updates {
   Future<String> Function() folder = _downloads;
 
   static Future<String> _downloads() async {
+    if (!Platform.isLinux) {
+      final dir = '${Settings.home()}${Platform.pathSeparator}Downloads';
+      return await Directory(dir).exists() ? dir : Settings.home();
+    }
     // not every desktop has it
     final dir = await askProgram(command: ['xdg-user-dir', 'DOWNLOAD']) ?? '';
     return dir.isNotEmpty && await Directory(dir).exists() ? dir : Settings.home();
@@ -235,9 +249,29 @@ class Updates {
   /// Whether a click on a package does something here.
   Future<bool> Function() installer = _installer;
 
-  static Future<bool> _installer() async => (await askProgram(command: ['xdg-mime', 'query', 'default', 'application/vnd.debian.binary-package']) ?? '').isNotEmpty;
+  static Future<bool> _installer() async => !Platform.isLinux || (await askProgram(command: ['xdg-mime', 'query', 'default', 'application/vnd.debian.binary-package']) ?? '').isNotEmpty;
 
-  static Future<String> _sum(File f) async => (await askProgram(command: ['sha256sum', '--', f.path]) ?? '').replaceFirst(r'\', '').split(' ').first;
+  static Future<String> _sum(File f) async {
+    final said = await askProgram(
+      command: Platform.isWindows
+          ? ['certutil', '-hashfile', f.path, 'SHA256']
+          : Platform.isMacOS
+          ? ['shasum', '-a', '256', '--', f.path]
+          : ['sha256sum', '--', f.path],
+    );
+    return sumIn(said ?? '');
+  }
+
+  /// The SHA-256 in what such a program prints. On Windows it has a line of its own, on some with spaces in it.
+  static String sumIn(String said) {
+    for (final line in said.split('\n')) {
+      final text = line.trim().toLowerCase();
+      if (RegExp(r'^\\?([0-9a-f]{64})( |$)').firstMatch(text) case final m?) return m[1]!;
+      final close = text.replaceAll(' ', '');
+      if (Update._hash.hasMatch(close)) return close;
+    }
+    return '';
+  }
 
   /// Fetches the package, makes sure that it is whole, and hands it to the program that installs packages.
   Future<void> get() async {
@@ -249,7 +283,7 @@ class Updates {
     tell();
     File? half;
     try {
-      final to = File('${await folder()}/${u.file}');
+      final to = File('${await folder()}${Platform.pathSeparator}${u.file}');
       if (!await to.exists() || await _sum(to) != u.sum) {
         half = File('${to.path}.part');
         final body = await _open(Uri.parse('$place/download/v${u.version}/${u.file}')), out = await half.open(mode: FileMode.write);
@@ -298,14 +332,26 @@ class Updates {
 
   Future<void> open() async {
     try {
-      await opener.start(['xdg-open', file!], folderName(file!));
+      final program = switch (arch) {
+        'macos' => 'open',
+        'windows_x64' => 'explorer',
+        _ => 'xdg-open',
+      };
+      await opener.start([program, file!], folderName(file!));
     } on ProcessException {
       clicks = false;
       if (!_gone) tell();
     }
   }
 
-  /// Installs it from a terminal.
+  /// How to put the new version in place of this one, where no installer does that.
+  String? get steps => switch (arch) {
+    'macos' => 'Quit Merganser, then drag the new one into Applications and replace the old one.',
+    'windows_x64' => 'Close Merganser, then unpack the zip and put its merganser folder in place of the old one.',
+    _ => null,
+  };
+
+  /// Installs it from a terminal, on Linux.
   String get command => 'sudo apt install \'${file!.replaceAll("'", r"'\''")}\'';
 }
 
