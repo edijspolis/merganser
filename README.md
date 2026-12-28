@@ -1,40 +1,77 @@
+<div align="center">
+
+<img src="assets/icon/merganser.png" width="112" alt="The Merganser logo, a duck">
+
 # Merganser
 
-A fast git client for Linux, Windows and macOS where your history is a river, and a duck shows where you are.
+**A fast git client where your history is a river, and a duck shows where you are.**
+
+[Download](https://github.com/edijspolis/merganser/releases/latest) · [Pictures](#a-look-around) · [Everything it does](#everything-it-does) · [Keys](#keys) · [What is new](CHANGELOG.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/history-dark.webp">
+  <img src="docs/history.webp" alt="The history of a repository: each branch is a coloured stream, and the selected commit is open next to it with its changes">
+</picture>
+
+</div>
+
+- **Quick.** A readable history 0.4 seconds after the start, in a repository with 92,000 commits.
+- **Forgiving.** Almost everything can be undone with the button that appears right after you did it.
+- **Your own git.** Changes are made by the `git` you have installed, so your hooks, signing and settings work as in a terminal.
+- **Discreet.** Merganser keeps passwords and tokens in memory only, until you close it.
+- **Free software**, under the [GPL](#licence).
+
+## Install it
+
+For Debian, Ubuntu, Mint and their relatives, download the `.deb` from the [latest release](https://github.com/edijspolis/merganser/releases/latest). Then run this in
+the folder it is in:
+
+    sudo apt install ./merganser_*.deb
+
+Merganser is in the menu then, and `merganser .` in a terminal opens the repository you are in. It tells you when there is
+a newer version. No repository at hand? "Try a sample repository" makes the one in these pictures.
+
+Windows and macOS: the project is made for them, too, but nobody has built it there yet. If you try, it would be good to hear how it went.
+
+## A look around
+
+### Commit exactly what you mean
+
+Tick files, or click single lines to leave them out. What you leave out stays uncommitted, can be stashed, or thrown away.
+
+<img src="docs/changes.webp" alt="Changes: three of four files are ticked, and two lines of one file are crossed out as they are left out of the commit">
+
+### Settle conflicts by picking a side
+
+Both versions are on the left, and the finished file is on the right while you decide.
+
+<img src="docs/merge.webp" alt="A merge: two versions of the same line as cards, the picked one flows into the file next to it">
+
+### Clean up before you push
+
+Drag commits into another order, squash, reword or drop them, split one in two, or put a correction into an older one.
+
+<img src="docs/clean-up.webp" alt="Clean up commits: one commit is dropped and one is squashed into another, five commits will be three">
+
+### Find when a piece of code came or went
+
+Search the code of all commits, and get to the ones that added or removed it.
+
+<img src="docs/search.webp" alt="A search for SOUNDS found two commits, and shows the lines that added it">
+
+## Everything it does
+
+Click a line to open it.
+
+<details>
+<summary><b>Looking around</b></summary>
 
 - **History**: every branch as a stream, with the commit you pick on paper next to it. Branch, switch, merge,
   rebase, cherry-pick, revert, push and pull from here.
-- **Branches** (Ctrl+B): all of them, yours and the server's, however old. Rename, delete here or on the server, clean up
-  what is merged, and pull or push a branch without switching to it.
-- **Clean up commits**: before you push, put commits in another order, squash them into one, change their messages or drop
-  them. The button is on every commit that no server has yet.
-- **Split or amend an older commit**, also before you push. Split takes files or single lines out of it, which become the next
-  commit or are uncommitted again. Amend puts the ticked changes into it. Your files stay as they are on disk.
-- **Move a branch** to any commit (reset). What the commits after it changed can stay as uncommitted files, and your own
-  uncommitted work is never overwritten.
-- **Lost commits**: find commits that are on no branch any more, after a reset, an amend or a deleted branch, look at them
-  and bring them back. Deleted stashes, too.
-- **Where you've been** (reflog): every step you took, such as a switch, a commit, a pull or a reset, with a way back to each.
-  Open it from the Branches window or Ctrl+K.
-- **Find what broke** (bisect): pick a commit that works and one that doesn't. Merganser takes you to the ones in between, you
-  say whether each works, and a few steps later it shows the commit that broke it. Then you go back to where you began.
+- **Diffs** mark the words that changed within a line, in one column or side by side, and can ignore spaces.
+- **Pictures**: a changed picture is shown as it was and as it is now (PNG, JPEG, GIF, WebP, BMP and ICO).
 - **Compare** any two branches, tags or commits: which commits only one of them has, and which files differ. It is in the menu
   of a branch or tag, on every commit, and in Ctrl+K. Or select a commit and click another one while holding Ctrl.
-- **Diffs** mark the words that changed within a line, in one column or side by side, and can ignore spaces.
-- **Changes**: tick files, or click single lines to leave them out, then commit.
-  Or amend the last commit: change its message, or add the ticked files to it.
-- **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.
-  All of that can be undone.
-- **Patches**: save a commit, several of them or what is ticked in Changes as a file, and apply one that someone sent you, as
-  commits or only to the files. The dots at the top of Changes have both, and you see what is in a patch before it is applied.
-- **Ignoring**: right-click a new file in Changes to ignore only that, everything with the same ending or its whole folder, for
-  everyone or just for you.
-- **Several commits**: hold Shift and click, or use Shift+↑ and ↓, to pick a stretch of commits. Then hold Ctrl and click to add or
-  leave out single ones. Cherry-pick or revert them all in one go, with one Undo. Right-click a commit for the same.
-- **Other programs**: open a file in your editor from a commit or from Changes, and the repository in a terminal, the editor or the
-  file manager from Ctrl+K. Settings has a list of the editors, terminals and merge tools it found, and room for a command of your own.
-- **Co-authors**: add people who wrote a commit with you, from those who have commits here or by name and email.
-- **Pictures**: a changed picture is shown as it was and as it is now (PNG, JPEG, GIF, WebP, BMP and ICO).
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
   Open it from a file in History or Changes, or find any file with Ctrl+K.
 - **Search the code of all commits** (Ctrl+Shift+F): type a piece of code, and see every commit that added or removed it, newest
@@ -42,37 +79,68 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
   when the code is there more or less often after it, so one that only moves it within a file doesn't, and neither does a merge.
 - **All files of an old commit**: Browse files on any commit shows its folders and files as they were then, with pictures. Find a
   file by a part of its path, see its history from there, and save a copy of it anywhere, also when git runs on a server.
-- **Tags** (Ctrl+T): name a commit, with a message if you like, and find any tag again. Compare them with the server's, push
-  yours, get the missing ones, and delete them here or there.
-- **Remotes**: add, rename, change or remove the servers of a repository, from the Branches window or Ctrl+K. Fetch from or
-  push to any one of them, and forget branches that were deleted there. With a fork, what's new in the original shows up as `upstream/main`.
-- **Several folders** (worktrees): open a branch in a folder of its own, next to what you're working on, and remove the folder
-  again. What was changed there can be stashed first.
-- **Submodules**: add and remove them (the dots at the top of Changes, or Ctrl+K), download them or bring them to the commit that belongs here, one or all. Merganser offers that after a clone,
-  a switch or a pull, and never does it by itself. A changed submodule lists its commits, and commits of yours that are on no
-  branch get one before anything moves.
-- **Big files** (Git LFS): choose which types of files stay on the server until they are needed, download the missing ones, lock
-  a file while you change it, and clear old versions from this computer once the server is sure to have them.
-- **Fetching by itself**: every ten minutes, or as often as you like, Merganser asks the servers of the repository on screen what
-  is new. It never asks for a password then, and waits while you talk to a server yourself. As with any program that does
-  this, name the commit you expect when you use `git push --force-with-lease` in a terminal.
-- **Folders on a server**: when a folder is mounted over SSH (sshfs), git can run on that server instead of reading every
-  file over the network. Merganser asks first, then puts a small program into `.cache/merganser` there and talks to it over
-  one SSH connection, with your key. Settings switches it off again, which deletes the program.
-- **Signs of work**: whatever takes longer than a moment shows it, with a line along the edge of the view that is waiting, dots
-  in the field that searches, or a word in the corner.
-- **Dark look**: follows your system, or is chosen in Settings or from Ctrl+K. The water is dark either way.
-- **New versions**: an installed Merganser asks GitHub at the start and once a day whether there is a newer one, and says so at the edge
-  of the window. It shows what is new and downloads the package, but you install it. Once that is done, Merganser offers
-  to restart. Settings switches the asking off.
-- **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
 - **Signatures**: a shield on every signed commit, with a tick when git can verify it and a cross when something is wrong.
   Click the badge on a commit to see who signed it and what is missing.
+- **Tags** (Ctrl+T): name a commit, with a message if you like, and find any tag again. Compare them with the server's, push
+  yours, get the missing ones, and delete them here or there.
+
+</details>
+
+<details>
+<summary><b>Committing</b></summary>
+
+- **Changes**: tick files, or click single lines to leave them out, then commit.
+  Or amend the last commit: change its message, or add the ticked files to it.
+- **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.
+  All of that can be undone.
 - **Stashes**: everything you put aside, from the button under the commit message, or only what is ticked, from the dots at the
   top of Changes. Look inside, bring any of them back,
   keep a copy, open one on a new branch, or delete it.
+- **Patches**: save a commit, several of them or what is ticked in Changes as a file, and apply one that someone sent you, as
+  commits or only to the files. The dots at the top of Changes have both, and you see what is in a patch before it is applied.
+- **Ignoring**: right-click a new file in Changes to ignore only that, everything with the same ending or its whole folder, for
+  everyone or just for you.
+- **Co-authors**: add people who wrote a commit with you, from those who have commits here or by name and email.
+
+</details>
+
+<details>
+<summary><b>Branches, merging and tidying up</b></summary>
+
+- **Branches** (Ctrl+B): all of them, yours and the server's, however old. Rename, delete here or on the server, clean up
+  what is merged, and pull or push a branch without switching to it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it. Or open a file in a merge tool, such as
   Meld, KDiff3, Sublime Merge or VS Code. What you save there counts once you finish the merge, and you can start a file over.
+- **Clean up commits**: before you push, put commits in another order, squash them into one, change their messages or drop
+  them. The button is on every commit that no server has yet.
+- **Split or amend an older commit**, also before you push. Split takes files or single lines out of it, which become the next
+  commit or are uncommitted again. Amend puts the ticked changes into it. Your files stay as they are on disk.
+- **Several commits**: hold Shift and click, or use Shift+↑ and ↓, to pick a stretch of commits. Then hold Ctrl and click to add or
+  leave out single ones. Cherry-pick or revert them all in one go, with one Undo. Right-click a commit for the same.
+- **Move a branch** to any commit (reset). What the commits after it changed can stay as uncommitted files, and your own
+  uncommitted work is never overwritten.
+
+</details>
+
+<details>
+<summary><b>When something went wrong</b></summary>
+
+- **Lost commits**: find commits that are on no branch any more, after a reset, an amend or a deleted branch, look at them
+  and bring them back. Deleted stashes, too.
+- **Where you've been** (reflog): every step you took, such as a switch, a commit, a pull or a reset, with a way back to each.
+  Open it from the Branches window or Ctrl+K.
+- **Find what broke** (bisect): pick a commit that works and one that doesn't. Merganser takes you to the ones in between, you
+  say whether each works, and a few steps later it shows the commit that broke it. Then you go back to where you began.
+- **Git commands** (Ctrl+L): what Merganser ran in this repository since it started, how long it took, and what git said when it
+  went wrong. Passwords in addresses are left out.
+
+</details>
+
+<details>
+<summary><b>Servers, GitHub and GitLab</b></summary>
+
+- **Remotes**: add, rename, change or remove the servers of a repository, from the Branches window or Ctrl+K. Fetch from or
+  push to any one of them, and forget branches that were deleted there. With a fork, what's new in the original shows up as `upstream/main`.
 - **Pull requests and issues** (Ctrl+R) of GitHub and GitLab, also on a server of your own: read them with their checks and
   comments, switch to the branch of one, also when it comes from someone's fork, and create new ones. When yours is a fork,
   you see those of the original.
@@ -82,43 +150,48 @@ A fast git client for Linux, Windows and macOS where your history is a river, an
 - **Checks (CI)**: a sign on every branch and commit that passed, failed or is still running, and a word when they fail on the
   branch you are on. Click it to see all of them.
 - **Your repositories online**: a list of everything you have on GitHub and GitLab, to clone with a click.
+- **Fetching by itself**: every ten minutes, or as often as you like, Merganser asks the servers of the repository on screen what
+  is new. It never asks for a password then, and waits while you talk to a server yourself. As with any program that does
+  this, name the commit you expect when you use `git push --force-with-lease` in a terminal.
+- **Folders on a server**: when a folder is mounted over SSH (sshfs), git can run on that server instead of reading every
+  file over the network. Merganser asks first, then puts a small program into `.cache/merganser` there and talks to it over
+  one SSH connection, with your key. Settings switches it off again, which deletes the program.
+
+</details>
+
+<details>
+<summary><b>Bigger projects</b></summary>
+
+- **Several folders** (worktrees): open a branch in a folder of its own, next to what you're working on, and remove the folder
+  again. What was changed there can be stashed first.
+- **Submodules**: add and remove them (the dots at the top of Changes, or Ctrl+K), download them or bring them to the commit that belongs here, one or all. Merganser offers that after a clone,
+  a switch or a pull, and never does it by itself. A changed submodule lists its commits, and commits of yours that are on no
+  branch get one before anything moves.
+- **Big files** (Git LFS): choose which types of files stay on the server until they are needed, download the missing ones, lock
+  a file while you change it, and clear old versions from this computer once the server is sure to have them.
+
+</details>
+
+<details>
+<summary><b>The app itself</b></summary>
+
 - **Repositories**: all of them with a small sketch of their recent history, and a field to clone more.
 - **Tabs**: every repository you open stays open. With two or more, they are along the top of the window, each as you left it, and
   they are there again next time.
-- **Git commands** (Ctrl+L): what Merganser ran in this repository since it started, how long it took, and what git said when it
-  went wrong. Passwords in addresses are left out.
+- **Other programs**: open a file in your editor from a commit or from Changes, and the repository in a terminal, the editor or the
+  file manager from Ctrl+K. Settings has a list of the editors, terminals and merge tools it found, and room for a command of your own.
+- **Dark look**: follows your system, or is chosen in Settings or from Ctrl+K. The water is dark either way.
+- **Signs of work**: whatever takes longer than a moment shows it, with a line along the edge of the view that is waiting, dots
+  in the field that searches, or a word in the corner.
+- **New versions**: an installed Merganser asks GitHub at the start and once a day whether there is a newer one, and says so at the edge
+  of the window. It shows what is new and downloads the package, but you install it. Once that is done, Merganser offers
+  to restart. Settings switches the asking off.
+- **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
 
-Almost everything can be undone with the button that appears right after you did it.
+</details>
 
 After you amended or rebased commits that were pushed already, the button at the top turns into "Force push". It says first what the
 server loses, and stops if anyone pushed in the meantime.
-
-## Start it
-
-    tool/run.sh                 # opens what you had open last
-    tool/run.sh ~/code/thing    # opens that repository
-
-Needs Flutter 3.50 or newer, Rust 1.101 or newer, git 2.34 or newer and, on Linux, `clang cmake ninja-build
-pkg-config libgtk-3-dev`. The finished program is in `build/linux/x64/release/bundle/`; that whole folder can be
-copied elsewhere. The same project builds with `flutter build windows` and `flutter build macos` on those systems,
-which nobody has tried yet.
-
-## Install it
-
-    tool/package.sh
-
-This makes a package for Debian, Ubuntu, Mint and their relatives in `build/`, and prints the command that installs it.
-After that Merganser is in the menu, and in a terminal `merganser .` opens the repository you are in. `sudo apt remove
-merganser` takes it off again; your settings stay in `~/.local/share/merganser`. Making the package needs `dpkg-dev`.
-
-## Publish a version
-
-Raise the version in `pubspec.yaml`, write down what is new in `CHANGELOG.md`, commit and push to `main`. Then
-
-    tool/release.sh
-
-builds the package and `latest.json`, the small file by which others hear about it, and says how to publish both on GitHub.
-Only packages look for new versions; a program started with `tool/run.sh` never does.
 
 ## Keys
 
@@ -145,6 +218,33 @@ Only packages look for new versions; a program started with `tool/run.sh` never 
 | F5 | Look again (it also notices by itself) |
 
 On macOS it is Cmd in place of Ctrl.
+
+## Build it yourself
+
+    tool/run.sh                 # opens what you had open last
+    tool/run.sh ~/code/thing    # opens that repository
+
+Needs Flutter 3.50 or newer, Rust 1.101 or newer, git 2.34 or newer and, on Linux, `clang cmake ninja-build
+pkg-config libgtk-3-dev`. The finished program is in `build/linux/x64/release/bundle/`; that whole folder can be
+copied elsewhere. The same project builds with `flutter build windows` and `flutter build macos` on those systems,
+which nobody has tried yet.
+
+### Make a package
+
+    tool/package.sh
+
+This makes a package for Debian, Ubuntu, Mint and their relatives in `build/`, and prints the command that installs it.
+After that Merganser is in the menu, and in a terminal `merganser .` opens the repository you are in. `sudo apt remove
+merganser` takes it off again; your settings stay in `~/.local/share/merganser`. Making the package needs `dpkg-dev`.
+
+### Publish a version
+
+Raise the version in `pubspec.yaml`, write down what is new in `CHANGELOG.md`, commit and push to `main`. Then
+
+    tool/release.sh
+
+builds the package and `latest.json`, the small file by which others hear about it, and says how to publish both on GitHub.
+Only packages look for new versions; a program started with `tool/run.sh` never does.
 
 ## How it is made
 
@@ -179,6 +279,8 @@ After changing `engine/src/api/`, run `flutter_rust_bridge_codegen generate`. Af
 All of it works on throwaway repositories in the temporary folder. The app's tests click through real screens with the
 real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/test.sh` keeps pictures of what they saw.
 
+`tool/pictures.sh` takes the pictures on this page anew, after the screens have changed. It needs Python with Pillow.
+
 ## Good to know
 
 - Git on a server needs Linux on a 64-bit Intel or AMD processor there, git 2.34 or newer, and an SSH key that works without
@@ -206,4 +308,15 @@ real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/te
   window is in front, and then costs nothing. "Still the water" in Find (Ctrl+K) switches it off.
 - Settings are in `~/.local/share/merganser/settings.json` (`%APPDATA%` on Windows, `~/Library/Application Support`
   on macOS).
-- The fonts are Funnel Display, Funnel Sans and JetBrains Mono, under the Open Font License (`assets/fonts/`).
+
+## Licence
+
+Copyright (C) 2026 Edijs Polis
+
+Merganser is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes
+without any warranty. The whole text is in [LICENSE](LICENSE).
+
+Parts made by others keep their own licences: the fonts Funnel Display, Funnel Sans and JetBrains Mono are under the Open Font
+License (`assets/fonts/`), and `rust_builder/cargokit` has its licence next to it. An installed Merganser lists those of
+all libraries in `/usr/share/doc/merganser`.

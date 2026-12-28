@@ -11,4 +11,4 @@ PRODUCT_NAME = merganser
 PRODUCT_BUNDLE_IDENTIFIER = app.merganser.merganser
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 Merganser. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 Edijs Polis. Free software under the GNU GPL, version 3 or later.

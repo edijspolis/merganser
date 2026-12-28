@@ -34,6 +34,21 @@ ln -s ../lib/merganser/merganser "$root/usr/bin/merganser"
 strip --strip-unneeded "$app/merganser" "$app"/lib/*_plugin.so
 
 cat > "$doc/copyright" <<END
+Merganser
+Copyright (C) 2026 Edijs Polis
+Source code: https://github.com/edijspolis/merganser
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+The whole text of the licence is in /usr/share/common-licenses/GPL-3
+
 Merganser contains these parts made by others:
 
 - Flutter and its packages. Their licences are in
