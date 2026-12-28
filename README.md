@@ -23,15 +23,46 @@
 
 ## Install it
 
-For Debian, Ubuntu, Mint and their relatives, download the `.deb` from the [latest release](https://github.com/edijspolis/merganser/releases/latest). Then run this in
-the folder it is in:
+Get the file for your system from the [latest release](https://github.com/edijspolis/merganser/releases/latest):
+
+| | |
+|---|---|
+| Debian, Ubuntu, Mint and their relatives | `merganser_…_amd64.deb` |
+| Windows, 64-bit | `merganser_…_windows_x64.zip` |
+| macOS 12 or newer, Intel and Apple Silicon | `merganser_…_universal.dmg` |
+
+It needs git 2.34 or newer. No repository at hand? "Try a sample repository" makes the one in these pictures.
+
+### Linux
+
+Run this in the folder the package is in:
 
     sudo apt install ./merganser_*.deb
 
 Merganser is in the menu then, and `merganser .` in a terminal opens the repository you are in. It tells you when there is
-a newer version. No repository at hand? "Try a sample repository" makes the one in these pictures.
+a newer version.
 
-Windows and macOS: the project is made for them, too, but nobody has built it there yet. If you try, it would be good to hear how it went.
+### Windows
+
+Install [Git for Windows](https://git-scm.com/downloads/win) if you don't have git yet. Unpack the whole zip to where Merganser can stay, and start
+`merganser.exe` in the `merganser` folder. The files next to it have to stay there. Windows may warn about a program it
+doesn't know. To remove Merganser, delete the folder.
+
+### macOS
+
+Open the `.dmg` and drag Merganser to Applications. Apple hasn't checked (notarized) it, so macOS blocks it the first time. Try to
+open it once, then allow it under Privacy & Security in System Settings.
+
+Git comes with Apple's command line tools, which `xcode-select --install` gets. Started from Finder or the Dock, Merganser only finds
+programs in the system's own folders, and not those from Homebrew, such as `git-lfs`. Start it from a terminal to have them, too.
+This also opens the repository you are in:
+
+    /Applications/Merganser.app/Contents/MacOS/merganser .
+
+### On Windows and macOS
+
+Merganser hasn't been tried there as much as on Linux. It doesn't tell you about new versions there, so look at the
+[releases](https://github.com/edijspolis/merganser/releases) now and then. If something doesn't work, it would be good to [hear about it](https://github.com/edijspolis/merganser/issues).
 
 ## A look around
 
@@ -153,7 +184,7 @@ Click a line to open it.
 - **Fetching by itself**: every ten minutes, or as often as you like, Merganser asks the servers of the repository on screen what
   is new. It never asks for a password then, and waits while you talk to a server yourself. As with any program that does
   this, name the commit you expect when you use `git push --force-with-lease` in a terminal.
-- **Folders on a server**: when a folder is mounted over SSH (sshfs), git can run on that server instead of reading every
+- **Folders on a server** (only in Merganser for Linux): when a folder is mounted over SSH (sshfs), git can run on that server instead of reading every
   file over the network. Merganser asks first, then puts a small program into `.cache/merganser` there and talks to it over
   one SSH connection, with your key. Settings switches it off again, which deletes the program.
 
@@ -183,7 +214,7 @@ Click a line to open it.
 - **Dark look**: follows your system, or is chosen in Settings or from Ctrl+K. The water is dark either way.
 - **Signs of work**: whatever takes longer than a moment shows it, with a line along the edge of the view that is waiting, dots
   in the field that searches, or a word in the corner.
-- **New versions**: an installed Merganser asks GitHub at the start and once a day whether there is a newer one, and says so at the edge
+- **New versions** (only on Linux): an installed Merganser asks GitHub at the start and once a day whether there is a newer one, and says so at the edge
   of the window. It shows what is new and downloads the package, but you install it. Once that is done, Merganser offers
   to restart. Settings switches the asking off.
 - **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
@@ -224,18 +255,36 @@ On macOS it is Cmd in place of Ctrl.
     tool/run.sh                 # opens what you had open last
     tool/run.sh ~/code/thing    # opens that repository
 
-Needs Flutter 3.50 or newer, Rust 1.101 or newer, git 2.34 or newer and, on Linux, `clang cmake ninja-build
-pkg-config libgtk-3-dev`. The finished program is in `build/linux/x64/release/bundle/`; that whole folder can be
-copied elsewhere. The same project builds with `flutter build windows` and `flutter build macos` on those systems,
-which nobody has tried yet.
+That is for Linux. Every system needs Flutter 3.50.4 or newer, Rust 1.101 or newer (from [rustup](https://rustup.rs)) and git 2.34 or newer, and:
 
-### Make a package
+| | Also needs | Build it with | The finished program |
+|---|---|---|---|
+| Linux | `clang cmake ninja-build pkg-config libgtk-3-dev` | `flutter build linux --release` | `build/linux/x64/release/bundle/` |
+| Windows | Visual Studio with "Desktop development with C++" | `flutter build windows --release` | `build/windows/x64/runner/Release/` |
+| macOS | Xcode and CocoaPods | `flutter build macos --release` | `build/macos/Build/Products/Release/merganser.app` |
+
+On Linux and Windows, that whole folder can be copied elsewhere. The app for macOS runs on Intel and Apple Silicon.
+
+### Make a package for Linux
 
     tool/package.sh
 
 This makes a package for Debian, Ubuntu, Mint and their relatives in `build/`, and prints the command that installs it.
 After that Merganser is in the menu, and in a terminal `merganser .` opens the repository you are in. `sudo apt remove
 merganser` takes it off again; your settings stay in `~/.local/share/merganser`. Making the package needs `dpkg-dev`.
+
+### Make a disk image for macOS
+
+There is no script for it yet. After `flutter build macos --release`:
+
+    mkdir build/dmg
+    ditto build/macos/Build/Products/Release/merganser.app build/dmg/Merganser.app
+    ln -s /Applications build/dmg/Applications
+    codesign --force --sign - --entitlements macos/Runner/Release.entitlements build/dmg/Merganser.app
+    hdiutil create -volname Merganser -srcfolder build/dmg -format UDZO build/merganser_universal.dmg
+
+Without a certificate of its own, Flutter leaves a permission for debuggers in the app, and `codesign` takes it out. To open without
+a warning on other computers, the app would need a "Developer ID" certificate and Apple's notarization.
 
 ### Publish a version
 
@@ -244,7 +293,8 @@ Raise the version in `pubspec.yaml`, write down what is new in `CHANGELOG.md`, c
     tool/release.sh
 
 builds the package and `latest.json`, the small file by which others hear about it, and says how to publish both on GitHub.
-Only packages look for new versions; a program started with `tool/run.sh` never does.
+It runs on Linux and only makes the package for Linux. Build those for Windows and macOS on such computers, from the same commit, and add them to the release.
+Only packages for Linux look for new versions; a program started with `tool/run.sh` never does.
 
 ## How it is made
 
@@ -279,11 +329,14 @@ After changing `engine/src/api/`, run `flutter_rust_bridge_codegen generate`. Af
 All of it works on throwaway repositories in the temporary folder. The app's tests click through real screens with the
 real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/test.sh` keeps pictures of what they saw.
 
+On macOS some tests fail: those of git on a server, two that wait for a question which only Linux needs before a file is
+replaced, and one of fetching with newer versions of git. `tool/test.sh` stops after the engine then; `flutter test` runs those of the app.
+
 `tool/pictures.sh` takes the pictures on this page anew, after the screens have changed. It needs Python with Pillow.
 
 ## Good to know
 
-- Git on a server needs Linux on a 64-bit Intel or AMD processor there, git 2.34 or newer, and an SSH key that works without
+- Git on a server needs Merganser for Linux here. The server needs Linux on a 64-bit Intel or AMD processor, git 2.34 or newer, and an SSH key that works without
   a question. Commits get your name and email address from this computer, unless the repository has its own. They aren't
   signed, because your signing key stays here. When you sign in to fetch or push, the password is sent to that server and
   kept in its memory only, for as long as Merganser is connected.
@@ -318,5 +371,5 @@ published by the Free Software Foundation, either version 3 of the License, or (
 without any warranty. The whole text is in [LICENSE](LICENSE).
 
 Parts made by others keep their own licences: the fonts Funnel Display, Funnel Sans and JetBrains Mono are under the Open Font
-License (`assets/fonts/`), and `rust_builder/cargokit` has its licence next to it. An installed Merganser lists those of
-all libraries in `/usr/share/doc/merganser`.
+License (`assets/fonts/`), and `rust_builder/cargokit` has its licence next to it. On Linux, an installed Merganser
+lists those of all libraries in `/usr/share/doc/merganser`.
