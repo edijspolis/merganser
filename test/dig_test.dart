@@ -125,7 +125,7 @@ void main() {
     final first = (await lab.git(['rev-list', '--max-parents=0', 'HEAD'])).split('\n').first;
     lab.desk.select(first);
     await lab.rest();
-    await lab.tap('Browse files');
+    await lab.more('Browse files');
     await sees(lab, find.text('All files at ${first.substring(0, 7)}'));
     await lab.shot('shelf');
     // every folder of the way is a way back
@@ -163,7 +163,7 @@ void main() {
     await lab.rest();
     unawaited(lab.desk.openFile(path));
     await lab.rest();
-    await lab.tap('Browse files');
+    await lab.more('Browse files');
     await sees(lab, find.text('Save a copy'));
     final to = File('${lab.folder.path}/copy.ts'), text = await t.runAsync(() async => (await Process.run('git', ['show', '$old:$path'], workingDirectory: lab.repo)).stdout as String);
     String? asked;

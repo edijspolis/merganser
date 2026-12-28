@@ -47,7 +47,7 @@ void main() {
     final lab = await Lab.open(t), all = await count(lab);
     lab.desk.select(all.first);
     await lab.rest();
-    await lab.tap('Find what broke since');
+    await lab.more('Find what broke since');
     await lab.until(() => find.text('Find what broke?').evaluate().isNotEmpty, 'the question');
     await lab.rest();
     expect(find.textContaining('One of the 9 commits'), findsOneWidget);

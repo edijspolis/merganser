@@ -137,7 +137,7 @@ void main() {
     await lab.refresh();
     lab.desk.select(lab.desk.state.head!);
     await lab.rest();
-    await lab.tap('Clean up');
+    await lab.more('Clean up');
     await lab.until(() => find.textContaining('No server has these yet').evaluate().isNotEmpty, 'the commits');
     await lab.rest();
     for (final (title, how) in const [('Fix a typo in the bell', 'Squash and forget its message'), ('Try a foghorn', 'Drop')]) {

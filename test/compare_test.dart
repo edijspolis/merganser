@@ -116,7 +116,7 @@ void main() {
     await lab.rest();
 
     await lab.tap('Read gusts from the pier sensor');
-    await lab.tap(find.widgetWithText(PaperButton, 'Compare'));
+    await lab.more('Compare');
     await read(lab);
     expect(find.text('What storm-alerts has that ${short(lab.desk.selected!)} lacks'), findsOneWidget);
     expect(find.textContaining('1 commit.'), findsOneWidget);

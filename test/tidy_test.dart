@@ -32,7 +32,7 @@ void main() {
   Future<void> open(Lab lab) async {
     lab.desk.select(lab.desk.state.head!);
     await lab.rest();
-    await lab.tap('Clean up');
+    await lab.more('Clean up');
     await lab.until(() => find.textContaining('No server has these yet').evaluate().isNotEmpty, 'the commits');
     await lab.rest();
   }
@@ -46,7 +46,7 @@ void main() {
     expect(lab.desk.state.loose.length, 4);
     await open(lab);
     await lab.shot('tidy');
-    expect(find.text('Clean up'), findsOneWidget, reason: 'only on the commit behind it, as there is nothing to do yet');
+    expect(find.text('Clean up'), findsNothing, reason: 'there is nothing to do yet');
     await lab.tap(find.bySemanticsLabel('What to do with Fix typo'));
     await lab.shot('tidy-menu');
     await lab.tap('Squash and forget its message');
@@ -140,7 +140,12 @@ void main() {
     await lab.git(['push', '-q']);
     await lab.refresh();
     expect(lab.desk.state.loose, isEmpty);
+    await lab.tap('More');
+    expect(find.text('Copy hash'), findsOneWidget);
     expect(find.text('Clean up'), findsNothing);
+    expect(find.text('Split'), findsNothing);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await lab.rest();
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await t.sendKeyEvent(LogicalKeyboardKey.keyK);
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);

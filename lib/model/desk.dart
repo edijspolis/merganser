@@ -199,6 +199,7 @@ class Desk extends ChangeNotifier {
     if (_quietly) session.stopFetchingQuietly();
     _look.dispose();
     message.dispose();
+    fileFilter.dispose();
     super.dispose();
   }
 
@@ -307,6 +308,9 @@ class Desk extends ChangeNotifier {
   /// Shows a new commit that took these files in whole, before everything is looked at again.
   void _committed(String id, Set<String> whole) {
     _arrivals++;
+    filtering = false;
+    fileFilter.clear();
+    _files.clear();
     changes = [
       for (final c in changes!)
         if (!whole.contains(c.file.path)) c,
@@ -803,10 +807,15 @@ class Desk extends ChangeNotifier {
     }
     final now = {for (final c in next.changes) c.file.path};
     ticks.removeWhere((path, _) => !now.contains(path));
+    final place = shownChanges.indexWhere((c) => c.file.path == openChange);
     changes = next.changes;
     clashes = next.clashes;
+    final shown = shownChanges;
+    _dropPicks(shown);
     if (!now.contains(openChange)) {
-      openChange = next.changes.firstOrNull?.file.path;
+      // the one that took its place in the list
+      final near = shown.isEmpty ? changes! : shown;
+      openChange = near.isEmpty ? null : near[place.clamp(0, near.length - 1)].file.path;
       changeDiff = null;
     }
     await _readChangeDiff();
@@ -840,12 +849,28 @@ class Desk extends ChangeNotifier {
       _report(p);
     } finally {
       _changesRead--;
+      if (_changeWaits && !_gone) {
+        _changeWaits = false;
+        unawaited(_openDiff());
+      }
     }
   }
 
   Future<void> showChange(String file, {bool all = false}) async {
     openChange = file;
+    _files.clear();
     _tell();
+    await _openDiff(all: all);
+  }
+
+  /// Someone who runs through the list doesn't stop at every file.
+  bool _changeWaits = false;
+
+  Future<void> _openDiff({bool all = false}) async {
+    if (_changesRead >= 2 && !all) {
+      _changeWaits = true;
+      return;
+    }
     await _readChangeDiff(all: all);
     _tell();
   }
@@ -857,12 +882,136 @@ class Desk extends ChangeNotifier {
     _tell();
   }
 
+  /// Ticks or unticks every file that the filter shows.
   void tickAll(bool on) {
-    for (final c in changes ?? <ChangeInfo>[]) {
+    for (final c in shownChanges) {
       _ticksFor(c)
         ..on = on
         ..out.clear();
     }
+    _tell();
+  }
+
+  /// Unticks these files when all of them are ticked, and ticks the missing ones otherwise. Lines that were left out of
+  /// a ticked file stay out.
+  void flipTicks(List<ChangeInfo> some) {
+    final on = some.any((c) => !ticksOf(c).on);
+    for (final c in some) {
+      if (ticksOf(c).on == on) continue;
+      _ticksFor(c)
+        ..on = on
+        ..out.clear();
+    }
+    _tell();
+  }
+
+  // ---- finding and picking changed files ----
+
+  /// What the names of the files on show have in them.
+  final fileFilter = TextEditingController();
+
+  /// You asked for the filter, also when there are only a few files.
+  bool filtering = false;
+
+  /// The changed files that match the filter.
+  List<ChangeInfo> get shownChanges {
+    final all = changes ?? const <ChangeInfo>[], words = fileFilter.text.toLowerCase().split(' ').where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return all;
+    bool fits(ChangeInfo c) {
+      final names = '${c.file.path}\n${c.file.oldPath ?? ''}'.toLowerCase();
+      return words.every(names.contains);
+    }
+
+    return [
+      for (final c in all)
+        if (fits(c)) c,
+    ];
+  }
+
+  void startFiltering() {
+    filtering = true;
+    _tell();
+  }
+
+  void stopFiltering() {
+    filtering = false;
+    fileFilter.clear();
+    filterFiles();
+  }
+
+  /// The filter says something else now. What it hides can't stay picked, as nobody would see what happens to it.
+  void filterFiles() {
+    final shown = shownChanges;
+    _dropPicks(shown);
+    if (shown.isNotEmpty && !shown.any((c) => c.file.path == openChange)) {
+      openChange = shown.first.file.path;
+      unawaited(_openDiff());
+    }
+    _tell();
+  }
+
+  void _dropPicks(List<ChangeInfo> shown) {
+    if (_files.isEmpty) return;
+    final there = {for (final c in shown) c.file.path};
+    _files.removeWhere((p) => !there.contains(p));
+    if (!severalFiles) _files.clear();
+  }
+
+  final _files = <String>{};
+
+  /// The other end of a stretch that you pick with the keyboard.
+  String? _fileEdge;
+  String? get fileEdge => severalFiles ? _fileEdge : openChange;
+
+  /// Several files are picked, to do something with all of them.
+  bool get severalFiles => _files.length > 1;
+  bool isFilePicked(String path) => severalFiles && _files.contains(path);
+  List<ChangeInfo> get pickedFiles => [
+    for (final c in changes ?? const <ChangeInfo>[])
+      if (isFilePicked(c.file.path)) c,
+  ];
+
+  /// Picks all files from the open one to this one.
+  void pickFilesTo(String path) {
+    final shown = shownChanges, from = shown.indexWhere((c) => c.file.path == openChange), to = shown.indexWhere((c) => c.file.path == path);
+    if (from < 0 || to < 0) return;
+    _files
+      ..clear()
+      ..addAll([for (final c in shown.sublist(min(from, to), max(from, to) + 1)) c.file.path]);
+    _fileEdge = path;
+    _tell();
+  }
+
+  void toggleFile(String path) {
+    if (!severalFiles) {
+      _files.clear();
+      if (opened case final now?) _files.add(now.file.path);
+    }
+    if (!_files.remove(path)) _files.add(path);
+    if (!severalFiles) {
+      unawaited(showChange(_files.firstOrNull ?? path));
+      return;
+    }
+    _fileEdge = path;
+    if (!_files.contains(openChange)) {
+      openChange = pickedFiles.first.file.path;
+      unawaited(_openDiff());
+    }
+    _tell();
+  }
+
+  void pickAllFiles() {
+    final shown = shownChanges;
+    if (shown.isEmpty) return;
+    _files
+      ..clear()
+      ..addAll([for (final c in shown) c.file.path]);
+    _fileEdge = shown.last.file.path;
+    _tell();
+  }
+
+  void dropFilePicks() {
+    _files.clear();
     _tell();
   }
 
@@ -1698,18 +1847,32 @@ class Desk extends ChangeNotifier {
             if (c.file.state != FileState.submodule && ticksOf(c).on) c,
         ];
     if (some.isEmpty) return say(const Message('Tick what you want to stash first'));
+    await _stashSome(some);
+  }
+
+  /// Puts all changes to these files aside, ticked or not.
+  Future<void> stashFiles(List<ChangeInfo> which) async {
+    if (_stuck()) return;
+    final some = [
+      for (final c in which)
+        if (c.file.state != FileState.submodule) c,
+    ];
+    if (some.isNotEmpty) await _stashSome(some, whole: true);
+  }
+
+  Future<void> _stashSome(List<ChangeInfo> some, {bool whole = false}) async {
     final before = {for (final c in some) c.file.path: ticks[c.file.path]}, text = draft.trim();
     await _run('Putting your changes aside', () async {
       final step = await session.stashSome(
-        files: [for (final c in some) pick(c.file.path, ticksOf(c))],
+        files: [for (final c in some) pick(c.file.path, whole ? Ticks() : ticksOf(c))],
         message: text.isEmpty ? (some.length == 1 ? 'Changes to ${baseName(some.single.file.path)}' : plural(some.length, 'changed file')) : text,
       );
       // what stays was left out on purpose
       for (final c in some) {
-        if (ticksOf(c).partly) ticks[c.file.path] = Ticks(on: false);
+        if (!whole && ticksOf(c).partly) ticks[c.file.path] = Ticks(on: false);
       }
       await refresh();
-      final part = some.any((c) => before[c.file.path]?.partly ?? false);
+      final part = !whole && some.any((c) => before[c.file.path]?.partly ?? false);
       say(
         _done(
           part ? 'Stashed what was ticked' : 'Stashed ${plural(some.length, 'file')}',

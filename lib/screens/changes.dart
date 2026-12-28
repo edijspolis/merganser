@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -23,11 +27,100 @@ import 'stashes.dart';
 /// How large the headings on water are.
 double titleSize(BuildContext context) => MediaQuery.sizeOf(context).height <= 820 ? 29 : 36;
 
+/// From this many files on, the filter is there without being asked for.
+const _manyFiles = 8;
+
 /// The files you changed, and what to say about them.
-class ChangesScreen extends StatelessWidget {
-  const ChangesScreen({super.key, required this.shell, required this.desk});
+class ChangesScreen extends StatefulWidget {
+  const ChangesScreen({super.key, required this.shell, required this.desk, required this.filterFocus});
   final Shell shell;
   final Desk desk;
+  final FocusNode filterFocus;
+
+  @override
+  State<ChangesScreen> createState() => _ChangesScreenState();
+}
+
+class _ChangesScreenState extends State<ChangesScreen> {
+  static const _tall = 68.0;
+  final _scroll = ScrollController(), _focus = FocusNode(), _list = GlobalKey();
+  bool _focused = false;
+
+  /// The open file was picked with the keyboard, which gets a ring around it.
+  bool _byKeys = false;
+
+  Shell get shell => widget.shell;
+  Desk get desk => widget.desk;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  /// Scrolls just far enough to show a file.
+  void _reveal(int row) => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (_list.currentContext?.findRenderObject() case final RenderSliver list when mounted && _scroll.hasClients) {
+      // conflicts may be listed above
+      final top = list.constraints.precedingScrollExtent + row * _tall, view = _scroll.position.viewportDimension;
+      final to = top < _scroll.offset ? top : (top + _tall + 26 > _scroll.offset + view ? top + _tall + 26 - view : _scroll.offset);
+      _scroll.jumpTo(to.clamp(0.0, _scroll.position.maxScrollExtent));
+    }
+  });
+
+  /// Goes from the filter to the files it found.
+  void _toList() {
+    _byKeys = true;
+    _focus.requestFocus();
+    final at = desk.shownChanges.indexWhere((c) => c.file.path == desk.openChange);
+    if (at >= 0) _reveal(at);
+  }
+
+  KeyEventResult _key(FocusNode _, KeyEvent e) {
+    final shown = desk.shownChanges, keys = HardwareKeyboard.instance;
+    if (e is KeyUpEvent || shown.isEmpty || keys.isAltPressed) return KeyEventResult.ignored;
+    if (keys.isControlPressed || keys.isMetaPressed) {
+      if (e.logicalKey != LogicalKeyboardKey.keyA) return KeyEventResult.ignored;
+      desk.pickAllFiles();
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.space) {
+      // holding it shouldn't flicker
+      if (e is KeyDownEvent) desk.flipTicks(desk.severalFiles ? desk.pickedFiles : [?desk.opened]);
+      return KeyEventResult.handled;
+    }
+    final more = keys.isShiftPressed, now = more ? desk.fileEdge : desk.openChange;
+    final at = shown.indexWhere((c) => c.file.path == now), page = max(1, (_scroll.position.viewportDimension / _tall).floor() - 1);
+    final to = switch (e.logicalKey) {
+      LogicalKeyboardKey.arrowDown => at + 1,
+      LogicalKeyboardKey.arrowUp => at - 1,
+      LogicalKeyboardKey.pageDown => at + page,
+      LogicalKeyboardKey.pageUp => at - page,
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => shown.length - 1,
+      _ => null,
+    };
+    if (to == null) return KeyEventResult.ignored;
+    final next = to.clamp(0, shown.length - 1), path = shown[next].file.path;
+    _byKeys = true;
+    if (more) {
+      desk.pickFilesTo(path);
+    } else if (path != desk.openChange || desk.severalFiles) {
+      desk.showChange(path);
+    }
+    _reveal(next);
+    return KeyEventResult.handled;
+  }
+
+  void _tap(String path) {
+    _byKeys = false;
+    _focus.requestFocus();
+    final keys = HardwareKeyboard.instance;
+    if (keys.isShiftPressed) return desk.pickFilesTo(path);
+    if (keys.isControlPressed || keys.isMetaPressed) return desk.toggleFile(path);
+    desk.showChange(path);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +132,9 @@ class ChangesScreen extends StatelessWidget {
       );
     }
     if (changes.isEmpty && desk.clashes.isEmpty && desk.amending == null) return _Nothing(shell, desk);
-    final ticked = desk.ticked;
+    final shown = desk.shownChanges, filtered = shown.length < changes.length, picked = desk.pickedFiles;
+    // the button is about what is picked, or else about all that can be seen
+    final those = picked.isEmpty ? shown : picked, missing = those.any((c) => !desk.ticksOf(c).on), some = picked.isNotEmpty || filtered;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -51,18 +146,25 @@ class ChangesScreen extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: Text('${plural(changes.length, 'file')} changed', style: Type.display(titleSize(context))),
+                  child: Text(
+                    picked.isNotEmpty
+                        ? '${grouped(picked.length)} files picked'
+                        : filtered
+                        ? '${grouped(shown.length)} of ${plural(changes.length, 'file')}'
+                        : '${plural(changes.length, 'file')} changed',
+                    style: Type.display(titleSize(context)),
+                  ),
                 ),
               ),
-              if (changes.length > 1)
+              if (those.length > 1 || (some && those.isNotEmpty))
                 Tap(
-                  onTap: () => desk.tickAll(ticked < changes.length),
+                  onTap: () => picked.isEmpty ? desk.tickAll(missing) : desk.flipTicks(picked),
                   radius: 12,
                   height: 36,
                   center: true,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Text(
-                    ticked < changes.length ? 'Tick all' : 'Untick all',
+                    '${missing ? 'Tick' : 'Untick'} ${some ? grouped(those.length) : 'all'}',
                     style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.calm),
                   ),
                 ),
@@ -70,26 +172,136 @@ class ChangesScreen extends StatelessWidget {
             ],
           ),
         ),
+        if (changes.length >= _manyFiles || desk.filtering || desk.fileFilter.text.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+            child: _FileFilter(desk: desk, focus: widget.filterFocus, onDone: _toList),
+          ),
         Expanded(
-          child: CustomScrollView(
-            slivers: [
-              if (desk.clashes.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: _Clashes(shell: shell, desk: desk),
-                ),
-              SliverFixedExtentList.builder(
-                itemExtent: 68,
-                itemCount: changes.length,
-                itemBuilder: (_, i) => _FileRow(shell: shell, desk: desk, change: changes[i]),
+          child: Focus(
+            focusNode: _focus,
+            autofocus: true,
+            onKeyEvent: _key,
+            onFocusChange: (v) => setState(() => _focused = v),
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              label: 'Changed files',
+              child: CustomScrollView(
+                controller: _scroll,
+                slivers: [
+                  if (desk.clashes.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _Clashes(shell: shell, desk: desk),
+                    ),
+                  if (shown.isEmpty && filtered)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Text('No changed file has that in its name.', style: Type.ui(size: 17, color: Ink.calm)),
+                      ),
+                    ),
+                  SliverFixedExtentList.builder(
+                    key: _list,
+                    itemExtent: _tall,
+                    itemCount: shown.length,
+                    // Tab goes on to the message, and the arrow keys walk through the files
+                    itemBuilder: (_, i) => ExcludeFocus(
+                      child: _FileRow(
+                        shell: shell,
+                        desk: desk,
+                        change: shown[i],
+                        ringed: _byKeys && _focused && shown[i].file.path == desk.fileEdge && FocusManager.instance.highlightMode == FocusHighlightMode.traditional,
+                        onTap: () => _tap(shown[i].file.path),
+                      ),
+                    ),
+                  ),
+                  const SliverPadding(padding: EdgeInsets.only(bottom: 30)),
+                ],
               ),
-              const SliverPadding(padding: EdgeInsets.only(bottom: 30)),
-            ],
+            ),
           ),
         ),
         _Panel(shell, desk),
       ],
     );
   }
+}
+
+/// Finds changed files by their names as you type.
+class _FileFilter extends StatelessWidget {
+  const _FileFilter({required this.desk, required this.focus, required this.onDone});
+  final Desk desk;
+  final FocusNode focus;
+
+  /// Enter and the down key go on to the files.
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) => FieldFrame(
+    height: 44,
+    radius: 99,
+    fill: null,
+    padding: const EdgeInsets.only(left: 14, right: 4),
+    child: Row(
+      children: [
+        const MarkIcon(Mark.search, width: 2, color: Ink.haze),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: (_, e) {
+              if (e is KeyUpEvent || e.logicalKey != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
+              onDone();
+              return KeyEventResult.handled;
+            },
+            child: Field(controller: desk.fileFilter, focus: focus, label: 'Filter files', hint: 'Filter files', onChanged: (_) => desk.filterFiles(), onSubmitted: (_) => onDone()),
+          ),
+        ),
+        if (desk.fileFilter.text.isNotEmpty)
+          Tap(
+            onTap: desk.stopFiltering,
+            label: 'Show all files',
+            radius: 99,
+            height: 36,
+            child: const SizedBox(
+              width: 36,
+              child: Center(child: MarkIcon(Mark.close, size: 12, color: Ink.calm)),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+/// What can be done with the picked files, all at once.
+List<MenuEntry> _together(Shell shell, Desk desk) {
+  final some = desk.pickedFiles, free = desk.busy == null && !desk.merging;
+  final gone = [
+    for (final c in some)
+      if (canDiscard(c.file)) c,
+  ];
+  final n = plural(some.length, 'file');
+  return [
+    MenuEntry(some.any((c) => !desk.ticksOf(c).on) ? 'Tick these $n' : 'Untick these $n', note: 'Or press Space', onTap: () => desk.flipTicks(some)),
+    if (free && gone.isNotEmpty) ...[
+      MenuEntry('Stash these $n', note: 'All their changes, ticked or not', onTap: () => desk.stashFiles(some)),
+      MenuEntry('Throw away the changes to ${plural(gone.length, 'file')}', note: 'You can undo this', onTap: () => desk.discard(gone)),
+    ],
+    MenuEntry(
+      'Save these $n as a patch',
+      note: 'A file to send to someone',
+      onTap: () => shell.savePatch(desk, files: [for (final c in some) desk.pick(c.file.path, desk.ticksOf(c).on ? desk.ticksOf(c) : Ticks())], name: '${desk.name} changes'),
+    ),
+    MenuEntry(
+      'Copy the paths',
+      onTap: () {
+        Clipboard.setData(ClipboardData(text: some.map((c) => c.file.path).join('\n')));
+        shell.say(Message('Copied ${plural(some.length, 'path')}'));
+      },
+    ),
+  ];
 }
 
 /// What else can be done with the changes, and with those of others.
@@ -103,6 +315,7 @@ class _More extends StatelessWidget {
     onTap: () {
       final free = desk.busy == null && !desk.merging, n = desk.ticked;
       showPaperMenu(context, width: 320, [
+        if (desk.severalFiles) ..._together(shell, desk),
         if (free && n > 0 && desk.choosy) MenuEntry('Stash what is ticked', note: 'The rest stays here', onTap: desk.stashTicked),
         if (n > 0)
           MenuEntry(
@@ -181,106 +394,126 @@ void _askIgnore(BuildContext context, Desk desk, ChangeInfo c, Offset at) {
 }
 
 class _FileRow extends StatelessWidget {
-  const _FileRow({required this.shell, required this.desk, required this.change});
+  const _FileRow({required this.shell, required this.desk, required this.change, required this.ringed, required this.onTap});
   final Shell shell;
   final Desk desk;
   final ChangeInfo change;
+  final bool ringed;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final f = change.file, on = f.path == desk.openChange, ticks = desk.ticksOf(change), folder = folderName(f.path);
-    void menu(Offset at) => showPaperMenu(context, at: at, width: 280, [
-      if (hasStory(f)) ...[
-        MenuEntry('History', note: 'The commits that changed this file', onTap: () => showChanged(context, shell, f)),
-        if (f.state != FileState.submodule) MenuEntry('Blame', note: 'Who last changed each line', onTap: () => showChanged(context, shell, f, blame: true)),
-      ],
-      if (f.state == FileState.new_ && f.binary && endingOf(f.path) != null)
-        MenuEntry('Keep ${endingOf(f.path)} files in LFS', note: 'For big files that change often', onTap: () => shell.askBigKind(endingOf(f.path)!)),
-      if (f.state == FileState.submodule) MenuEntry('Open it', note: 'As a repository of its own', onTap: () => openPart(shell, f.path)),
-      if (f.state == FileState.new_) MenuEntry('Ignore', note: 'Keep it out of sight, and out of commits', onTap: () => _askIgnore(context, desk, change, at)),
-      if (f.state != FileState.deleted && f.state != FileState.submodule) ...[
-        MenuEntry('Open in your editor', onTap: () => shell.edit(f.path)),
-        MenuEntry('Show its folder', note: 'In the file manager', onTap: () => shell.showFolder(f.path)),
-      ],
-      if (canDiscard(f)) MenuEntry(discardWord(f), note: 'You can undo this', onTap: () => desk.discard([change])),
-      MenuEntry(
-        'Save as a patch',
-        note: 'A file to send to someone',
-        onTap: () => shell.savePatch(desk, files: [desk.pick(f.path, ticks.on ? ticks : Ticks())], name: baseName(f.path)),
-      ),
-      MenuEntry(
-        'Copy the path',
-        onTap: () {
-          Clipboard.setData(ClipboardData(text: f.path));
-          shell.say(Message('Copied ${f.path}'));
-        },
-      ),
-    ]);
+    final picked = desk.isFilePicked(f.path);
+    void menu(Offset at) {
+      if (picked) return unawaited(showPaperMenu(context, at: at, width: 320, _together(shell, desk)));
+      // nobody should think that this is about the others, which are picked
+      if (desk.severalFiles) desk.showChange(f.path);
+      showPaperMenu(context, at: at, width: 280, [
+        if (hasStory(f)) ...[
+          MenuEntry('History', note: 'The commits that changed this file', onTap: () => showChanged(context, shell, f)),
+          if (f.state != FileState.submodule) MenuEntry('Blame', note: 'Who last changed each line', onTap: () => showChanged(context, shell, f, blame: true)),
+        ],
+        if (f.state == FileState.new_ && f.binary && endingOf(f.path) != null)
+          MenuEntry('Keep ${endingOf(f.path)} files in LFS', note: 'For big files that change often', onTap: () => shell.askBigKind(endingOf(f.path)!)),
+        if (f.state == FileState.submodule) MenuEntry('Open it', note: 'As a repository of its own', onTap: () => openPart(shell, f.path)),
+        if (f.state == FileState.new_) MenuEntry('Ignore', note: 'Keep it out of sight, and out of commits', onTap: () => _askIgnore(context, desk, change, at)),
+        if (f.state != FileState.deleted && f.state != FileState.submodule) ...[
+          MenuEntry('Open in your editor', onTap: () => shell.edit(f.path)),
+          MenuEntry('Show its folder', note: 'In the file manager', onTap: () => shell.showFolder(f.path)),
+        ],
+        if (canDiscard(f)) MenuEntry(discardWord(f), note: 'You can undo this', onTap: () => desk.discard([change])),
+        MenuEntry(
+          'Save as a patch',
+          note: 'A file to send to someone',
+          onTap: () => shell.savePatch(desk, files: [desk.pick(f.path, ticks.on ? ticks : Ticks())], name: baseName(f.path)),
+        ),
+        MenuEntry(
+          'Copy the path',
+          onTap: () {
+            Clipboard.setData(ClipboardData(text: f.path));
+            shell.say(Message('Copied ${f.path}'));
+          },
+        ),
+      ]);
+    }
+
     return Padding(
       padding: const EdgeInsets.only(left: 20, bottom: 4),
       child: CustomPaint(
         painter: on ? const PaperTab() : null,
-        child: Ground(
-          paper: on,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Tap(
-                onTap: () => desk.tick(change, !ticks.on),
-                onRightTap: menu,
-                label: 'Include ${f.path} in the commit',
-                selected: ticks.on,
-                inset: true,
-                radius: 18,
-                child: SizedBox(
-                  width: 56,
-                  child: Center(
-                    child: TickBox(on: ticks.on, partly: ticks.partly, onPaper: on),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Tap(
-                  onTap: () => desk.showChange(f.path),
+        child: Container(
+          decoration: picked && !on ? const BoxDecoration(color: Color(0x4096d7c6), borderRadius: _side) : null,
+          foregroundDecoration: ringed
+              ? BoxDecoration(
+                  border: Border.all(color: on ? Ink.ringOnPaper : Ink.ringOnWater, width: 3),
+                  borderRadius: _side,
+                )
+              : null,
+          child: Ground(
+            paper: on,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Tap(
+                  onTap: () => picked ? desk.flipTicks(desk.pickedFiles) : desk.tick(change, !ticks.on),
                   onRightTap: menu,
-                  selected: on,
+                  label: 'Include ${f.path} in the commit',
+                  selected: ticks.on,
                   inset: true,
-                  hover: on ? null : const Color(0x1a96d7c6),
-                  shape: const BorderRadius.horizontal(left: Radius.circular(14)),
-                  padding: const EdgeInsets.only(right: 20),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              baseName(f.path),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Type.ui(size: 17, weight: FontWeight.w600, color: on ? Ink.ink : Ink.foam),
-                            ),
-                            Text(
-                              '${folder.isEmpty ? '' : '$folder, '}${change.older ? 'older than what belongs here' : _kind(f)}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Type.ui(size: 14, color: on ? Ink.dim : Ink.mist),
-                            ),
-                          ],
-                        ),
-                      ),
-                      ...counts(f, size: 14, onWater: !on, weight: FontWeight.w600).expand((w) => [const SizedBox(width: 12), w]),
-                    ],
+                  radius: 18,
+                  child: SizedBox(
+                    width: 56,
+                    child: Center(
+                      child: TickBox(on: ticks.on, partly: ticks.partly, onPaper: on),
+                    ),
                   ),
                 ),
-              ),
-            ],
+                Expanded(
+                  child: Tap(
+                    onTap: onTap,
+                    onRightTap: menu,
+                    selected: on || picked,
+                    inset: true,
+                    hover: on ? null : const Color(0x1a96d7c6),
+                    shape: const BorderRadius.horizontal(left: Radius.circular(14)),
+                    padding: const EdgeInsets.only(right: 20),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                baseName(f.path),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Type.ui(size: 17, weight: FontWeight.w600, color: on ? Ink.ink : Ink.foam),
+                              ),
+                              Text(
+                                '${folder.isEmpty ? '' : '$folder, '}${change.older ? 'older than what belongs here' : _kind(f)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Type.ui(size: 14, color: on ? Ink.dim : Ink.mist),
+                              ),
+                            ],
+                          ),
+                        ),
+                        ...counts(f, size: 14, onWater: !on, weight: FontWeight.w600).expand((w) => [const SizedBox(width: 12), w]),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  static const _side = BorderRadius.horizontal(left: Radius.circular(18));
 }
 
 /// The message and the button that commits.
@@ -288,6 +521,9 @@ class _Panel extends StatelessWidget {
   const _Panel(this.shell, this.desk);
   final Shell shell;
   final Desk desk;
+
+  /// The ticked files that the filter hides. They are committed all the same.
+  int get _unseen => desk.ticked - desk.shownChanges.where((c) => desk.ticksOf(c).on).length;
 
   @override
   Widget build(BuildContext context) {
@@ -379,6 +615,11 @@ class _Panel extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 ),
               ),
+              if (_unseen case final n when n > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('${n == 1 ? '1 ticked file isn\'t' : '${grouped(n)} ticked files aren\'t'} on the list, because of the filter.', style: Type.ui(size: 15, color: Ink.mist)),
+                ),
               if (desk.partners.isNotEmpty) ...[const SizedBox(height: 8), PartnerChips(desk)],
               const SizedBox(height: 10),
               ListenableBuilder(

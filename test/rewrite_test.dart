@@ -44,7 +44,7 @@ void main() {
   testWidgets('splits a commit in two', (t) async {
     final lab = await start(t), head = lab.desk.state.head;
     await open(lab, 1);
-    await lab.tap('Split');
+    await lab.more('Split');
     await lab.until(() => find.text('ONE').evaluate().isNotEmpty, 'the lines');
     await lab.rest();
     expect(find.text('Leave something out first'), findsOneWidget);
@@ -129,7 +129,7 @@ void main() {
       })
       ..askFile = (() async => to);
     await open(lab, 1);
-    await lab.tap('Save as a patch');
+    await lab.more('Save as a patch');
     await lab.until(() => lab.shell.message?.text == 'Saved as $to', 'the patch');
     expect(asked, ['louder-and-a-horn.patch']);
     // from before that commit it can be made again

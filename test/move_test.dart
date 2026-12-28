@@ -19,10 +19,14 @@ void main() {
     await lab.git(['stash', '-u', '-q']);
     await lab.refresh();
     final head = lab.desk.state.head!, back = await lab.git(['rev-parse', 'HEAD~2']);
+    await lab.tap('More');
+    expect(find.text('Copy hash'), findsOneWidget);
     expect(find.text('Move storm-alerts here'), findsNothing, reason: 'it is here already');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await lab.rest();
     await pick(lab, back);
     await lab.shot('move-button');
-    await lab.tap('Move storm-alerts here');
+    await lab.more('Move storm-alerts here');
     expect(find.textContaining('2 commits leave the branch. 1 of them is on no other branch, tag or server.'), findsOneWidget);
     expect(find.textContaining('origin/storm-alerts keeps the old version.'), findsOneWidget);
     await lab.shot('move-ask');
@@ -34,7 +38,7 @@ void main() {
     expect((lab.desk.state.head, lab.desk.changes!.length), (head, 0));
 
     await pick(lab, back);
-    await lab.tap('Move storm-alerts here');
+    await lab.more('Move storm-alerts here');
     await lab.tap('Keep their changes, as uncommitted files');
     await lab.tap('Move it');
     expect((lab.desk.state.head, lab.desk.changes!.length, lab.desk.behind), (back, 0, 1));
@@ -62,7 +66,7 @@ void main() {
     expect(mine, isNotEmpty);
     await lab.refresh();
     await pick(lab, main);
-    await lab.tap('Move storm-alerts here');
+    await lab.more('Move storm-alerts here');
     expect(find.textContaining('Keep their changes'), findsNothing);
     await lab.shot('move-other');
     await lab.tap('Move it');

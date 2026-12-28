@@ -47,7 +47,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
   late final _slide = AnimationController(vsync: this, value: 1);
   late final AppLifecycleListener _life;
   final _list = GlobalKey<RiverListState>();
-  final _filter = TextEditingController(), _filterFocus = FocusNode();
+  final _filter = TextEditingController(), _filterFocus = FocusNode(), _filesFocus = FocusNode();
   final _mergeKeys = MergeKeys();
 
   Shell get shell => widget.shell;
@@ -91,6 +91,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     _slide.dispose();
     _filter.dispose();
     _filterFocus.dispose();
+    _filesFocus.dispose();
     super.dispose();
   }
 
@@ -133,6 +134,17 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         shell.desk!.select(shell.desk!.selected!);
         return true;
       }
+      if (shell.desk case final d? when _screen == Screen.changes) {
+        if (d.severalFiles) {
+          d.dropFilePicks();
+          return true;
+        }
+        if (d.filtering || d.fileFilter.text.isNotEmpty) {
+          d.stopFiltering();
+          _filesFocus.unfocus();
+          return true;
+        }
+      }
       if (shell.message != null) {
         shell.hush();
         return true;
@@ -151,6 +163,9 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         showFind(context, shell, _list);
       case LogicalKeyboardKey.keyF when keys.isShiftPressed:
         if (desk?.state.head != null) showDig(context, shell);
+      case LogicalKeyboardKey.keyF when _screen == Screen.changes && !_large && (desk?.changes?.isNotEmpty ?? false):
+        desk!.startFiltering();
+        _filesFocus.requestFocus();
       case LogicalKeyboardKey.keyF:
         _screen == Screen.history && !_large && desk!.count > 0 ? _filterFocus.requestFocus() : showFind(context, shell, _list);
       case LogicalKeyboardKey.keyB when desk != null && desk.state.branches.isNotEmpty:
@@ -248,7 +263,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
                           Screen.changes => Rise(
                             key: ValueKey(('changes', desk)),
                             ms: 250,
-                            child: ChangesScreen(shell: shell, desk: desk!),
+                            child: ChangesScreen(shell: shell, desk: desk!, filterFocus: _filesFocus),
                           ),
                           Screen.merge => Rise(
                             key: ValueKey(('merge', desk)),

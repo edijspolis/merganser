@@ -80,7 +80,7 @@ void main() {
       if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
       return null;
     });
-    await lab.tap('Copy hash');
+    await lab.more('Copy hash');
     expect(copied, await lab.git(['rev-parse', 'HEAD']));
     await lab.close();
   });
@@ -380,6 +380,27 @@ void main() {
     await lab.rest();
     expect(find.text('Nothing matches that.'), findsNothing);
     expect(lab.shell.screen, Screen.history);
+    await lab.close();
+  });
+
+  testWidgets('shows the few things you do most, and the rest under More', (t) async {
+    final lab = await Lab.open(t);
+    List<String> buttons() => [for (final b in t.widgetList<PaperButton>(find.byType(PaperButton))) b.text];
+    const usual = ['Branch from here', 'More'];
+    expect(buttons(), containsAllInOrder(['Revert', 'Amend', ...usual]));
+    expect(find.text('Split'), findsNothing);
+    expect(t.getTopLeft(find.text('More')).dy, t.getTopLeft(find.text('Revert')).dy, reason: 'one line is enough');
+    await lab.tap('More');
+    for (final what in ['Browse files', 'Split', 'Clean up', 'Compare', 'Tag it', 'Copy hash', 'Save as a patch']) {
+      expect(find.text(what), findsOneWidget);
+    }
+    await lab.shot('commit-more');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await lab.rest();
+    // a commit of another branch
+    await lab.tap('Fit 30 days of tables on the phone');
+    expect(buttons(), containsAllInOrder(['Cherry-pick onto storm-alerts', ...usual]));
+    expect(buttons(), isNot(contains('Amend')));
     await lab.close();
   });
 }

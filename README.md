@@ -102,13 +102,13 @@ Click a line to open it.
 - **Diffs** mark the words that changed within a line, in one column or side by side, and can ignore spaces.
 - **Pictures**: a changed picture is shown as it was and as it is now (PNG, JPEG, GIF, WebP, BMP and ICO).
 - **Compare** any two branches, tags or commits: which commits only one of them has, and which files differ. It is in the menu
-  of a branch or tag, on every commit, and in Ctrl+K. Or select a commit and click another one while holding Ctrl.
+  of a branch or tag, under More on every commit, and in Ctrl+K. Or select a commit and click another one while holding Ctrl.
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
   Open it from a file in History or Changes, or find any file with Ctrl+K.
 - **Search the code of all commits** (Ctrl+Shift+F): type a piece of code, and see every commit that added or removed it, newest
   first, with the place marked, while it still looks through the rest. On all branches or only the current one. As in `git log -S`, a commit counts
   when the code is there more or less often after it, so one that only moves it within a file doesn't, and neither does a merge.
-- **All files of an old commit**: Browse files on any commit shows its folders and files as they were then, with pictures. Find a
+- **All files of an old commit**: Browse files, under More on any commit, shows its folders and files as they were then, with pictures. Find a
   file by a part of its path, see its history from there, and save a copy of it anywhere, also when git runs on a server.
 - **Signatures**: a shield on every signed commit, with a tick when git can verify it and a cross when something is wrong.
   Click the badge on a commit to see who signed it and what is missing.
@@ -122,6 +122,8 @@ Click a line to open it.
 
 - **Changes**: tick files, or click single lines to leave them out, then commit.
   Or amend the last commit: change its message, or add the ticked files to it.
+- **Many files**: the arrow keys walk through the changed files, and Space ticks one. Ctrl+F filters them by name. Hold Shift or Ctrl and
+  click to pick several, then right-click to tick, stash or throw away the changes to all of them, or save them as a patch.
 - **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.
   All of that can be undone.
 - **Stashes**: everything you put aside, from the button under the commit message, or only what is ticked, from the dots at the
@@ -143,7 +145,7 @@ Click a line to open it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it. Or open a file in a merge tool, such as
   Meld, KDiff3, Sublime Merge or VS Code. What you save there counts once you finish the merge, and you can start a file over.
 - **Clean up commits**: before you push, put commits in another order, squash them into one, change their messages or drop
-  them. The button is on every commit that no server has yet.
+  them. It is under More on every commit that no server has yet.
 - **Split or amend an older commit**, also before you push. Split takes files or single lines out of it, which become the next
   commit or are uncommitted again. Amend puts the ticked changes into it. Your files stay as they are on disk.
 - **Several commits**: hold Shift and click, or use Shift+↑ and ↓, to pick a stretch of commits. Then hold Ctrl and click to add or
@@ -233,7 +235,7 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+K | Find a commit, a branch, a tag, a file or something to do |
 | Ctrl+B | All branches |
 | Ctrl+T | All tags |
-| Ctrl+F | Filter the commits, Enter goes to the next one |
+| Ctrl+F | Filter the commits, Enter goes to the next one. In Changes, filter the files |
 | Ctrl+Shift+F | Search the code of all commits |
 | Ctrl+1, 2, 3 | History, Changes, Merge |
 | Ctrl+0 | Repositories |
@@ -247,6 +249,8 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+Enter | Commit |
 | Ctrl+Z | Undo what you just did, or pick an earlier step (in a field, it takes back typing) |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
+| ↑ ↓, Space in Changes | Walk through the files, tick or untick |
+| Shift+click, Ctrl+click, Shift+↑ ↓, Ctrl+A in Changes | Pick several files |
 | Shift+click on a commit, Shift+↑ ↓ | Pick all commits up to there |
 | Ctrl+click on a commit | Compare it with the selected one, or add it when several are picked |
 | F5 | Look again (it also notices by itself) |

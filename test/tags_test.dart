@@ -28,7 +28,7 @@ void main() {
 
   testWidgets('tags a commit, with a message, and takes that back', (t) async {
     final lab = await Lab.open(t);
-    await lab.tap('Tag it');
+    await lab.more('Tag it');
     await lab.shot('tag-new');
     await lab.tap(find.text('Tag it').last);
     expect(find.text('Write a name first.'), findsOneWidget);
@@ -132,7 +132,7 @@ void main() {
     await lab.rest();
 
     // straight there with a new one
-    await lab.tap('Tag it');
+    await lab.more('Tag it');
     await type(lab, 0, 'v3');
     await lab.tap('Push it to origin, too');
     await lab.tap(find.text('Tag it').last);
@@ -148,7 +148,7 @@ void main() {
     expect(find.text(lab.shell.message!.text), findsNWidgets(2), reason: 'also in the dialog');
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await lab.rest();
-    await lab.tap('Tag it');
+    await lab.more('Tag it');
     await type(lab, 0, 'v4');
     await lab.tap('Push it to origin, too');
     await lab.tap(find.text('Tag it').last);

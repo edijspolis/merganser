@@ -105,6 +105,12 @@ class Lab {
     await rest();
   }
 
+  /// Does one of the rarer things with the selected commit.
+  Future<void> more(String what) async {
+    await tap('More');
+    await tap(find.text(what).last);
+  }
+
   /// The button of a branch.
   Finder branch(String name) => find.descendant(of: find.byType(BranchPills), matching: find.text(name));
 

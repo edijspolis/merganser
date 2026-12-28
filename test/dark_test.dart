@@ -81,8 +81,8 @@ void main() {
     final lab = await Lab.open(t);
     lab.shell.setLight(Light.day);
     await lab.rest();
-    // the right edge is paper, the lower left corner water
-    const paper = Offset(1434, 500), water = Offset(4, 896);
+    // the right edge next to the title is paper, the lower left corner water
+    const paper = Offset(1434, 130), water = Offset(4, 896);
     final day = await spot(lab, paper), wet = await spot(lab, water);
     expect(day, Ink.paper);
 
@@ -117,7 +117,7 @@ void main() {
     t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     await lab.rest();
     expect(Ink.dark, isTrue);
-    expect(await spot(lab, const Offset(1434, 500)), Ink.paper);
+    expect(await spot(lab, const Offset(1434, 130)), Ink.paper);
     lab.shell.setLight(Light.day);
     await lab.rest();
     expect(Ink.dark, isFalse);
