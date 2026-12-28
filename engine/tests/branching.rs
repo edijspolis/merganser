@@ -252,7 +252,7 @@ fn undoes_a_rebase_that_needed_decisions() {
         let decide = || {
             let c = conflict::read(&a.repo).unwrap();
             assert_eq!((c.doing, c.ours.as_str(), c.theirs.as_str()), (Some(Doing::Rebase), "main", "fix"));
-            let choices: Vec<_> = c.files.iter().map(|f| Choice { path: f.path.clone(), takes: vec![take; f.spots()], stamp: f.stamp() }).collect();
+            let choices: Vec<_> = c.files.iter().map(|f| Choice { path: f.path.clone(), takes: vec![take; f.spots()], edits: Vec::new(), stamp: f.stamp() }).collect();
             conflict::finish(&a.repo, &choices).unwrap()
         };
         assert_eq!(decide(), Joined::Clash, "the second commit clashes, too");

@@ -6,6 +6,7 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 
 - Ctrl+Z undoes what you just did. Later on, it lists what you did since you opened the repository, and you pick what to take back.
 - Committing is much faster in repositories with many files, as Merganser only looks at the files you ticked.
+- Merge: when neither side is right, write the lines yourself. Click any line of the merged file to change it.
 - Changes: walk through the files with the arrow keys, tick with Space, and filter them by name (Ctrl+F).
 - Changes: pick several files with Shift or Ctrl, and tick, stash or throw away the changes to all of them.
 - A commit shows only the buttons you need most. The others are under More.

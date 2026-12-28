@@ -137,6 +137,7 @@ calls! {
         push() -> String;
         push_over(tip: String) -> String;
         clash() -> ClashInfo;
+        plain_parts(path: String, stamp: i64) -> Vec<PlainPart>;
         sides(path: String) -> (Vec<u8>, Vec<u8>, Vec<u8>);
         restart_file(path: String) -> ();
         commands(changes_only: bool, most: u32) -> Vec<GitCommand>;

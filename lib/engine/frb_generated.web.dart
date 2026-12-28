@@ -389,6 +389,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Person> dco_decode_list_person(dynamic raw);
 
   @protected
+  List<PlainPart> dco_decode_list_plain_part(dynamic raw);
+
+  @protected
   List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
 
   @protected
@@ -426,6 +429,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TreeInfo> dco_decode_list_tree_info(dynamic raw);
+
+  @protected
+  List<Written> dco_decode_list_written(dynamic raw);
 
   @protected
   LooseCommit dco_decode_loose_commit(dynamic raw);
@@ -504,6 +510,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Pictures dco_decode_pictures(dynamic raw);
+
+  @protected
+  PlainPart dco_decode_plain_part(dynamic raw);
 
   @protected
   Problem dco_decode_problem(dynamic raw);
@@ -588,6 +597,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WhoSaid dco_decode_who_said(dynamic raw);
+
+  @protected
+  Written dco_decode_written(dynamic raw);
 
   @protected
   Cloning
@@ -942,6 +954,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Person> sse_decode_list_person(SseDeserializer deserializer);
 
   @protected
+  List<PlainPart> sse_decode_list_plain_part(SseDeserializer deserializer);
+
+  @protected
   List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
 
   @protected
@@ -979,6 +994,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TreeInfo> sse_decode_list_tree_info(SseDeserializer deserializer);
+
+  @protected
+  List<Written> sse_decode_list_written(SseDeserializer deserializer);
 
   @protected
   LooseCommit sse_decode_loose_commit(SseDeserializer deserializer);
@@ -1059,6 +1077,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Pictures sse_decode_pictures(SseDeserializer deserializer);
+
+  @protected
+  PlainPart sse_decode_plain_part(SseDeserializer deserializer);
 
   @protected
   Problem sse_decode_problem(SseDeserializer deserializer);
@@ -1145,6 +1166,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WhoSaid sse_decode_who_said(SseDeserializer deserializer);
+
+  @protected
+  Written sse_decode_written(SseDeserializer deserializer);
 
   @protected
   void
@@ -1573,6 +1597,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_person(List<Person> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_plain_part(
+    List<PlainPart> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_32_loose(
     List<int> self,
     SseSerializer serializer,
@@ -1631,6 +1661,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_tree_info(List<TreeInfo> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_written(List<Written> self, SseSerializer serializer);
 
   @protected
   void sse_encode_loose_commit(LooseCommit self, SseSerializer serializer);
@@ -1738,6 +1771,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_pictures(Pictures self, SseSerializer serializer);
 
   @protected
+  void sse_encode_plain_part(PlainPart self, SseSerializer serializer);
+
+  @protected
   void sse_encode_problem(Problem self, SseSerializer serializer);
 
   @protected
@@ -1823,6 +1859,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_who_said(WhoSaid self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_written(Written self, SseSerializer serializer);
 }
 
 // Section: wire_class

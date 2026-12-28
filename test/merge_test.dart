@@ -1,9 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:merganser/engine/api/types.dart';
 import 'package:merganser/model/desk.dart';
 import 'package:merganser/model/shell.dart';
+import 'package:merganser/model/writing.dart';
 
 import 'lab.dart';
 
@@ -141,6 +144,182 @@ void main() {
     final now = lab.read('src/a.ts');
     expect(now, allOf(isNot(contains('value0')), contains('// part 1\nconst value1 = "them";\nsame();'), contains('const value2 = "us";\nconst value2 = "them";')));
     expect(File('${lab.repo}/logo.bin').readAsBytesSync().length, 3 + 'them'.length);
+    await lab.close();
+  });
+
+  Finder paper() => find.byWidgetPredicate((w) => w is EditableText && w.controller is CodeText);
+  String typed(WidgetTester t) => t.widget<EditableText>(paper()).controller.text;
+  Finder line(String text) => find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains(text)).last;
+  const path = 'src/alerts/schedule.ts';
+
+  testWidgets('takes what you write in the place of both sides', (t) async {
+    final lab = await clash(t);
+    await lab.tap('Write it yourself');
+    // it starts with both, so that you can mix them
+    expect(typed(t), '  const LEAD_MINUTES = 40;\n  const LEAD_MINUTES = settings.lead ?? 30;');
+    expect(find.text('2 decisions left'), findsOneWidget);
+    await lab.shot('merge-writing');
+    await t.enterText(paper(), '  const LEAD_MINUTES = settings.lead ?? 40;');
+    await lab.rest();
+    await lab.tap('Done writing');
+    expect(paper(), findsNothing);
+    expect(find.text('1 decision left'), findsOneWidget);
+    expect(find.text('Decision 1, settled'), findsOneWidget);
+    await lab.shot('merge-written');
+    // it is still there after another look, and can be opened again
+    await lab.refresh();
+    await lab.tap('Edit these lines');
+    expect(typed(t), '  const LEAD_MINUTES = settings.lead ?? 40;');
+    await lab.tap('Never mind');
+    // a side takes its place, and gives it back
+    await lab.tap(find.bySemanticsLabel(RegExp('^Yours, storm-alerts')));
+    expect(lab.desk.writtenIn(lab.desk.clash!.files.first), isEmpty);
+    await lab.tap('Undo');
+    expect(lab.desk.ownOf(lab.desk.decisions.first)!.lines, ['  const LEAD_MINUTES = settings.lead ?? 40;']);
+    await lab.tap('Next decision');
+    await lab.tap('Keep both');
+    await lab.tap('Finish the merge');
+    final text = lab.read(path);
+    expect(text, allOf(contains('  const LEAD_MINUTES = settings.lead ?? 40;\n'), contains('sound: SOUNDS.storm'), contains('unit: settings.depthUnit'), isNot(contains('?? 30'))));
+    expect(await lab.git(['show', 'HEAD:$path']), text.trimRight());
+    await lab.close();
+  });
+
+  testWidgets('knows when you wrote what a button does', (t) async {
+    final lab = await clash(t);
+    await lab.tap('Write it yourself');
+    await lab.tap('Done');
+    expect(lab.desk.decisions.first.side, Side.both);
+    await lab.tap('Edit these lines');
+    await t.enterText(paper(), '  const LEAD_MINUTES = settings.lead ?? 30;');
+    // Esc keeps what you typed
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await lab.rest();
+    expect(lab.desk.decisions.first.side, Side.theirs);
+    expect(lab.desk.writtenIn(lab.desk.clash!.files.first), isEmpty);
+    // no line at all is an answer, too
+    await lab.tap('Edit these lines');
+    await t.enterText(paper(), '');
+    await lab.ctrl(LogicalKeyboardKey.enter);
+    expect(find.text('Nothing stays here'), findsOneWidget);
+    expect(lab.desk.undecided, 1);
+    await lab.close();
+  });
+
+  testWidgets('changes lines around the decisions', (t) async {
+    final lab = await clash(t);
+    await lab.tap(line('strongestGust } from'));
+    final first = typed(t);
+    expect(first, startsWith('import { minutesBefore }'));
+    await t.enterText(paper(), first.replaceFirst('import { minutesBefore }', '// tides\nimport { minutesBefore }'));
+    // going to a decision keeps it
+    await lab.tap('Decision 2');
+    expect(paper(), findsNothing);
+    final file = lab.desk.clash!.files.first;
+    expect([for (final s in lab.desk.writtenIn(file)) (s.from, s.to, s.lines.join())], [(0, 0, '// tides')], reason: 'only what is new is replaced');
+    expect(line('// tides'), findsOneWidget);
+    await lab.shot('merge-around');
+    // a second change nearby opens the first one, too
+    await lab.tap(line('// tides'));
+    expect(typed(t), startsWith('// tides\nimport'));
+    await t.enterText(paper(), typed(t).replaceFirst('// tides\n', ''));
+    await lab.tap('Done');
+    expect(lab.desk.writtenIn(file), isEmpty, reason: 'it is as it was');
+    expect(lab.desk.undecided, 2);
+    // both kinds together
+    await lab.tap(line('strongestGust } from'));
+    await t.enterText(paper(), '// all new');
+    await lab.tap('Decision 1');
+    await lab.tap(find.bySemanticsLabel(RegExp('^Yours, storm-alerts')));
+    await lab.tap('Next decision');
+    await lab.tap('Keep both');
+    await lab.tap('Finish the merge');
+    expect(lab.read(path), allOf(startsWith('// all new\n'), contains('= 40;'), isNot(contains('strongestGust } from'))));
+    await lab.close();
+  });
+
+  testWidgets('keeps tabs, and moves lines in and out', (t) async {
+    final lab = await Lab.open(t);
+    await lab.git(['stash', '--include-untracked']);
+    Future<void> commit(String who) async {
+      await lab.write('a.go', 'func a() {\r\n\tsame()\r\n\tsay("$who")\r\n}\r\n');
+      await lab.git(['add', '.']);
+      await lab.git(['commit', '--quiet', '-m', who]);
+    }
+
+    await commit('nobody');
+    await lab.git(['checkout', '--quiet', '-b', 'theirs']);
+    await commit('them');
+    await lab.git(['checkout', '--quiet', 'storm-alerts']);
+    await commit('us');
+    await lab.refresh();
+    lab.desk.merge(lab.desk.state.branches.firstWhere((b) => b.name == 'theirs'));
+    await lab.until(() => lab.shell.screen == Screen.merge, 'the conflict');
+    await lab.rest();
+    await lab.tap('Write it yourself');
+    expect(typed(t), '\tsay("us")\n\tsay("them")');
+    await lab.shot('merge-tabs');
+    // as wide as where it isn't being written
+    final edit = t.state<EditableTextState>(paper()).renderEditable;
+    double x(int at) => edit.getLocalRectForCaret(TextPosition(offset: at)).left;
+    expect(x(1) - x(0), moreOrLessEquals(4 * (x(3) - x(2)), epsilon: 2));
+    final text = lab.desk.writing!.text;
+    text.selection = const TextSelection.collapsed(offset: 1);
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.pump();
+    expect(text.text, '\t\tsay("us")\n\tsay("them")');
+    text.selection = TextSelection(baseOffset: 0, extentOffset: text.text.length);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await t.pump();
+    expect(text.text, '\tsay("us")\nsay("them")');
+    await lab.shot('merge-selected');
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.pump();
+    expect(text.text, '\t\tsay("us")\n\tsay("them")');
+    // a new line starts as far in as the one before
+    text.selection = TextSelection.collapsed(offset: text.text.length);
+    await t.pump();
+    final all = text.text;
+    t.testTextInput.updateEditingValue(
+      TextEditingValue(
+        text: '$all\n',
+        selection: TextSelection.collapsed(offset: all.length + 1),
+      ),
+    );
+    await t.pump();
+    expect(text.text, '$all\n\t');
+    await lab.tap('Done writing');
+    await lab.tap('Finish the merge');
+    expect(lab.read('a.go'), 'func a() {\r\n\tsame()\r\n\t\tsay("us")\r\n\tsay("them")\r\n\t\r\n}\r\n');
+    await lab.close();
+  });
+
+  testWidgets('does not lose what you wrote in silence', (t) async {
+    final copied = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied.add((call.arguments as Map)['text'] as String);
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final lab = await clash(t);
+    await lab.tap('Write it yourself');
+    await t.enterText(paper(), '  const MINE = 1;');
+    // another program changes the file meanwhile
+    await lab.write(path, '// new\n${lab.read(path)}');
+    await lab.refresh();
+    expect(paper(), findsNothing);
+    expect(find.textContaining('changed elsewhere'), findsOneWidget);
+    await lab.tap('Copy it');
+    expect(copied.last, '  const MINE = 1;');
+    // and when the merge is cancelled
+    await lab.tap('Write it yourself');
+    await t.enterText(paper(), '  const AGAIN = 1;');
+    await lab.tap('Cancel merge');
+    expect(lab.desk.merging, false);
+    await lab.tap('Copy what you wrote');
+    expect(copied.last, '  const AGAIN = 1;');
     await lab.close();
   });
 

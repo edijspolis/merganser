@@ -120,6 +120,11 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       return true;
     }
     if (e.logicalKey == LogicalKeyboardKey.escape) {
+      if (_screen == Screen.merge && shell.desk?.writing != null) {
+        // nothing you typed gets lost
+        shell.desk!.stopWriting();
+        return true;
+      }
       if (_large) {
         shell.enlarge(false);
         return true;
@@ -202,6 +207,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         shell.goTo(Place.merge);
       case LogicalKeyboardKey.digit0:
         shell.showLibrary();
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _screen == Screen.merge && desk?.writing != null:
+        desk!.stopWriting();
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _screen == Screen.changes:
         // what is ticked and the message are next to the details
         _large ? shell.enlarge(false) : desk!.commit();
@@ -316,7 +323,9 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
                                 const _Veil(),
                                 Align(
                                   alignment: Alignment.topCenter,
-                                  child: FlowLine(on: (_screen == Screen.history && desk.readingCommit) || (_screen == Screen.changes && desk.readingChange)),
+                                  child: FlowLine(
+                                    on: (_screen == Screen.history && desk.readingCommit) || (_screen == Screen.changes && desk.readingChange) || (_screen == Screen.merge && desk.readingLines),
+                                  ),
                                 ),
                                 if (_large || shell.canEnlarge) Positioned(left: 40, top: 20, child: _Size(shell)),
                               ],

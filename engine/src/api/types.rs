@@ -970,13 +970,40 @@ pub struct GitCommand {
 pub struct Decided {
     pub path: String,
     pub sides: Vec<Side>,
+    /// What you wrote yourself, in the order of the file. It counts more than the side.
+    pub written: Vec<Written>,
     pub stamp: i64,
 }
 
 impl From<Decided> for conflict::Choice {
     fn from(d: Decided) -> Self {
-        conflict::Choice { path: d.path, takes: d.sides.into_iter().map(Into::into).collect(), stamp: d.stamp as u64 }
+        conflict::Choice { path: d.path, takes: d.sides.into_iter().map(Into::into).collect(), edits: d.written.into_iter().map(Into::into).collect(), stamp: d.stamp as u64 }
     }
+}
+
+/// Lines you wrote in the place of others.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Written {
+    /// The number of the part of the file.
+    pub piece: u32,
+    /// Which of its lines they replace. A place with a decision is always replaced as a whole.
+    pub from: u32,
+    pub to: u32,
+    pub lines: Vec<String>,
+}
+
+impl From<Written> for conflict::Edit {
+    fn from(w: Written) -> Self {
+        conflict::Edit { piece: w.piece as usize, from: w.from as usize, to: w.to as usize, lines: w.lines }
+    }
+}
+
+/// The lines of a part as they are in the file, with their tabs.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct PlainPart {
+    pub text: Vec<String>,
+    pub ours: Vec<String>,
+    pub theirs: Vec<String>,
 }
 
 /// The commit behind one side of a decision.

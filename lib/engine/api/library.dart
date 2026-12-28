@@ -36,6 +36,17 @@ Future<void> startRepository({required String path}) =>
 Future<String> makeSample({required String folder}) =>
     RustLib.instance.api.crateApiLibraryMakeSample(folder: folder);
 
+/// Lines of code in the colours of a file. With `open`, tabs are opened up like everywhere else that code is shown.
+List<DiffLine> colourLines({
+  required String path,
+  required List<String> lines,
+  required bool open,
+}) => RustLib.instance.api.crateApiLibraryColourLines(
+  path: path,
+  lines: lines,
+  open: open,
+);
+
 /// Uses this name and password for a server until the app closes. With `keep`, git's own password store gets them too,
 /// once they have worked.
 void signIn({

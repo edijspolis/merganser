@@ -1372,6 +1372,15 @@ impl Session {
         Ok(conflict::read(&self.repo)?.into())
     }
 
+    /// The parts of a file with conflicts as they really are, for changing them.
+    pub fn plain_parts(&self, path: String, stamp: i64) -> Result<Vec<PlainPart>, Problem> {
+        if let Some(far) = &self.far {
+            return far.plain_parts(path, stamp);
+        }
+        let parts = conflict::plain(&self.repo, &path, stamp as u64)?;
+        Ok(parts.into_iter().map(|[text, ours, theirs]| PlainPart { text, ours, theirs }).collect())
+    }
+
     /// Puts the three versions of a file with conflicts into a folder on this computer, for another program to merge:
     /// before both changes, ours and theirs. Returns their paths in this order.
     pub fn put_sides(&self, path: String, folder: String) -> Result<Vec<String>, Problem> {

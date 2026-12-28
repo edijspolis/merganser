@@ -70,7 +70,7 @@ fn stops_for_a_conflict_and_goes_on() {
 
     assert_eq!(ops::cherry_pick(&b.repo, &some).unwrap(), Joined::Clash);
     let clash = conflict::read(&b.repo).unwrap();
-    let choice = |take| [Choice { path: "a.txt".into(), stamp: clash.files[0].stamp(), takes: vec![take] }];
+    let choice = |take| [Choice { path: "a.txt".into(), stamp: clash.files[0].stamp(), takes: vec![take], edits: Vec::new() }];
     let m = made(conflict::finish(&b.repo, &choice(Take::Theirs)).unwrap());
     assert_eq!(titles(&b, "3"), ["c.txt is c", "a.txt is three", "b.txt is b"]);
     ops::undo(&b.repo, &Undo::Move(m), &Stop::default()).unwrap();

@@ -3,11 +3,13 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../engine/api/session.dart';
 import '../engine/api/types.dart';
 import 'words.dart';
+import 'writing.dart';
 
 enum Place { history, changes, merge }
 
@@ -121,6 +123,12 @@ class Decision {
   final int spot;
   Side? side;
   WhoSaid? ours, theirs;
+
+  /// The part of the file it is about.
+  late final int part = () {
+    var n = 0;
+    return file.parts.indexWhere((p) => p.spot && n++ == spot);
+  }();
 }
 
 /// Something that can be compared: a branch or a tag as it is now, or a commit.
@@ -200,6 +208,7 @@ class Desk extends ChangeNotifier {
     _look.dispose();
     message.dispose();
     fileFilter.dispose();
+    writing?.text.dispose();
     super.dispose();
   }
 
@@ -2161,7 +2170,8 @@ class Desk extends ChangeNotifier {
   bool _finished = false;
 
   Decision? get decision => spot < decisions.length ? decisions[spot] : null;
-  int get undecided => decisions.where((d) => d.side == null).length;
+  int get undecided => decisions.where((d) => !settled(d)).length;
+  bool settled(Decision d) => d.side != null || ownOf(d) != null;
 
   Future<void> _readClash() async {
     final next = await session.clash();
@@ -2170,6 +2180,7 @@ class Desk extends ChangeNotifier {
       if (!_finished)
         for (final d in decisions) (d.file.path, d.file.stamp, d.spot): d,
     };
+    if (_finished) _dropWritten();
     _finished = false;
     clash = next;
     decisions = [
@@ -2180,19 +2191,204 @@ class Desk extends ChangeNotifier {
             ..ours = before[(f.path, f.stamp, i)]?.ours
             ..theirs = before[(f.path, f.stamp, i)]?.theirs,
     ];
+    _keepWritten(next);
     spot = min(spot, max(0, decisions.length - 1));
     unawaited(_askWho());
   }
 
   void _forgetClash() {
     _finished = false;
+    _dropWritten();
     clash = null;
     decisions = [];
     spot = 0;
     if (place == Place.merge) place = Place.history;
   }
 
-  void goToSpot(int n) {
+  // ---- writing into the merged file ----
+
+  /// For each file, by its path and stamp, what you wrote into it, in order.
+  final _written = <(String, int), List<Stretch>>{};
+
+  /// What you are writing right now.
+  Writing? writing;
+
+  List<Stretch> writtenIn(ClashFileInfo f) => _written[(f.path, f.stamp)] ?? const [];
+
+  /// What you wrote in the place of a decision.
+  Stretch? ownOf(Decision d) => d.file.kind != DecisionKind.lines ? null : writtenIn(d.file).where((s) => s.part == d.part).firstOrNull;
+
+  ((String, int), List<PlainPart>)? _plain;
+  int _asks = 0;
+
+  /// The lines you want to change are on their way, which takes a moment from a server.
+  bool readingLines = false;
+
+  /// The lines of a file as they really are. What is on screen has its tabs opened up.
+  Future<List<PlainPart>?> _plainOf(ClashFileInfo f) async {
+    final key = (f.path, f.stamp);
+    if (_plain case (final k, final parts) when k == key) return parts;
+    final ask = ++_asks;
+    readingLines = true;
+    _tell();
+    try {
+      final parts = await session.plainParts(path: f.path, stamp: f.stamp);
+      if (_gone || ask != _asks || !(clash?.files.any((x) => (x.path, x.stamp) == key) ?? false)) return null;
+      _plain = (key, parts);
+      return parts;
+    } on Problem catch (p) {
+      if (ask == _asks) _report(p);
+      return null;
+    } finally {
+      if (ask == _asks) {
+        readingLines = false;
+        _tell();
+      }
+    }
+  }
+
+  /// Opens the lines of a decision. It starts with the side that you picked, or with both.
+  Future<void> writeDecision(Decision d) async {
+    if (busy != null || d.file.kind != DecisionKind.lines) return;
+    stopWriting();
+    final parts = await _plainOf(d.file);
+    if (parts == null || writing != null || busy != null) return;
+    final p = parts[d.part];
+    final lines = ownOf(d)?.lines ?? [if (d.side != Side.theirs) ...p.ours, if (d.side != Side.ours) ...p.theirs];
+    writing = Writing(d.file, d.part, 0, 0, parts, spot: d.spot, lines: lines);
+    final at = decisions.indexWhere((x) => x.file.path == d.file.path && x.spot == d.spot);
+    if (at >= 0 && at != spot) return goToSpot(at, writing: true);
+    _tell();
+  }
+
+  /// How many lines around the one you click are open for writing, too.
+  static const _around = 10;
+
+  /// Opens the lines around one that needed no decision, which is `line` of the original ones or a line of what you wrote.
+  Future<void> writeAround(ClashFileInfo f, int part, int line, {Stretch? within}) async {
+    if (busy != null) return;
+    stopWriting();
+    final parts = await _plainOf(f);
+    if (parts == null || writing != null || busy != null) return;
+    final text = parts[part].text, mine = writtenIn(f).where((s) => s.part == part).toList();
+    var a = max(0, (within?.from ?? line) - _around), b = min(text.length, (within?.to ?? line + 1) + _around);
+    // what you wrote before is never cut in two
+    for (final s in [...mine, ...mine.reversed]) {
+      if (s.from > b || s.to < a) continue;
+      a = min(a, s.from);
+      b = max(b, s.to);
+    }
+    final lines = <String>[];
+    var at = a, caret = 0;
+    void plain(int to) {
+      if (within == null && line >= at && line < to) caret = lines.length + line - at;
+      lines.addAll(text.getRange(at, to));
+    }
+
+    for (final s in mine) {
+      if (s.from < a || s.to > b) continue;
+      plain(s.from);
+      // stopping may have joined it with others
+      if (within != null && s.from <= within.from && s.to >= within.to) caret = lines.length + (s == within ? line : 0);
+      lines.addAll(s.lines);
+      at = s.to;
+    }
+    plain(b);
+    writing = Writing(f, part, a, b, parts, lines: lines, caret: caret);
+    _tell();
+  }
+
+  /// Closes what is open for writing. It counts from now on, unless you don't want to [keep] it.
+  void stopWriting({bool keep = true}) {
+    final w = writing;
+    if (w == null) return;
+    writing = null;
+    // the field still draws it once more
+    WidgetsBinding.instance.addPostFrameCallback((_) => w.text.dispose());
+    if (keep) _write(w);
+    _tell();
+  }
+
+  void _write(Writing w) {
+    final key = (w.file.path, w.file.stamp), all = _written[key] ?? const <Stretch>[];
+    if (w.spot case final spot?) {
+      final d = decisions.where((d) => w.isFor(d.file) && d.spot == spot).firstOrNull;
+      if (d == null) return;
+      final p = w.plain[w.part], now = w.lines;
+      bool same(List<String> a) => a.length == now.length && a.indexed.every((x) => x.$2 == now[x.$1]);
+      // what one of the buttons does as well needs no words
+      final side = same(p.ours) ? Side.ours : (same(p.theirs) ? Side.theirs : (same([...p.ours, ...p.theirs]) ? Side.both : null));
+      d.side = side;
+      _setWritten(key, [
+        for (final s in all)
+          if (s.part != w.part) s,
+        if (side == null) Stretch(w.file.path, w.part, 0, 0, now),
+      ]);
+    } else if (w.text.text != w.start) {
+      _setWritten(key, [
+        for (final s in all)
+          if (s.part != w.part || s.to < w.from || s.from > w.to) s,
+        ?w.stretch(),
+      ]);
+    }
+  }
+
+  void _setWritten((String, int) key, List<Stretch> all) {
+    all.sort((a, b) => a.part != b.part ? a.part.compareTo(b.part) : a.from.compareTo(b.from));
+    all.isEmpty ? _written.remove(key) : _written[key] = all;
+  }
+
+  void _dropWritten() {
+    final w = writing;
+    writing = null;
+    if (w != null) WidgetsBinding.instance.addPostFrameCallback((_) => w.text.dispose());
+    _written.clear();
+    _plain = null;
+  }
+
+  /// Someone may have changed or settled files elsewhere, and what you wrote doesn't fit those any more.
+  void _keepWritten(ClashInfo now) {
+    final there = {for (final f in now.files) (f.path, f.stamp)};
+    final gone = [
+      for (final k in {..._written.keys, if (writing case final w?) (w.file.path, w.file.stamp)})
+        if (!there.contains(k)) k,
+    ];
+    if (gone.isEmpty) return;
+    final text = _allWritten(gone);
+    for (final k in gone) {
+      _written.remove(k);
+    }
+    if (writing case final w? when gone.contains((w.file.path, w.file.stamp))) stopWriting(keep: false);
+    if (text == null) return;
+    say(
+      Message(
+        '${gone.length == 1 ? baseName(gone.first.$1) : '${gone.length} files'} changed elsewhere, so what you wrote there doesn\'t fit any more',
+        action: 'Copy it',
+        onAction: () => _copyWritten(text),
+      ),
+    );
+  }
+
+  /// Everything you wrote into these files, or nothing if that is so.
+  String? _allWritten(Iterable<(String, int)> keys) {
+    final w = writing;
+    final all = [
+      for (final k in keys) ...[
+        for (final s in _written[k] ?? const <Stretch>[])
+          if (w == null || k != (w.file.path, w.file.stamp) || s.part != w.part || s.to < w.from || s.from > w.to) s.lines.join('\n'),
+        if (w != null && k == (w.file.path, w.file.stamp) && w.text.text != w.start) w.text.text,
+      ],
+    ].where((t) => t.trim().isNotEmpty);
+    return all.isEmpty ? null : all.join('\n\n');
+  }
+
+  void _copyWritten(String text) {
+    Clipboard.setData(ClipboardData(text: text));
+    say(const Message('Copied what you wrote'));
+  }
+
+  void goToSpot(int n, {bool writing = false}) {
+    if (!writing) stopWriting();
     spot = n;
     _tell();
     unawaited(_askWho());
@@ -2214,16 +2410,34 @@ class Desk extends ChangeNotifier {
   }
 
   void decide(Side side) {
-    decision?.side = side;
+    stopWriting();
+    final d = decision;
+    if (d == null) return;
+    final own = ownOf(d), key = (d.file.path, d.file.stamp);
+    d.side = side;
+    if (own != null) {
+      _setWritten(key, [...writtenIn(d.file)]..remove(own));
+      void back() {
+        final now = decisions.where((x) => (x.file.path, x.file.stamp) == key && x.spot == d.spot).firstOrNull;
+        if (now == null || ownOf(now) != null) return;
+        stopWriting();
+        now.side = null;
+        _setWritten(key, [...writtenIn(now.file), own]);
+        _tell();
+      }
+
+      say(Message('This side is in the place of what you wrote', action: 'Undo', onAction: back));
+    }
     _tell();
   }
 
   void nextDecision() {
-    final open = decisions.indexWhere((d) => d.side == null, spot + 1);
-    goToSpot(open >= 0 ? open : max(0, decisions.indexWhere((d) => d.side == null)));
+    final open = decisions.indexWhere((d) => !settled(d), spot + 1);
+    goToSpot(open >= 0 ? open : max(0, decisions.indexWhere((d) => !settled(d))));
   }
 
   Future<void> finish() async {
+    stopWriting();
     if (undecided > 0) return;
     final c = clash!, word = underwayWord(state.underway);
     await _run('Finishing the $word', () async {
@@ -2235,8 +2449,9 @@ class Desk extends ChangeNotifier {
                 path: f.path,
                 sides: [
                   for (final d in decisions)
-                    if (d.file.path == f.path) d.side!,
+                    if (d.file.path == f.path) d.side ?? Side.ours,
                 ],
+                written: [for (final s in writtenIn(f)) Written(piece: s.part, from: s.from, to: s.to, lines: s.lines)],
                 stamp: f.stamp,
               ),
         ],
@@ -2263,12 +2478,12 @@ class Desk extends ChangeNotifier {
   });
 
   Future<void> cancelMerge() async {
-    final word = underwayWord(state.underway);
+    final word = underwayWord(state.underway), wrote = _allWritten({..._written.keys, if (writing case final w?) (w.file.path, w.file.stamp)});
     await _run('Cancelling the $word', () async {
       await session.cancel();
       place = Place.history;
       await refresh();
-      say(Message('Cancelled the $word, everything is as it was'));
+      say(Message('Cancelled the $word, everything is as it was', action: wrote == null ? null : 'Copy what you wrote', onAction: wrote == null ? null : () => _copyWritten(wrote)));
     });
   }
 

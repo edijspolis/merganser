@@ -278,7 +278,7 @@ fn decides_a_conflict() {
     assert_eq!(ops::switch(&b.repo, "main", false, false).unwrap_err().kind, FaultKind::Unfinished);
     assert_eq!(commit(&b.repo, &[b.pick("notes.txt", &[])], "x").unwrap_err().kind, FaultKind::Unfinished);
 
-    let choice = |takes: &[conflict::Take]| conflict::Choice { path: f.path.clone(), takes: takes.to_vec(), stamp: f.stamp() };
+    let choice = |takes: &[conflict::Take]| conflict::Choice { path: f.path.clone(), takes: takes.to_vec(), edits: Vec::new(), stamp: f.stamp() };
     assert!(conflict::finish(&b.repo, &[]).is_err());
     assert!(conflict::finish(&b.repo, &[choice(&[Theirs])]).is_err(), "one decision is missing");
     let Joined::Done(made) = conflict::finish(&b.repo, &[choice(&[Theirs, Both])]).unwrap() else { panic!("should finish") };
@@ -289,6 +289,28 @@ fn decides_a_conflict() {
     assert_eq!((b.changes().len(), b.look().doing), (4, None));
     ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
     assert_eq!(b.changes().len(), 4);
+}
+
+#[test]
+fn takes_lines_written_by_hand() {
+    use conflict::{Choice, Edit, Take::*};
+    let lab = Lab::new();
+    let b = lab.sample();
+    let path = "src/alerts/schedule.ts";
+    assert_eq!(ops::merge(&b.repo, "main", false).unwrap(), Joined::Clash);
+    let c = conflict::read(&b.repo).unwrap();
+    let f = &c.files[0];
+    let plain = conflict::plain(&b.repo, path, f.stamp()).unwrap();
+    assert_eq!(conflict::plain(&b.repo, path, f.stamp() ^ 1).unwrap_err().kind, FaultKind::Stale);
+    assert_eq!(plain[1][1], ["  const LEAD_MINUTES = 40;"]);
+    let edit = |piece, from, to, line: &str| Edit { piece, from, to, lines: vec![line.into()] };
+    let choice = |edits| Choice { path: path.into(), takes: vec![Theirs, Both], edits, stamp: f.stamp() };
+    assert!(conflict::finish(&b.repo, &[choice(vec![edit(99, 0, 0, "x")])]).is_err());
+    assert!(b.text(path).contains("<<<<<<<"), "nothing is written when something doesn't fit");
+    let Joined::Done(_) = conflict::finish(&b.repo, &[choice(vec![edit(0, 0, 1, "// first"), edit(1, 0, 0, "  const LEAD_MINUTES = settings.lead ?? 40;")])]).unwrap() else { panic!("should finish") };
+    let text = b.text(path);
+    assert!(text.starts_with("// first\n") && text.contains("settings.lead ?? 40;\n") && !text.contains("30;") && text.contains("sound: SOUNDS.storm,\n      unit: settings.depthUnit,\n"), "{text}");
+    assert_eq!(b.git(&["show", &format!("HEAD:{path}")]) + "\n", text);
 }
 
 #[test]
@@ -314,7 +336,7 @@ fn respects_what_was_fixed_elsewhere() {
     b.write("src/alerts/schedule.ts", format!("{}  const LEAD_MINUTES = 99;\n{}", &left[..from], &left[to..]));
     let c = conflict::read(&b.repo).unwrap();
     assert_eq!(c.files[0].spots(), 1);
-    let choice = conflict::Choice { path: c.files[0].path.clone(), takes: vec![conflict::Take::Ours], stamp: c.files[0].stamp() };
+    let choice = conflict::Choice { path: c.files[0].path.clone(), takes: vec![conflict::Take::Ours], edits: Vec::new(), stamp: c.files[0].stamp() };
     // then all of it
     b.write("src/alerts/schedule.ts", "by hand\n");
     let c = conflict::read(&b.repo).unwrap();
@@ -353,7 +375,7 @@ fn whole_files_in_conflict() {
         let c = conflict::read(&b.repo).unwrap();
         let kinds: Vec<_> = c.files.iter().map(|f| (f.path.as_str(), f.kind)).collect();
         assert_eq!(kinds, [("both add.txt", ClashKind::Lines), ("pic.png", ClashKind::Whole), ("they drop.txt", ClashKind::TheyDeleted), ("we drop.txt", ClashKind::WeDeleted)]);
-        let choices: Vec<_> = c.files.iter().map(|f| Choice { path: f.path.clone(), takes: vec![take; f.spots()], stamp: f.stamp() }).collect();
+        let choices: Vec<_> = c.files.iter().map(|f| Choice { path: f.path.clone(), takes: vec![take; f.spots()], edits: Vec::new(), stamp: f.stamp() }).collect();
         assert!(matches!(conflict::finish(&b.repo, &choices).unwrap(), Joined::Done(_)));
         let side = if take == Take::Ours { "HEAD^1" } else { "HEAD^2" };
         for path in ["both add.txt", "pic.png", "they drop.txt", "we drop.txt"] {
@@ -611,7 +633,7 @@ fn rebases_when_git_is_set_to() {
     let c = conflict::read(&b.repo).unwrap();
     assert_eq!((c.doing, c.theirs.as_str()), (Some(Doing::Rebase), "storm-alerts"));
     assert_eq!(conflict::said(&b.repo, "notes.txt", 0, true).unwrap().unwrap().summary, "Yours");
-    let choice = Choice { path: "notes.txt".into(), takes: vec![Take::Both], stamp: c.files[0].stamp() };
+    let choice = Choice { path: "notes.txt".into(), takes: vec![Take::Both], edits: Vec::new(), stamp: c.files[0].stamp() };
     assert!(matches!(conflict::finish(&b.repo, &[choice]).unwrap(), Joined::Done(_)));
     assert_eq!((b.look().doing, b.look().branches[0].ahead, b.look().branches[0].behind), (None, 1, 0));
     assert!(b.text("notes.txt").starts_with("Mara's\nask Mara"));

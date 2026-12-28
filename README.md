@@ -74,7 +74,8 @@ Tick files, or click single lines to leave them out. What you leave out stays un
 
 ### Settle conflicts by picking a side
 
-Both versions are on the left, and the finished file is on the right while you decide.
+Both versions are on the left, and the finished file is on the right while you decide. When neither side is right, write the lines
+yourself.
 
 <img src="docs/merge.webp" alt="A merge: two versions of the same line as cards, the picked one flows into the file next to it">
 
@@ -142,7 +143,8 @@ Click a line to open it.
 
 - **Branches** (Ctrl+B): all of them, yours and the server's, however old. Rename, delete here or on the server, clean up
   what is merged, and pull or push a branch without switching to it.
-- **Merge**: conflicts as a choice between two sides, with the finished file next to it. Or open a file in a merge tool, such as
+- **Merge**: conflicts as a choice between two sides, with the finished file next to it. Click any line of that file to change it,
+  in a conflict or around one; everything else stays as it is, to the byte. Or open a file in a merge tool, such as
   Meld, KDiff3, Sublime Merge or VS Code. What you save there counts once you finish the merge, and you can start a file over.
 - **Clean up commits**: before you push, put commits in another order, squash them into one, change their messages or drop
   them. It is under More on every commit that no server has yet.
@@ -246,7 +248,7 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+, | Settings |
 | Ctrl+R | Pull requests and issues |
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
-| Ctrl+Enter | Commit |
+| Ctrl+Enter | Commit. In a merge, done with writing, as with Esc |
 | Ctrl+Z | Undo what you just did, or pick an earlier step (in a field, it takes back typing) |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
 | ↑ ↓, Space in Changes | Walk through the files, tick or untick |

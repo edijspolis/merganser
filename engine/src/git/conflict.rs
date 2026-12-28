@@ -71,7 +71,21 @@ pub struct Clash {
 pub struct Choice {
     pub path: String,
     pub takes: Vec<Take>,
+    /// Lines that someone wrote themselves. They count more than what was taken.
+    pub edits: Vec<Edit>,
     pub stamp: u64,
+}
+
+/// Lines written by hand, in the place of others.
+#[derive(Clone, Debug)]
+pub struct Edit {
+    /// The number of the piece.
+    pub piece: usize,
+    /// Which of its lines they replace. A place with a decision is always replaced as a whole.
+    pub from: usize,
+    pub to: usize,
+    /// Without the ends of the lines, which will be those of the file.
+    pub lines: Vec<String>,
 }
 
 impl ClashFile {
@@ -97,15 +111,51 @@ impl ClashFile {
         all.nth(n)
     }
 
-    /// The whole text with the decisions in place.
-    fn text(&self, takes: &[Take]) -> Vec<u8> {
+    /// Whether these edits are about lines that exist, and none about the same ones as another.
+    fn fits(&self, edits: &[Edit]) -> bool {
+        let each = edits.iter().all(|e| match self.pieces.get(e.piece) {
+            Some(Piece::Text(t)) => e.from <= e.to && e.to <= t.len(),
+            Some(Piece::Spot { .. }) => edits.iter().filter(|o| o.piece == e.piece).count() == 1,
+            None => false,
+        });
+        each && edits.windows(2).all(|w| w[0].piece < w[1].piece || (w[0].piece == w[1].piece && w[0].to <= w[1].from))
+    }
+
+    /// The whole text with the decisions in place. The edits are in order.
+    fn text(&self, takes: &[Take], edits: &[Edit]) -> Vec<u8> {
+        let all = || self.pieces.iter().flat_map(|p| match p {
+            Piece::Text(t) => t.iter().chain(&[]),
+            Piece::Spot { ours, theirs } => ours.iter().chain(theirs),
+        });
+        let windows = all().filter(|l| l.ends_with(b"\r\n")).count() * 2 > all().count();
+        let end: &[u8] = if windows { b"\r\n" } else { b"\n" };
+        let written: Vec<Vec<Vec<u8>>> = edits.iter().map(|e| e.lines.iter().map(|l| [l.as_bytes(), end].concat()).collect()).collect();
         let mut lines: Vec<&[u8]> = Vec::new();
         let mut takes = takes.iter();
-        for piece in &self.pieces {
+        // the last line is one that someone wrote
+        let mut by_hand = false;
+        for (n, piece) in self.pieces.iter().enumerate() {
+            let mine = || edits.iter().zip(&written).filter(move |(e, _)| e.piece == n);
             match piece {
-                Piece::Text(t) => lines.extend(t.iter().map(|l| l.as_slice())),
+                Piece::Text(t) => {
+                    let mut at = 0;
+                    for (e, new) in mine() {
+                        lines.extend(t[at..e.from].iter().map(|l| l.as_slice()));
+                        lines.extend(new.iter().map(|l| l.as_slice()));
+                        at = e.to;
+                        by_hand = !new.is_empty();
+                    }
+                    lines.extend(t[at..].iter().map(|l| l.as_slice()));
+                    by_hand &= at == t.len();
+                }
                 Piece::Spot { ours, theirs } => {
                     let take = takes.next().copied().unwrap_or(Take::Ours);
+                    if let Some((_, new)) = mine().next() {
+                        lines.extend(new.iter().map(|l| l.as_slice()));
+                        by_hand = !new.is_empty();
+                        continue;
+                    }
+                    by_hand = false;
                     lines.extend(ours.iter().filter(|_| take != Take::Theirs).map(|l| l.as_slice()));
                     lines.extend(theirs.iter().filter(|_| take != Take::Ours).map(|l| l.as_slice()));
                 }
@@ -116,29 +166,43 @@ impl ClashFile {
         for (i, line) in lines.into_iter().enumerate() {
             out.extend_from_slice(line);
             if i != last && !line.ends_with(b"\n") {
-                out.push(b'\n');
+                out.extend_from_slice(end);
             }
         }
+        // a file that ends without a new line still does
+        let open = match self.pieces.last() {
+            Some(Piece::Text(t)) => t.last(),
+            Some(Piece::Spot { ours, theirs }) => ours.last().or(theirs.last()),
+            None => None,
+        };
+        if by_hand && open.is_some_and(|l| !l.ends_with(b"\n")) {
+            out.truncate(out.len() - end.len());
+        }
         out
+    }
+
+    /// The pieces as they are in the file, but without the ends of the lines: plain text, ours and theirs. Nothing comes
+    /// back when they aren't text that can be written back the same.
+    pub fn plain(&self) -> Option<Vec<[Vec<String>; 3]>> {
+        let read = |lines: &[Vec<u8>]| -> Option<Vec<String>> {
+            let one = |l: &Vec<u8>| {
+                let l = l.strip_suffix(b"\n").unwrap_or(l);
+                String::from_utf8(l.strip_suffix(b"\r").unwrap_or(l).to_vec()).ok()
+            };
+            lines.iter().map(one).collect()
+        };
+        let piece = |p: &Piece| match p {
+            Piece::Text(t) => Some([read(t)?, Vec::new(), Vec::new()]),
+            Piece::Spot { ours, theirs } => Some([Vec::new(), read(ours)?, read(theirs)?]),
+        };
+        self.pieces.iter().map(piece).collect()
     }
 
     /// The pieces as coloured lines: plain text, ours and theirs.
     pub fn shown(&self) -> Vec<[Vec<Line>; 3]> {
         let lang = Lang::of(&self.path);
         let mut state = State::Code;
-        let read = |lines: &[Vec<u8>], state: &mut State| -> Vec<Line> {
-            let one = |raw: &Vec<u8>| {
-                let text = diff::shown(raw.strip_suffix(b"\n").unwrap_or(raw));
-                let mut at = 0;
-                let spans = lang.map(|l| l.read(&text, state)).unwrap_or_default().into_iter().map(|(len, kind)| {
-                    at += len;
-                    (text[at - len..at].encode_utf16().count() as u32) << 3 | kind as u32
-                });
-                let spans = spans.collect();
-                Line { kind: LineKind::Same, old_no: 0, new_no: 0, text, spans, marks: Vec::new(), mate: 0 }
-            };
-            lines.iter().map(one).collect()
-        };
+        let read = |lines: &[Vec<u8>], state: &mut State| -> Vec<Line> { lines.iter().map(|raw| coloured(lang, diff::shown(raw.strip_suffix(b"\n").unwrap_or(raw)), state)).collect() };
         let mut out = Vec::new();
         for piece in &self.pieces {
             match piece {
@@ -152,6 +216,31 @@ impl ClashFile {
         }
         out
     }
+}
+
+fn coloured(lang: Option<&'static Lang>, text: String, state: &mut State) -> Line {
+    let mut at = 0;
+    let spans = lang.map(|l| l.read(&text, state)).unwrap_or_default().into_iter().map(|(len, kind)| {
+        at += len;
+        (text[at - len..at].encode_utf16().count() as u32) << 3 | kind as u32
+    });
+    let spans = spans.collect();
+    Line { kind: LineKind::Same, old_no: 0, new_no: 0, text, spans, marks: Vec::new(), mate: 0 }
+}
+
+/// Lines that someone wrote, in the colours of the file they are for. With `open`, they are as people see them, and
+/// otherwise as they are.
+pub fn colour(path: &str, lines: Vec<String>, open: bool) -> Vec<Line> {
+    let (lang, mut state) = (Lang::of(path), State::Code);
+    lines.into_iter().map(|l| coloured(lang, if open { diff::shown(l.as_bytes()) } else { l }, &mut state)).collect()
+}
+
+/// The lines of a file with conflicts as they really are, so that someone can change them.
+pub fn plain(repo: &Repo, path: &str, stamp: u64) -> Outcome<Vec<[Vec<String>; 3]>> {
+    let clash = read(repo)?;
+    let file = clash.files.iter().find(|f| f.path == path && f.stamp() == stamp);
+    let file = file.ok_or_else(|| Fault::new(FaultKind::Stale, format!("{path} changed in the meantime. Look at its decisions again.")))?;
+    file.plain().ok_or_else(|| Fault::other(format!("{path} isn't written in UTF-8, so it can't be edited here.")))
 }
 
 pub fn read(repo: &Repo) -> Outcome<Clash> {
@@ -409,21 +498,24 @@ pub fn finish(repo: &Repo, choices: &[Choice]) -> Outcome<Joined> {
     let before = if matches!(clash.doing, Some(Doing::Rebase | Doing::CleanUp)) { start() } else { None }.or(repo.head(&lib)?.id);
     // check everything before writing anything
     let mut plan = Vec::new();
-    let none = Vec::new();
+    let none = (Vec::new(), Vec::new());
     for file in &clash.files {
-        let takes = if file.spots() == 0 {
-            &none
+        let (takes, edits) = if file.spots() == 0 {
+            (&none.0, &none.1)
         } else {
             let choice = choices.iter().find(|c| c.path == file.path);
             let choice = choice.filter(|c| c.stamp == file.stamp()).ok_or_else(|| Fault::new(FaultKind::Stale, format!("{} changed in the meantime. Look at its decisions again.", file.path)))?;
             if choice.takes.len() != file.spots() {
                 return Err(Fault::other(format!("{} still needs a decision.", file.path)));
             }
-            &choice.takes
+            if !file.fits(&choice.edits) {
+                return Err(Fault::other(format!("The changes to {} don't fit the file.", file.path)));
+            }
+            (&choice.takes, &choice.edits)
         };
-        plan.push((file, takes));
+        plan.push((file, takes, edits));
     }
-    for (file, takes) in plan {
+    for (file, takes, edits) in plan {
         let on_disk = repo.root.join(&file.path);
         let [_, ours, theirs] = &file.stages;
         let side = || if takes.first() == Some(&Take::Theirs) { theirs.clone() } else { ours.clone() };
@@ -433,12 +525,12 @@ pub fn finish(repo: &Repo, choices: &[Choice]) -> Outcome<Joined> {
                 continue;
             }
             ClashKind::Lines if file.from_disk => {
-                std::fs::write(&on_disk, file.text(takes))?;
+                std::fs::write(&on_disk, file.text(takes, edits))?;
                 stage(repo, &file.path)?;
                 continue;
             }
             ClashKind::Lines => {
-                let id = lib.write_blob(file.text(takes)).map_err(unreadable)?.detach();
+                let id = lib.write_blob(file.text(takes, edits)).map_err(unreadable)?.detach();
                 let mode = |n: usize| file.stages[n].as_ref().map(|s| s.0.clone());
                 // a changed permission wins over an unchanged one
                 Some((if mode(1) == mode(0) { mode(2) } else { mode(1) }.unwrap_or_else(|| "100644".into()), id))
@@ -508,6 +600,29 @@ mod tests {
         assert_eq!(got[1], Piece::Spot { ours: vec![b"ours\n".to_vec()], theirs: vec![b"theirs\n".to_vec()] });
         assert!(split(b"<<<<<<< HEAD\nours\n", 7).is_none());
         assert_eq!(split(b"Title\n=======\n", 7).unwrap(), [Piece::Text(vec![b"Title\n".to_vec(), b"=======\n".to_vec()])]);
+    }
+
+    #[test]
+    fn puts_in_what_was_written() {
+        let file = |text: &[u8]| ClashFile { path: "a.txt".into(), kind: ClashKind::Lines, pieces: split(text, 7).unwrap(), from_disk: false, stages: [None, None, None] };
+        let edit = |piece, from, to, lines: &[&str]| Edit { piece, from, to, lines: lines.iter().map(|l| l.to_string()).collect() };
+        let f = file(b"a\nb\nc\n<<<<<<<\nours\n=======\ntheirs\n>>>>>>>\nd\ne");
+        let say = |f: &ClashFile, edits: &[Edit]| {
+            assert!(f.fits(edits));
+            String::from_utf8(f.text(&[Take::Theirs], edits)).unwrap()
+        };
+        assert_eq!(say(&f, &[]), "a\nb\nc\ntheirs\nd\ne");
+        assert_eq!(say(&f, &[edit(0, 0, 1, &["A", "AA"]), edit(0, 2, 2, &["new"]), edit(1, 0, 0, &["mine"]), edit(2, 1, 2, &["E"])]), "A\nAA\nb\nnew\nc\nmine\nd\nE", "no new line at the end, as before");
+        assert_eq!(say(&f, &[edit(1, 0, 0, &[]), edit(2, 0, 2, &[])]), "a\nb\nc\n");
+        assert_eq!(say(&f, &[edit(2, 2, 2, &["f"])]), "a\nb\nc\ntheirs\nd\ne\nf");
+        for wrong in [vec![edit(3, 0, 0, &[])], vec![edit(0, 2, 4, &[])], vec![edit(0, 1, 3, &[]), edit(0, 2, 3, &[])], vec![edit(1, 0, 0, &[]), edit(1, 0, 0, &[])], vec![edit(2, 0, 1, &[]), edit(0, 0, 1, &[])]] {
+            assert!(!f.fits(&wrong), "{wrong:?}");
+        }
+        // the ends of the lines are those of the file
+        let w = file(b"a\r\n<<<<<<<\r\nours\r\n=======\r\ntheirs\r\n>>>>>>>\r\n\tb\r\n");
+        assert_eq!(say(&w, &[edit(0, 0, 1, &["x"]), edit(1, 0, 0, &["m", "n"])]), "x\r\nm\r\nn\r\n\tb\r\n");
+        assert_eq!(w.plain().unwrap()[2][0], ["\tb"], "tabs stay tabs");
+        assert!(file(b"\xff\n").plain().is_none());
     }
 
     #[test]

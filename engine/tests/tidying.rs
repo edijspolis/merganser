@@ -180,7 +180,7 @@ fn settle(b: &Bench, take: Take) -> Joined {
     for _ in 0..9 {
         let c = conflict::read(&b.repo).unwrap();
         assert_eq!((c.doing, c.theirs.as_str()), (Some(Doing::CleanUp), "this commit"));
-        let choices: Vec<_> = c.files.iter().map(|f| Choice { path: f.path.clone(), takes: vec![take; f.spots()], stamp: f.stamp() }).collect();
+        let choices: Vec<_> = c.files.iter().map(|f| Choice { path: f.path.clone(), takes: vec![take; f.spots()], edits: Vec::new(), stamp: f.stamp() }).collect();
         match conflict::finish(&b.repo, &choices).unwrap() {
             Joined::Clash => {}
             how => return how,

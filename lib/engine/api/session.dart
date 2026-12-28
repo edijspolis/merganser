@@ -347,6 +347,12 @@ abstract class Session implements RustOpaqueInterface {
     required String path,
   });
 
+  /// The parts of a file with conflicts as they really are, for changing them.
+  Future<List<PlainPart>> plainParts({
+    required String path,
+    required PlatformInt64 stamp,
+  });
+
   /// How far the running fetch, pull or push is, from 0 to 1.
   double progress();
 

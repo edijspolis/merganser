@@ -2,7 +2,8 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' hide Ink;
 
 import '../engine/api/types.dart';
 import '../look/code.dart';
@@ -13,6 +14,7 @@ import '../look/tap.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import '../model/writing.dart';
 import 'changes.dart';
 import 'commit_sheet.dart';
 
@@ -67,6 +69,8 @@ class MergeScreen extends StatelessWidget {
     final file = d == null ? '' : baseName(d.file.path);
     final says = d == null
         ? 'Every file is settled. Finish it to go on.'
+        : desk.ownOf(d) != null
+        ? 'You wrote these lines of $file yourself.'
         : switch (d.file.kind) {
             DecisionKind.weDeleted => '$us deleted $file, and $them changed it. Pick what stays.',
             DecisionKind.theyDeleted => '$them deleted $file, and $us changed it. Pick what stays.',
@@ -114,7 +118,11 @@ class MergeScreen extends StatelessWidget {
 
   Widget _buttons(Decision? d) {
     final word = underwayWord(desk.state.underway), busy = desk.busy != null, left = desk.undecided;
-    final (text, tap) = left == 0 ? ('Finish the $word', desk.finish as VoidCallback) : (d?.side != null ? ('Next decision', desk.nextDecision) : ('Pick a side', null));
+    final (text, tap) = desk.writing != null
+        ? ('Done writing', desk.stopWriting as VoidCallback)
+        : left == 0
+        ? ('Finish the $word', desk.finish as VoidCallback)
+        : (d != null && desk.settled(d) ? ('Next decision', desk.nextDecision) : ('Pick a side', null));
     final both = d?.file.kind == DecisionKind.lines, picked = d?.side == Side.both;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
@@ -217,7 +225,7 @@ class _Steps extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final all = desk.decisions, at = desk.spot;
-    String name(int i) => 'Decision ${i + 1}${all[i].side == null ? '' : ', settled'}';
+    String name(int i) => 'Decision ${i + 1}${desk.settled(all[i]) ? ', settled' : ''}';
     if (all.length <= 3) {
       return Row(
         spacing: 8,
@@ -515,8 +523,30 @@ class _MergeSheetState extends State<MergeSheet> {
   final _sideways = Sideways();
   Object? _shown;
 
+  /// What is being written, with how many lines it has and how wide it is.
+  Writing? _writing;
+  (int, int) _size = (0, 0);
+
+  static (int, int) _measure(Writing w) {
+    final lines = w.text.text.split('\n');
+    return (lines.length, lines.fold(0, (n, l) => max(n, l.length + '\t'.allMatches(l).length * 3)));
+  }
+
+  void _typed() {
+    final now = _measure(_writing!);
+    if (now != _size) setState(() => _size = now);
+  }
+
+  void _follow(Writing? w) {
+    if (w == _writing) return;
+    // the old one takes its listeners along when it goes
+    _writing = w?..text.addListener(_typed);
+    if (w != null) _size = _measure(w);
+  }
+
   @override
   void dispose() {
+    if (widget.desk.writing == _writing) _writing?.text.removeListener(_typed);
     _sideways.dispose();
     super.dispose();
   }
@@ -527,7 +557,8 @@ class _MergeSheetState extends State<MergeSheet> {
     if (clash == null) return const SizedBox();
     final d = desk.decision, file = d?.file ?? clash.files.firstOrNull;
     final ours = _tintOf(_laneOf(desk, clash.ours, theirs: false)), theirs = _tintOf(_laneOf(desk, clash.theirs, theirs: true));
-    final rows = <_Line>[];
+    final rows = <_Line>[], open = file != null && (desk.writing?.isFor(file) ?? false) ? desk.writing : null;
+    _follow(open);
     if (file != null) {
       final sides = [
         for (final x in desk.decisions)
@@ -535,29 +566,76 @@ class _MergeSheetState extends State<MergeSheet> {
       ];
       final before = desk.decisions.indexWhere((x) => identical(x.file, file));
       var n = 1, spot = 0, longest = 0;
-      void add(Iterable<DiffLine> lines, [Color? tint]) {
-        for (final l in lines) {
-          rows.add(_Line(n++, l, tint));
+      final can = file.kind == DecisionKind.lines;
+      // each line knows what a click on it opens
+      void add(Iterable<DiffLine> lines, Color? tint, void Function(int line) open) {
+        for (final (i, l) in lines.indexed) {
+          rows.add(_Line(n++, l, tint, can ? () => open(i) : null));
           longest = max(longest, l.text.length);
         }
       }
 
-      for (final p in file.parts) {
+      void write(Writing w) {
+        rows.add(_Line.writing(n, w, _size.$1));
+        n += _size.$1;
+      }
+
+      void text(int part, List<DiffLine> lines) {
+        var at = 0;
+        void plain(int to) {
+          final from = at;
+          add(lines.getRange(from, to), null, (i) => desk.writeAround(file, part, from + i));
+          at = to;
+        }
+
+        final w = open?.part == part ? open : null;
+        final mine = [
+          for (final s in desk.writtenIn(file))
+            if (s.part == part && (w == null || s.to < w.from || s.from > w.to)) (s.from, s.to, s),
+          if (w != null) (w.from, w.to, null),
+        ]..sort((a, b) => a.$1.compareTo(b.$1));
+        for (final (from, to, s) in mine) {
+          plain(from);
+          at = to;
+          if (s == null) {
+            write(w!);
+          } else if (s.lines.isEmpty) {
+            rows.add(_Line.open('You took out ${plural(to - from, 'line')} here', Ink.added, () => desk.writeAround(file, part, 0, within: s)));
+          } else {
+            add(s.shown, Ink.added, (i) => desk.writeAround(file, part, i, within: s));
+          }
+        }
+        plain(lines.length);
+      }
+
+      for (final (i, p) in file.parts.indexed) {
         if (!p.spot) {
-          add(p.text);
+          text(i, p.text);
           continue;
         }
-        final x = sides[spot++], here = identical(x, d), from = rows.length;
+        final x = sides[spot++], here = identical(x, d), from = rows.length, own = desk.ownOf(x);
+        void edit([int _ = 0]) => desk.writeDecision(x);
+        if (open?.part == i || own != null) {
+          if (open?.part == i) {
+            write(open!);
+          } else if (own!.lines.isEmpty) {
+            rows.add(_Line.open('Nothing stays here', Ink.added, edit));
+          } else {
+            add(own.shown, Ink.added, edit);
+          }
+          if (here) keys.ours = keys.theirs = (_top(rows, from) + _top(rows, rows.length)) / 2;
+          continue;
+        }
         if (x.side == null) {
-          rows.add(_Line.open('Decision ${before + spot} goes here', here ? Ink.open : Ink.blank));
+          rows.add(_Line.open('Decision ${before + spot} goes here', here ? Ink.open : Ink.blank, edit));
           if (here) keys.ours = keys.theirs = _top(rows, from) + _open / 2;
           continue;
         }
         final (us, them) = (x.side != Side.theirs ? p.ours : const <DiffLine>[], x.side != Side.ours ? p.theirs : const <DiffLine>[]);
-        add(us, ours);
+        add(us, ours, edit);
         final mid = rows.length;
-        add(them, theirs);
-        if (us.isEmpty && them.isEmpty) rows.add(_Line.open('Nothing stays here', x.side == Side.ours ? ours : theirs));
+        add(them, theirs, edit);
+        if (us.isEmpty && them.isEmpty) rows.add(_Line.open('Nothing stays here', x.side == Side.ours ? ours : theirs, edit));
         if (!here) continue;
         double middle(int a, int b) => (_top(rows, a) + _top(rows, b)) / 2;
         final all = middle(from, rows.length);
@@ -577,9 +655,10 @@ class _MergeSheetState extends State<MergeSheet> {
         keys.ours = keys.theirs = _open / 2;
       }
       _sideways.room(longest * 16 * codeWidth + 32, 100000);
-      if (_shown != (file.path, d?.spot)) {
+      final show = (file.path, d?.spot, open?.spot != null);
+      if (_shown != show) {
         final first = _shown == null;
-        _shown = (file.path, d?.spot);
+        _shown = show;
         WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _reveal(first) : null);
       }
       return _sheet(context, file, rows, longest);
@@ -632,7 +711,19 @@ class _MergeSheetState extends State<MergeSheet> {
                   ),
                   const SizedBox(height: 10),
                   Text(left == 0 ? 'Everything is settled' : '${plural(left, 'decision')} left', style: Type.ui(color: Ink.dim)),
-                  if (file.kind == DecisionKind.lines) Padding(padding: const EdgeInsets.only(top: 14), child: _OutsideButton(widget.shell, desk, file.path)),
+                  if (file.kind == DecisionKind.lines) ...[
+                    Text('Click any line to change it.', style: Type.ui(color: Ink.dim)),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (desk.decision case final d?)
+                          PaperButton(desk.settled(d) ? 'Edit these lines' : 'Write it yourself', onTap: desk.busy != null || desk.writing?.spot == d.spot ? null : () => desk.writeDecision(d)),
+                        _OutsideButton(widget.shell, desk, file.path),
+                      ],
+                    ),
+                  ],
                   for (final f in desk.clash!.files)
                     if (f.kind == DecisionKind.settled) _Settled(widget.shell, desk, f.path),
                 ],
@@ -667,7 +758,8 @@ class _MergeSheetState extends State<MergeSheet> {
 
   Widget _row(_Line l, double number) {
     final style = Type.mono(16, height: _line / 16);
-    return ColoredBox(
+    if (l.writing case final w?) return _Editor(key: ObjectKey(w), desk: widget.desk, writing: w, first: l.number, size: _size, number: number);
+    final row = ColoredBox(
       color: l.tint ?? const Color(0x00000000),
       child: Row(
         children: [
@@ -695,6 +787,132 @@ class _MergeSheetState extends State<MergeSheet> {
           ),
         ],
       ),
+    );
+    if (l.onTap == null) return row;
+    return MouseRegion(
+      cursor: SystemMouseCursors.text,
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: l.onTap, child: row),
+    );
+  }
+}
+
+/// Lines of the merged file that you can type into, where they are.
+class _Editor extends StatelessWidget {
+  const _Editor({super.key, required this.desk, required this.writing, required this.first, required this.size, required this.number});
+  final Desk desk;
+  final Writing writing;
+
+  /// The number of its first line.
+  final int first;
+
+  /// How many lines there are, and how many characters the longest one has.
+  final (int, int) size;
+  final double number;
+
+  static const _pad = 8.0, _foot = 60.0;
+  static double height(int lines) => lines * _MergeSheetState._line + 2 * _pad + _foot;
+
+  KeyEventResult _key(FocusNode _, KeyEvent e) {
+    final keys = HardwareKeyboard.instance;
+    if (e is KeyUpEvent || e.logicalKey != LogicalKeyboardKey.tab || keys.isControlPressed || keys.isAltPressed || keys.isMetaPressed) return KeyEventResult.ignored;
+    writing.shift(out: keys.isShiftPressed);
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Type.mono(16, height: _MergeSheetState._line / 16, color: Ink.ink);
+    return Container(
+      color: Ink.paper,
+      foregroundDecoration: BoxDecoration(border: Border.all(color: Ink.ringOnPaper, width: 2.5)),
+      padding: const EdgeInsets.symmetric(vertical: _pad),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: number,
+                  child: Text(
+                    [for (var i = 0; i < size.$1; i++) '${first + i}'].join('\n'),
+                    textAlign: TextAlign.right,
+                    textScaler: TextScaler.noScaling,
+                    style: style.copyWith(color: Ink.number),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (_, box) => SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(
+                        width: max(box.maxWidth, (size.$2 + 3) * 16 * codeWidth),
+                        child: Focus(
+                          canRequestFocus: false,
+                          skipTraversal: true,
+                          onKeyEvent: _key,
+                          child: Semantics(
+                            label: 'Your version',
+                            child: MediaQuery.withNoTextScaling(
+                              child: TextField(
+                                controller: writing.text,
+                                autofocus: true,
+                                autocorrect: false,
+                                enableSuggestions: false,
+                                maxLines: null,
+                                style: style,
+                                strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
+                                cursorColor: Ink.plus,
+                                cursorWidth: 2,
+                                // the spaces that stand for tabs are higher than the line
+                                selectionHeightStyle: ui.BoxHeightStyle.strut,
+                                scrollPhysics: const NeverScrollableScrollPhysics(),
+                                inputFormatters: const [_SameIndent()],
+                                decoration: const InputDecoration(isCollapsed: true, border: InputBorder.none),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: _foot,
+            child: Padding(
+              padding: EdgeInsets.only(left: number + 16),
+              child: Row(
+                spacing: 8,
+                children: [
+                  PaperButton('Done', solid: true, onTap: desk.stopWriting),
+                  PaperButton('Never mind', onTap: () => desk.stopWriting(keep: false)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Starts a new line as far in as the one before.
+class _SameIndent extends TextInputFormatter {
+  const _SameIndent();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue old, TextEditingValue now) {
+    final at = now.selection.start, was = old.selection;
+    if (!was.isValid || !now.selection.isCollapsed || at != was.start + 1 || now.text.length != old.text.length - (was.end - was.start) + 1 || now.text[at - 1] != '\n') return now;
+    final line = now.text.substring(0, at - 1).split('\n').last, indent = line.substring(0, line.length - line.trimLeft().length);
+    return TextEditingValue(
+      text: now.text.replaceRange(at, at, indent),
+      selection: TextSelection.collapsed(offset: at + indent.length),
     );
   }
 }
@@ -747,11 +965,16 @@ class _Settled extends StatelessWidget {
 }
 
 class _Line {
-  _Line(this.number, DiffLine this.code, this.tint) : text = '', height = _MergeSheetState._line;
-  _Line.open(this.text, this.tint) : number = 0, code = null, height = _MergeSheetState._open;
+  _Line(this.number, DiffLine this.code, this.tint, this.onTap) : text = '', height = _MergeSheetState._line, writing = null;
+  _Line.open(this.text, this.tint, [this.onTap]) : number = 0, code = null, height = _MergeSheetState._open, writing = null;
+  _Line.writing(this.number, Writing this.writing, int lines) : text = '', code = null, tint = null, onTap = null, height = _Editor.height(lines);
   final int number;
   final DiffLine? code;
   final String text;
   final Color? tint;
   final double height;
+
+  /// Opens it for writing.
+  final VoidCallback? onTap;
+  final Writing? writing;
 }

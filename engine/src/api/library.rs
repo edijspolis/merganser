@@ -5,9 +5,9 @@ use std::sync::Mutex;
 
 use flutter_rust_bridge::frb;
 
-use super::types::{Identity, Problem, ProblemKind, RepoPeek};
+use super::types::{DiffLine, Identity, Problem, ProblemKind, RepoPeek};
 use crate::far::link;
-use crate::git::{cli::Stop, keys, library, ops, repo::Repo, sample};
+use crate::git::{cli::Stop, conflict, keys, library, ops, repo::Repo, sample};
 
 /// Finds the repositories in a folder and a few levels below it.
 pub fn find_repositories(folder: String, deep: u32) -> Vec<String> {
@@ -46,6 +46,12 @@ pub fn start_repository(path: String) -> Result<(), Problem> {
 pub fn make_sample(folder: String) -> Result<String, Problem> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
     Ok(sample::create(Path::new(&folder), now)?.to_string_lossy().into_owned())
+}
+
+/// Lines of code in the colours of a file. With `open`, tabs are opened up like everywhere else that code is shown.
+#[frb(sync)]
+pub fn colour_lines(path: String, lines: Vec<String>, open: bool) -> Vec<DiffLine> {
+    conflict::colour(&path, lines, open).into_iter().map(Into::into).collect()
 }
 
 /// Uses this name and password for a server until the app closes. With `keep`, git's own password store gets them too,
