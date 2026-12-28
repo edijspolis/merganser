@@ -399,6 +399,12 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
         Undo::Stashes(all) => stashes::put_back(repo, all),
         Undo::Ignore { .. } => super::ignore::take_back(step),
         Undo::Restore(id) => {
+            let lib = repo.gix()?;
+            let from = lib.find_commit(*id).ok().and_then(|c| c.parent_ids().next().map(|p| p.detach()));
+            // there are other commits by now, and git would leave conflicts behind where they changed the same
+            if from != repo.head(&lib)?.id {
+                stashes::fits(repo, *id)?;
+            }
             cli::done(git(&repo.root).args(["stash", "apply", "--quiet"]).arg(id.to_string()), None)?;
             Ok(())
         }

@@ -16,7 +16,7 @@
 </div>
 
 - **Quick.** A readable history 0.4 seconds after the start, in a repository with 92,000 commits.
-- **Forgiving.** Almost everything can be undone with the button that appears right after you did it.
+- **Forgiving.** Almost everything can be undone, right after you did it or later, with Ctrl+Z.
 - **Your own git.** Changes are made by the `git` you have installed, so your hooks, signing and settings work as in a terminal.
 - **Discreet.** Merganser keeps passwords and tokens in memory only, until you close it.
 - **Free software**, under the [GPL](#licence).
@@ -156,6 +156,8 @@ Click a line to open it.
 <details>
 <summary><b>When something went wrong</b></summary>
 
+- **Undo** (Ctrl+Z): takes back what the message in the corner is about. When that is gone, it lists what you did since you opened the
+  repository, and you pick what to take back. What no longer fits stays on the list and says why, such as a commit that a server has by now.
 - **Lost commits**: find commits that are on no branch any more, after a reset, an amend or a deleted branch, look at them
   and bring them back. Deleted stashes, too.
 - **Where you've been** (reflog): every step you took, such as a switch, a commit, a pull or a reset, with a way back to each.
@@ -243,6 +245,7 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+R | Pull requests and issues |
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
 | Ctrl+Enter | Commit |
+| Ctrl+Z | Undo what you just did, or pick an earlier step (in a field, it takes back typing) |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
 | Shift+click on a commit, Shift+↑ ↓ | Pick all commits up to there |
 | Ctrl+click on a commit | Compare it with the selected one, or add it when several are picked |

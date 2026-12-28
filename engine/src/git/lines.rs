@@ -34,7 +34,7 @@ pub fn discard(repo: &Repo, sum: &FileSum, lines: &[u32], stamp: u64) -> Outcome
     if !matches!(sum.kind, ChangeKind::New | ChangeKind::Edited | ChangeKind::Renamed) || file.symlink_metadata()?.is_symlink() {
         return Err(Fault::other("Single lines of this file can't be thrown away, only all of its changes."));
     }
-    let change = status::read(repo)?.changes.into_iter().find(|c| c.sum.path == sum.path).ok_or_else(moved_on)?;
+    let change = status::read_some(repo, &[&sum.path])?.changes.into_iter().find(|c| c.sum.path == sum.path).ok_or_else(moved_on)?;
     let seen = status::seen(repo, &change.sum)?;
     let changed = seen.hunks.iter().flat_map(|h| &h.lines).filter(|l| l.kind != LineKind::Same).count() as u32;
     if diff::stamp(&seen.hunks) != stamp || lines.iter().any(|n| *n >= changed) {

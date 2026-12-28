@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::process::Command;
 
 use gix::bstr::ByteSlice;
 use gix::ObjectId;
@@ -28,6 +29,8 @@ pub struct Change {
     pub stamp: u64,
     /// A submodule that isn't as new as the one that belongs here. Committing it would take that back.
     pub older: bool,
+    /// Git knows its name, but nothing of it is staged (`git add -N`).
+    pub announced: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -37,13 +40,51 @@ pub struct Status {
     pub clashes: Vec<String>,
 }
 
+/// More files than this, or names longer than this together, are looked for among all the others.
+const MOST_NAMED: usize = 100;
+const LONGEST_NAMED: usize = 16_000;
+
 pub fn read(repo: &Repo) -> Outcome<Status> {
-    let base = base(repo)?;
     // files that only look changed are read each time, until git may write down that they aren't; once will do
-    let mut counting = if repo.first_status() { git(&repo.root) } else { look(&repo.root) };
+    let counting = if repo.first_status() { git(&repo.root) } else { look(&repo.root) };
+    read_in(repo, counting, &[])
+}
+
+/// Like [`read`], when only these files matter. In a big repository that saves looking at all the others, but there may
+/// still be some of those in the answer.
+pub fn read_some(repo: &Repo, paths: &[&str]) -> Outcome<Status> {
+    if paths.is_empty() {
+        return Ok(Status::default());
+    }
+    if paths.len() > MOST_NAMED || paths.iter().map(|p| p.len() + 1).sum::<usize>() > LONGEST_NAMED {
+        return read(repo);
+    }
+    // git only sees that a file was renamed when it may look at both names
+    let ran = cli::done(look(&repo.root).args(["diff", "--cached", "--name-status", "-z", "--no-ext-diff", "-M", "--diff-filter=R", base(repo)?, "--"]), None)?;
+    let mut fields = ran.out.split(|b| *b == 0).map(|f| f.to_str_lossy().into_owned());
+    let mut all: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
+    while let (Some(_), Some(old), Some(new)) = (fields.next(), fields.next(), fields.next()) {
+        if paths.contains(&old.as_str()) || paths.contains(&new.as_str()) {
+            all.extend([old, new]);
+        }
+    }
+    all.sort_unstable();
+    all.dedup();
+    let some = read_in(repo, look(&repo.root), &all)?;
+    // a file that was only announced (`git add -N`) may be a renamed one, too, and one that isn't here needs another look
+    let unsure = |p: &&str| some.changes.iter().find(|c| c.sum.path == **p).is_none_or(|c| c.announced);
+    if paths.iter().any(|p| unsure(&p)) {
+        return read(repo);
+    }
+    Ok(some)
+}
+
+/// Looks at these files, or at all when there are none.
+fn read_in(repo: &Repo, mut counting: Command, paths: &[String]) -> Outcome<Status> {
+    let base = base(repo)?;
     let (status, sums) = std::thread::scope(|s| {
-        let sums = s.spawn(|| cli::done(counting.args(["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "-M", base, "--"]), None));
-        let status = cli::done(look(&repo.root).args(["status", "--porcelain=v2", "-z", "--untracked-files=all"]), None);
+        let sums = s.spawn(|| cli::done(counting.args(["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "-M", base, "--"]).args(paths), None));
+        let status = cli::done(look(&repo.root).args(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--"]).args(paths), None);
         (status, sums.join().expect("numstat thread"))
     });
     let (status, sums) = (status?, line_counts(&sums?.out));
@@ -90,7 +131,7 @@ pub fn read(repo: &Repo) -> Outcome<Status> {
         }
         let (added, removed) = lines.copied().flatten().unwrap_or_default();
         let older = kind == ChangeKind::Submodule && x == b'.' && parts::between(&repo.root, &path, gitlink(repo, &path)?, parts::at(repo, &path)).is_none_or(|m| m.came.is_empty());
-        out.changes.push(Change { older, sum: FileSum { path, old_path, kind, added, removed, binary: lines == Some(&None) }, staged: x != b'.', left_out: Vec::new(), stamp: 0 });
+        out.changes.push(Change { older, sum: FileSum { path, old_path, kind, added, removed, binary: lines == Some(&None) }, staged: x != b'.', left_out: Vec::new(), stamp: 0, announced: x == b'.' && y == b'A' });
     }
     for i in half {
         let (left_out, stamp) = not_staged(repo, &out.changes[i].sum, base)?;
@@ -149,7 +190,7 @@ fn count_new(root: &Path, paths: Vec<String>) -> Vec<Change> {
                         let binary = bytes.as_deref().is_some_and(diff::is_binary);
                         let added = bytes.filter(|_| !binary).map_or(0, |b| b.iter().filter(|c| **c == b'\n').count() + !(b.is_empty() || b.ends_with(b"\n")) as usize);
                         let sum = FileSum { path: path.clone(), old_path: None, kind: ChangeKind::New, added: added as u32, removed: 0, binary };
-                        Change { sum, staged: false, left_out: Vec::new(), stamp: 0, older: false }
+                        Change { sum, staged: false, left_out: Vec::new(), stamp: 0, older: false, announced: false }
                     };
                     part.iter().enumerate().map(one).collect::<Vec<_>>()
                 })

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
@@ -28,6 +29,7 @@ import 'settings.dart';
 import 'several.dart';
 import 'tabs.dart';
 import 'tags.dart';
+import 'steps.dart';
 import 'told.dart';
 import 'updates.dart';
 
@@ -165,6 +167,16 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         shell.chooseFolder();
       case LogicalKeyboardKey.keyW when shell.tab != null:
         shell.closeTab(shell.tab!);
+      case LogicalKeyboardKey.keyZ when desk != null && _screen != Screen.repositories && !keys.isShiftPressed:
+        // in a field, this takes back what you typed
+        if (FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<EditableTextState>() != null) return false;
+        if (shell.message?.step case final step? when step.needs == Needs.haste || desk.steps.contains(step)) {
+          shell.hush();
+          unawaited(desk.takeBack(step, tell: true));
+        } else {
+          // nothing on the screen says what it would be, so you see it first
+          showSteps(context, shell);
+        }
       case LogicalKeyboardKey.keyL when desk != null:
         showTold(context, shell);
       case LogicalKeyboardKey.digit1 when desk != null:

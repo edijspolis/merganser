@@ -138,7 +138,8 @@ pub fn bring_back(repo: &Repo, id: ObjectId, keep: bool) -> Outcome<Option<Undo>
     Ok(clean.then_some(Undo::Stow(name)))
 }
 
-fn fits(repo: &Repo, id: ObjectId) -> Outcome<()> {
+/// Whether a stash can come back without any conflict.
+pub(super) fn fits(repo: &Repo, id: ObjectId) -> Outcome<()> {
     let lib = repo.gix()?;
     let tree = |id: ObjectId| lib.find_commit(id).map_err(unreadable)?.tree().map_err(unreadable);
     let base = lib.find_commit(id).map_err(|_| gone())?.parent_ids().next().ok_or_else(gone)?.detach();

@@ -13,7 +13,7 @@ enum Place { history, changes, merge }
 
 /// Something the app says at the bottom of the window.
 class Message {
-  const Message(this.text, {this.action, this.onAction, this.detail = '', this.trouble = false});
+  const Message(this.text, {this.action, this.onAction, this.detail = '', this.trouble = false, this.step});
   final String text;
 
   /// What the button says and does.
@@ -23,6 +23,39 @@ class Message {
   /// What git printed, for those who want to know.
   final String detail;
   final bool trouble;
+
+  /// What the button takes back, when that is what it does.
+  final Step? step;
+}
+
+/// What has to be as it was for a step to be taken back later.
+enum Needs {
+  /// Nothing. The engine checks what it touches.
+  nothing,
+
+  /// You are on the same branch, at the same commit.
+  place,
+
+  /// The same, and no server has got the commits yet.
+  unpushed,
+
+  /// It would take newer work along, so only the button in the message does it, right away.
+  haste,
+}
+
+/// Something you did that can be taken back.
+class Step {
+  Step(this.what, this._back, this.needs, {this.branch, this.head, this.pushed = false});
+  final String what;
+  final Future<bool> Function() _back;
+  final Needs needs;
+
+  /// Where you were right after it.
+  final String? branch, head;
+
+  /// A server had these commits already back then.
+  final bool pushed;
+  final int time = DateTime.now().millisecondsSinceEpoch ~/ 1000;
 }
 
 /// Which parts of a changed file go into the next commit.
@@ -268,6 +301,27 @@ class Desk extends ChangeNotifier {
     }
     if (amending != null && _amendingAt != head) stopAmending();
     unawaited(_select(head));
+    _settle();
+  }
+
+  /// Shows a new commit that took these files in whole, before everything is looked at again.
+  void _committed(String id, Set<String> whole) {
+    _arrivals++;
+    changes = [
+      for (final c in changes!)
+        if (!whole.contains(c.file.path)) c,
+    ];
+    if (whole.contains(openChange)) {
+      openChange = changes!.firstOrNull?.file.path;
+      changeDiff = changeLoose = null;
+    }
+    place = Place.history;
+    unawaited(_select(id));
+    _settle();
+  }
+
+  /// Looks at everything while you go on.
+  void _settle() {
     // no need to wait for a look that began before
     late final Future<void> mine;
     mine = _begin(_lookAtAll).whenComplete(() {
@@ -934,22 +988,32 @@ class Desk extends ChangeNotifier {
       for (final path in partly) {
         ticks[path] = Ticks(on: false);
       }
-      selected = done.id;
-      place = Place.history;
-      await refresh();
+      final title = text.trim().split('\n').first;
+      if (last == null) {
+        // git is done. Looking at every file again takes longer in a big repository, and needn't be waited for
+        _committed(done.id!, {
+          for (final f in files)
+            if (!partly.contains(f.path)) f.path,
+        });
+      } else {
+        selected = done.id;
+        place = Place.history;
+        await refresh();
+      }
       // the commit is where it was, below those that were written anew
       if (older && after > 0 && after < state.loose.length) select(state.loose[after]);
       say(
-        Message(
+        _done(
           last == null
               ? 'Committed to ${state.branch ?? 'no branch'}'
               : rewritten
               ? 'Amended. ${here!.upstream} still has the old version'
               : older
-              ? 'Amended "${text.trim().split('\n').first}"'
+              ? 'Amended "$title"'
               : 'Amended the last commit',
-          action: 'Undo',
-          onAction: () => undo(
+          what: last == null ? 'Committed "$title"' : 'Amended "$title"',
+          head: last == null ? done.id : null,
+          () => undo(
             done.undo!,
             after: () {
               if (last != null) {
@@ -976,7 +1040,7 @@ class Desk extends ChangeNotifier {
       IgnoreScope.ending => 'all ${endingOf(c.file.path)} files',
       IgnoreScope.folder => folderName(c.file.path),
     };
-    say(Message('Git ignores $what from now on${onlyHere ? ', on this computer only' : ''}', action: 'Undo', onAction: () => undo(step)));
+    say(_done('Git ignores $what from now on${onlyHere ? ', on this computer only' : ''}', () => undo(step), needs: Needs.nothing));
   });
 
   Future<void> discard(List<ChangeInfo> which) async {
@@ -984,7 +1048,7 @@ class Desk extends ChangeNotifier {
       final step = await session.discard(files: [for (final c in which) c.file]);
       await refresh();
       final what = which.length == 1 ? 'the changes to ${baseName(which.first.file.path)}' : 'the changes to ${plural(which.length, 'file')}';
-      say(step == null ? const Message('There was nothing to throw away') : Message('Threw away $what', action: 'Undo', onAction: () => undo(step)));
+      say(step == null ? const Message('There was nothing to throw away') : _done('Threw away $what', () => undo(step), needs: Needs.nothing));
     });
   }
 
@@ -1014,10 +1078,11 @@ class Desk extends ChangeNotifier {
       }
       await refresh();
       say(
-        Message(
+        _done(
           'Threw away ${plural(which.length, 'changed line')}',
-          action: 'Undo',
-          onAction: () => undo(step, after: () => ticks[path] = before),
+          () => undo(step, after: () => ticks[path] = before),
+          needs: Needs.nothing,
+          what: 'Threw away ${plural(which.length, 'changed line')} of ${baseName(path)}',
         ),
       );
     });
@@ -1042,10 +1107,11 @@ class Desk extends ChangeNotifier {
         final step = await session.switchBranch(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
         await _arrive(copied: b.remoteOnly ? b : null, stashed: stashFirst);
         say(
-          Message(
+          _done(
             stashFirst ? 'Now on $hereName, your changes are stashed' : 'Now on $hereName',
-            action: 'Undo',
-            onAction: () => _switchBack(step, stashed: stashFirst),
+            () => _switchBack(step, stashed: stashFirst),
+            needs: Needs.place,
+            what: 'Switched to $hereName',
           ),
         );
       },
@@ -1093,7 +1159,7 @@ class Desk extends ChangeNotifier {
     say(Message(t.gone ? 'Took $name off the list' : (stashed ? 'Removed $name. What was changed there is stashed' : 'Removed $name')));
   });
 
-  Future<void> _switchBack(int step, {required bool stashed}) => _run('Undoing it', () async {
+  Future<bool> _switchBack(int step, {required bool stashed}) => _run('Undoing it', () async {
     await session.undo(step: step);
     await _arrive(stashed: stashed);
   }, settled: false);
@@ -1106,10 +1172,10 @@ class Desk extends ChangeNotifier {
       selected = at ?? state.head;
       await refresh();
       say(
-        Message(
+        _done(
           'Started $name',
-          action: 'Undo',
-          onAction: () => undo(step, after: () => session.deleteBranch(name: name.trim())),
+          () => undo(step, after: () => session.deleteBranch(name: name.trim())),
+          needs: Needs.place,
         ),
       );
     });
@@ -1122,17 +1188,17 @@ class Desk extends ChangeNotifier {
       final got = await session.takeRequest(from: from, theirs: theirs, name: name), undo = got.undo;
       await _arrive();
       say(
-        Message(
-          undo == null ? '${got.name} is up to date' : 'Now on ${got.name}',
-          action: undo == null ? null : 'Undo',
-          onAction: undo == null
-              ? null
-              : () => _run('Undoing it', () async {
+        undo == null
+            ? Message('${got.name} is up to date')
+            : _done(
+                'Now on ${got.name}',
+                () => _run('Undoing it', () async {
                   await session.undo(step: undo);
                   if (got.made) await session.deleteBranch(name: got.name);
                   await _arrive();
                 }, settled: false),
-        ),
+                needs: Needs.place,
+              ),
       );
     }, settled: false);
   }
@@ -1146,7 +1212,7 @@ class Desk extends ChangeNotifier {
   Future<void> renameBranch(BranchInfo b, String name) => _run('Renaming ${b.name}', () async {
     final step = await session.renameBranch(name: b.name, to: name);
     await refresh();
-    say(Message('${b.name} is now $name', action: 'Undo', onAction: () => undo(step)));
+    say(_done('${b.name} is now $name', () => undo(step), needs: Needs.nothing));
   });
 
   /// Deletes branches, and with [server] also what only they need on the server.
@@ -1162,7 +1228,16 @@ class Desk extends ChangeNotifier {
       );
       await refresh();
       final trouble = gone.trouble, what = gone.names.length > 2 ? plural(gone.names.length, 'branch') : gone.names.join(' and ');
-      say(Message(trouble == null ? 'Deleted $what' : 'Deleted $what. ${trouble.message}', detail: trouble?.detail ?? '', trouble: trouble != null, action: 'Undo', onAction: () => undo(gone.undo)));
+      say(
+        _done(
+          trouble == null ? 'Deleted $what' : 'Deleted $what. ${trouble.message}',
+          () => undo(gone.undo),
+          needs: Needs.nothing,
+          what: 'Deleted $what',
+          detail: trouble?.detail ?? '',
+          trouble: trouble != null,
+        ),
+      );
     });
   }
 
@@ -1172,7 +1247,7 @@ class Desk extends ChangeNotifier {
     await _run('Pulling', () async {
       final step = await session.pullBranch(name: b.name);
       await refresh();
-      say(step == null ? Message('Nothing new on ${b.upstream}') : Message('Pulled ${b.name} from ${b.upstream}', action: 'Undo', onAction: () => undo(step)));
+      say(step == null ? Message('Nothing new on ${b.upstream}') : _done('Pulled ${b.name} from ${b.upstream}', () => undo(step), needs: Needs.nothing));
     });
   }
 
@@ -1195,11 +1270,9 @@ class Desk extends ChangeNotifier {
     await _run('Rebasing $mine onto $name', () async {
       await _bring(b.name);
       final how = await session.rebase(name: b.name, remoteOnly: b.remoteOnly, stashFirst: stashFirst);
-      await _joined(how, done: 'Rebased $mine onto $name', nothing: '$mine is on top of $name already');
+      final done = 'Rebased $mine onto $name';
+      await _joined(how, done: done, says: () => rewritten ? '$done. ${here!.upstream} still has the old version' : done, nothing: '$mine is on top of $name already');
       if (how.kind == JoinKind.clash && stashFirst) say(const Message('Your changes are stashed until this is done'));
-      if (how.kind == JoinKind.done && rewritten) {
-        say(Message('Rebased $mine onto $name. ${here!.upstream} still has the old version', action: 'Undo', onAction: () => undo(how.undo!)));
-      }
     }, instead: (p) => p.kind != ProblemKind.localChanges ? null : Message(p.message, action: 'Stash and rebase', onAction: () => rebaseOnto(b, stashFirst: true), trouble: true));
   }
 
@@ -1222,7 +1295,7 @@ class Desk extends ChangeNotifier {
           if (done.stashed) 'Your own changes are stashed',
           if (behind > 0) 'The old version is still on ${here!.upstream}',
         ];
-        say(Message(says.join('. '), action: 'Undo', onAction: () => undo(done.undo)));
+        say(_done(says.join('. '), () => undo(done.undo), needs: Needs.place, what: says.first));
       },
       instead: (p) => p.kind != ProblemKind.localChanges
           ? null
@@ -1379,14 +1452,14 @@ class Desk extends ChangeNotifier {
     final step = await session.addPart(url: url, path: path);
     place = Place.changes;
     await refresh();
-    say(Message('Added $path. Commit it, so that others get it, too', action: 'Undo', onAction: () => undo(step)));
+    say(_done('Added $path. Commit it, so that others get it, too', () => undo(step), needs: Needs.place, what: 'Added the submodule $path'));
   });
 
   Future<void> removePart(PartInfo p) => _run('Removing ${baseName(p.path)}', () async {
     final step = await session.removePart(path: p.path);
     place = Place.changes;
     await refresh();
-    say(Message('Removed ${p.path}. Commit that, so that it counts for others, too', action: 'Undo', onAction: () => undo(step)));
+    say(_done('Removed ${p.path}. Commit that, so that it counts for others, too', () => undo(step), needs: Needs.place, what: 'Removed the submodule ${p.path}'));
   });
 
   /// The latest steps you took, or those of a branch.
@@ -1530,7 +1603,13 @@ class Desk extends ChangeNotifier {
       // what stayed is below the commit with the rest
       final now = rest == null ? after : after + 1;
       if (after >= 0 && now < state.loose.length) select(state.loose[now]);
-      say(Message(rest == null ? 'Took it out of the commit. It is uncommitted now' : 'Split it into two commits', action: 'Undo', onAction: () => undo(how.undo!)));
+      say(
+        _done(
+          rest == null ? 'Took it out of the commit. It is uncommitted now' : 'Split it into two commits',
+          () => undo(how.undo!),
+          what: rest == null ? 'Took something out of "${c.title}"' : 'Split "${c.title}" in two',
+        ),
+      );
     });
   }
 
@@ -1545,7 +1624,7 @@ class Desk extends ChangeNotifier {
       }
       place = Place.changes;
       await refresh();
-      say(Message('Changed ${plural(patch.files.length, 'file')}', action: 'Undo', onAction: () => undo(how.undo!)));
+      say(_done('Changed ${plural(patch.files.length, 'file')}', () => undo(how.undo!), needs: Needs.nothing, what: 'Applied a patch to ${plural(patch.files.length, 'file')}'));
     }, instead: (p) => _stashFor(p, 'Stash and go on', () => applyPatch(from, patch, commits: commits, stashFirst: true)));
   }
 
@@ -1580,7 +1659,8 @@ class Desk extends ChangeNotifier {
     });
   }
 
-  Future<void> _joined(JoinResult how, {required String done, required String nothing}) async {
+  /// Shows how joining commits went. Afterwards there may be more to say than [done].
+  Future<void> _joined(JoinResult how, {required String done, required String nothing, String Function()? says, Needs needs = Needs.unpushed}) async {
     switch (how.kind) {
       case JoinKind.nothing:
         await refresh();
@@ -1593,7 +1673,7 @@ class Desk extends ChangeNotifier {
         selected = how.id;
         place = Place.history;
         await refresh();
-        say(Message(done, action: 'Undo', onAction: () => undo(how.undo!)));
+        say(_done(says?.call() ?? done, () => undo(how.undo!), needs: needs, what: done));
     }
   }
 
@@ -1605,7 +1685,7 @@ class Desk extends ChangeNotifier {
     await _run('Putting your changes aside', () async {
       final step = await session.stash(message: text.isEmpty ? plural(n, 'changed file') : text);
       await refresh();
-      say(step == null ? const Message('There was nothing to stash') : Message('Stashed ${plural(n, 'file')}', action: 'Undo', onAction: () => undo(step)));
+      say(step == null ? const Message('There was nothing to stash') : _done('Stashed ${plural(n, 'file')}', () => undo(step), needs: Needs.nothing));
     });
   }
 
@@ -1631,10 +1711,10 @@ class Desk extends ChangeNotifier {
       await refresh();
       final part = some.any((c) => before[c.file.path]?.partly ?? false);
       say(
-        Message(
+        _done(
           part ? 'Stashed what was ticked' : 'Stashed ${plural(some.length, 'file')}',
-          action: 'Undo',
-          onAction: () => undo(step, after: () => before.forEach((path, t) => t == null ? null : ticks[path] = t)),
+          () => undo(step, after: () => before.forEach((path, t) => t == null ? null : ticks[path] = t)),
+          needs: Needs.nothing,
         ),
       );
     });
@@ -1649,7 +1729,7 @@ class Desk extends ChangeNotifier {
       place = Place.changes;
       await refresh();
       final done = keep ? 'A copy of "${s.name}" is here' : '"${s.name}" is back';
-      say(step == null ? Message(done) : Message(done, action: 'Undo', onAction: () => undo(step)));
+      say(step == null ? Message(done) : _done(done, () => undo(step), needs: Needs.haste));
     }, instead: (p) => p.kind != ProblemKind.stale ? null : Message(p.message, action: 'Open it on a new branch', onAction: () => stashBranch(s), trouble: true));
   }
 
@@ -1674,7 +1754,7 @@ class Desk extends ChangeNotifier {
     await _run('Deleting ${plural(all.length, 'stash')}', () async {
       final step = await session.deleteStashes(ids: [for (final s in all) s.id]);
       await refresh();
-      say(Message(all.length == 1 ? 'Deleted "${all.single.name}"' : 'Deleted ${grouped(all.length)} stashes', action: 'Undo', onAction: () => undo(step)));
+      say(_done(all.length == 1 ? 'Deleted "${all.single.name}"' : 'Deleted ${grouped(all.length)} stashes', () => undo(step), needs: Needs.nothing));
     });
   }
 
@@ -1690,7 +1770,7 @@ class Desk extends ChangeNotifier {
       // after signing in this runs again, and by then the tag is there
       step ??= await session.newTag(name: name, commit: at, message: message);
       await refresh();
-      if (!push) return say(Message('Tagged it $name', action: 'Undo', onAction: () => undo(step!)));
+      if (!push) return say(_done('Tagged it $name', () => undo(step!), needs: Needs.nothing));
       await session.pushTags(server: state.remote!, names: [name]);
       say(Message('Tagged it $name and pushed that to ${state.remote}'));
     }, instead: (p) => step == null ? null : Message('Tagged it $name, but it isn\'t on ${state.remote}. ${p.message}', detail: p.detail, trouble: true));
@@ -1701,7 +1781,16 @@ class Desk extends ChangeNotifier {
     final gone = await session.deleteTag(name: t.name, id: t.id, server: server ? state.remote : null);
     await refresh();
     final trouble = gone.trouble, what = gone.names.join(' and ');
-    say(Message(trouble == null ? 'Deleted $what' : 'Deleted $what. ${trouble.message}', detail: trouble?.detail ?? '', trouble: trouble != null, action: 'Undo', onAction: () => undo(gone.undo)));
+    say(
+      _done(
+        trouble == null ? 'Deleted $what' : 'Deleted $what. ${trouble.message}',
+        () => undo(gone.undo),
+        needs: Needs.nothing,
+        what: 'Deleted $what',
+        detail: trouble?.detail ?? '',
+        trouble: trouble != null,
+      ),
+    );
   });
 
   Future<void> pushTags(List<String> names) => _run('Pushing', () async {
@@ -1802,14 +1891,14 @@ class Desk extends ChangeNotifier {
       return p.message;
     }
     await refresh();
-    void back() => undo(step);
+    Future<bool> back() => undo(step);
     unawaited(
       _run('Fetching', () async {
         await session.fetchRemote(name: name);
         await refresh();
         final n = (await session.remotes()).where((r) => r.name == name).firstOrNull?.branches ?? 0;
-        say(Message(n == 0 ? 'Added $name, which has no branches yet' : 'Added $name with ${plural(n, 'branch')}', action: 'Undo', onAction: back));
-      }, instead: (p) => Message('Added $name, but its branches aren\'t here yet. ${p.message}', detail: p.detail, action: 'Undo', onAction: back, trouble: true)),
+        say(_done(n == 0 ? 'Added $name, which has no branches yet' : 'Added $name with ${plural(n, 'branch')}', back, needs: Needs.nothing, what: 'Added the remote $name'));
+      }, instead: (p) => _done('Added $name, but its branches aren\'t here yet. ${p.message}', back, needs: Needs.nothing, what: 'Added the remote $name', detail: p.detail, trouble: true)),
     );
     return null;
   }
@@ -1825,14 +1914,14 @@ class Desk extends ChangeNotifier {
       return p.message;
     }
     await refresh();
-    say(Message(name == r.name ? 'Changed the address of $name' : '${r.name} is now $name', action: 'Undo', onAction: () => undo(step)));
+    say(_done(name == r.name ? 'Changed the address of $name' : '${r.name} is now $name', () => undo(step), needs: Needs.nothing));
     return null;
   }
 
   Future<void> removeRemote(String name) => _run('Removing $name', () async {
     final step = await session.removeRemote(name: name);
     await refresh();
-    say(Message('Removed $name', action: 'Undo', onAction: () => undo(step)));
+    say(_done('Removed $name', () => undo(step), needs: Needs.nothing, what: 'Removed the remote $name'));
   });
 
   Future<bool> fetchRemote(String name) => _run('Fetching', () async {
@@ -1855,7 +1944,7 @@ class Desk extends ChangeNotifier {
   Future<void> pruneRemote(String name) => _run('Fetching', () async {
     final gone = await session.pruneRemote(name: name), n = gone.names.length;
     await refresh();
-    say(n == 0 ? Message('Nothing was deleted on $name') : Message('Forgot ${n > 2 ? plural(n, 'deleted branch') : gone.names.join(' and ')}', action: 'Undo', onAction: () => undo(gone.undo)));
+    say(n == 0 ? Message('Nothing was deleted on $name') : _done('Forgot ${n > 2 ? plural(n, 'deleted branch') : gone.names.join(' and ')}', () => undo(gone.undo), needs: Needs.nothing));
   });
 
   /// Sends the current branch to a server of your choice.
@@ -1892,7 +1981,7 @@ class Desk extends ChangeNotifier {
     if (_stuck()) return;
     await _run('Pulling', () async {
       final from = here?.upstream ?? state.remote ?? 'the server';
-      await _joined(await session.pull(), done: 'Pulled from $from', nothing: 'Nothing new on $from');
+      await _joined(await session.pull(), done: 'Pulled from $from', nothing: 'Nothing new on $from', needs: Needs.place);
     });
   }
 
@@ -2082,7 +2171,46 @@ class Desk extends ChangeNotifier {
     }
   }
 
-  Future<void> undo(int step, {FutureOr<void> Function()? after}) => _run('Undoing it', () async {
+  // ---- taking things back ----
+
+  /// More steps than this aren't kept.
+  static const _mostSteps = 50;
+
+  /// What can be taken back since this repository was opened, the newest first.
+  final steps = <Step>[];
+
+  /// Says what was done, with a button that takes it back. Unless [needs] is haste, that can be done later, too.
+  Message _done(String text, Future<bool> Function() back, {Needs needs = Needs.unpushed, String? what, String? head, String detail = '', bool trouble = false}) {
+    final step = Step(what ?? text, back, needs, branch: state.branch, head: head ?? state.head, pushed: head == null && here?.upstream != null && ahead == 0);
+    if (needs != Needs.haste) {
+      steps.insert(0, step);
+      if (steps.length > _mostSteps) steps.removeLast();
+    }
+    return Message(text, detail: detail, trouble: trouble, action: 'Undo', onAction: () => unawaited(takeBack(step)), step: step);
+  }
+
+  /// Why a step can't be taken back as things are, or nothing when it can.
+  String? held(Step s) {
+    if (s.needs == Needs.nothing) return null;
+    if (state.branch != s.branch) return s.branch == null ? 'You weren\'t on a branch then' : 'You were on ${s.branch} then';
+    if (state.head != s.head) return 'There are other commits since';
+    if (s.needs == Needs.unpushed && !s.pushed && here?.upstream != null && ahead == 0) return 'It is on ${here!.upstream} by now';
+    return null;
+  }
+
+  /// Takes a step back, unless too much has changed since. With [tell], says so when it worked.
+  Future<void> takeBack(Step s, {bool tell = false}) async {
+    // where you are may still be on its way
+    await _settling;
+    if (_gone || busy != null) return;
+    if (held(s) case final why?) return say(Message('That can\'t be undone here. $why.', trouble: true));
+    if (!await s._back()) return;
+    steps.remove(s);
+    if (tell) say(Message('Undone: ${s.what}'));
+    _tell();
+  }
+
+  Future<bool> undo(int step, {FutureOr<void> Function()? after}) => _run('Undoing it', () async {
     await session.undo(step: step);
     remoteEdits++;
     // a look that began before this still tells how it was

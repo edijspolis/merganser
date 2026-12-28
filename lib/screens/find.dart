@@ -34,6 +34,7 @@ import 'settings.dart';
 import 'split.dart';
 import 'shelf.dart';
 import 'stashes.dart';
+import 'steps.dart';
 import 'tags.dart';
 import 'updates.dart';
 import 'tidy.dart';
@@ -212,6 +213,7 @@ class _FindState extends State<_Find> {
           if (d.state.head != null) _Item('Search the code of all commits', 'Action', () => showDig(context, shell), also: 'history find when added removed pickaxe grep text'),
           if (d.info case final c?) _Item('Look through all files at ${c.short}', c.title, () => showShelf(context, shell, c.id, c.title), also: 'browse old version tree folder snapshot save'),
           _Item('Open ${d.name} in your editor', 'Action', () => shell.edit(null), also: 'code ide external program'),
+          _Item('Undo something you did', 'Action', () => showSteps(context, shell), also: 'take back revert last steps ctrl+z'),
           _Item('Git commands that Merganser ran', 'Action', () => showTold(context, shell), also: 'log console history output show'),
           _Item('Open a terminal here', 'Action', shell.openTerminal, also: 'shell console command line'),
           _Item('Show ${d.name} in the file manager', 'Action', () => shell.showFolder(null), also: 'explorer finder folder reveal'),

@@ -109,7 +109,7 @@ pub fn people(repo: &Repo) -> Outcome<Vec<(String, String)>> {
 
 /// The files of the last commit with these changes, in an index of their own, and every path that has to do with them.
 fn filled(repo: &Repo, lib: &gix::Repository, picks: &[Pick]) -> Outcome<(OwnIndex, Vec<u8>)> {
-    let status = status::read(repo)?;
+    let status = status::read_some(repo, &picks.iter().map(|p| p.path.as_str()).collect::<Vec<_>>())?;
     let index = OwnIndex::new(repo)?;
     let start: &[&str] = if repo.head(lib)?.id.is_some() { &["read-tree", "--reset", "HEAD"] } else { &["read-tree", "--empty"] };
     cli::done(index.git(repo).args(start), None)?;
