@@ -641,7 +641,10 @@ pub fn clone(url: &str, parent: &Path, recent: bool, stop: &Stop, mut step: impl
     }
     if recent {
         // from now on, tags come along with their commits, and those that belong to these come now
-        cli::run(git(&to).args(["config", "--unset", "remote.origin.tagOpt"]), None)?;
+        // (`clone.defaultRemoteName` may have given the server another name)
+        for name in cli::done(look(&to).arg("remote"), None)?.out.to_str_lossy().lines() {
+            cli::run(git(&to).args(["config", "--unset", &format!("remote.{name}.tagOpt")]), None)?;
+        }
         if keys::talk(&to, &["fetch", "--quiet"], stop, |_| {}).is_err_and(|f| f.kind == FaultKind::Stopped) {
             let _ = std::fs::remove_dir_all(&to);
             return Err(Fault::new(FaultKind::Stopped, "Stopped."));

@@ -2,7 +2,7 @@
 
 Each version has a heading of its own. `tool/release.sh` publishes the text under it, and the app shows it as it is here.
 
-## Next
+## 1.9.0
 
 - Ctrl+Z undoes what you just did. Later on, it lists what you did since you opened the repository, and you pick what to take back.
 - Committing is much faster in repositories with many files, as Merganser only looks at the files you ticked.
