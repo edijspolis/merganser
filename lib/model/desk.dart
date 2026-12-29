@@ -2416,22 +2416,31 @@ class Desk extends ChangeNotifier {
     _tell();
   }
 
-  /// Closes what is open for writing. It counts from now on, unless you don't want to [keep] it.
-  void stopWriting({bool keep = true}) {
+  /// Says that the lines are fine as they are, also when you typed nothing.
+  void doneWriting() => stopWriting(done: true);
+
+  /// Closes what is open for writing. It counts from now on, unless you don't want to [keep] it. Without a change, a
+  /// decision stays open unless you are [done] with it.
+  void stopWriting({bool keep = true, bool done = false}) {
     final w = writing;
     if (w == null) return;
     writing = null;
     // the field still draws it once more
     WidgetsBinding.instance.addPostFrameCallback((_) => w.text.dispose());
-    if (keep) _write(w);
+    if (keep) _write(w, done: done);
     _tell();
   }
 
-  void _write(Writing w) {
+  void _write(Writing w, {required bool done}) {
     final key = (w.file.path, w.file.stamp), all = _written[key] ?? const <Stretch>[];
     if (w.spot case final spot?) {
       final d = decisions.where((d) => w.isFor(d.file) && d.spot == spot).firstOrNull;
       if (d == null) return;
+      if (w.text.text == w.start) {
+        // it began with both sides. What was settled stays as it was: a single blank line looks like no line in the field
+        if (done && !settled(d)) d.side = Side.both;
+        return;
+      }
       final p = w.plain[w.part], now = w.lines;
       bool same(List<String> a) => a.length == now.length && a.indexed.every((x) => x.$2 == now[x.$1]);
       // what one of the buttons does as well needs no words

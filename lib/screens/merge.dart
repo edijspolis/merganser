@@ -119,7 +119,7 @@ class MergeScreen extends StatelessWidget {
   Widget _buttons(Decision? d) {
     final word = underwayWord(desk.state.underway), busy = desk.busy != null, left = desk.undecided;
     final (text, tap) = desk.writing != null
-        ? ('Done writing', desk.stopWriting as VoidCallback)
+        ? ('Done writing', desk.doneWriting)
         : left == 0
         ? ('Finish the $word', desk.finish as VoidCallback)
         : (d != null && desk.settled(d) ? ('Next decision', desk.nextDecision) : ('Pick a side', null));
@@ -889,7 +889,7 @@ class _Editor extends StatelessWidget {
               child: Row(
                 spacing: 8,
                 children: [
-                  PaperButton('Done', solid: true, onTap: desk.stopWriting),
+                  PaperButton('Done', solid: true, onTap: desk.doneWriting),
                   PaperButton('Never mind', onTap: () => desk.stopWriting(keep: false)),
                 ],
               ),

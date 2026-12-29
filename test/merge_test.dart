@@ -206,6 +206,60 @@ void main() {
     await lab.close();
   });
 
+  testWidgets('leaves a decision open when you typed nothing and go on', (t) async {
+    final lab = await clash(t);
+    await lab.tap('Write it yourself');
+    await lab.tap('Decision 2');
+    expect(paper(), findsNothing);
+    expect(lab.desk.decisions.first.side, isNull);
+    expect(lab.desk.undecided, 2);
+    // Esc only closes it, too
+    await lab.tap('Write it yourself');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await lab.rest();
+    expect(paper(), findsNothing);
+    expect(lab.desk.undecided, 2);
+    // but what you typed counts
+    await lab.tap('Write it yourself');
+    await t.enterText(paper(), '  // mine');
+    await lab.tap('Decision 1');
+    expect(lab.desk.undecided, 1);
+    // and a side that you picked stays picked
+    await lab.tap(find.bySemanticsLabel(RegExp('^Yours, storm-alerts')));
+    await lab.tap('Edit these lines');
+    await lab.tap('Decision 2, settled');
+    expect(lab.desk.decisions.first.side, Side.ours);
+    await lab.close();
+  });
+
+  testWidgets('keeps a side that is one blank line', (t) async {
+    final lab = await Lab.open(t);
+    await lab.git(['stash', '--include-untracked']);
+    Future<void> commit(String middle) async {
+      await lab.write('b.txt', 'top\n${middle}bottom\n');
+      await lab.git(['add', '.']);
+      await lab.git(['commit', '--quiet', '-m', 'Change the middle']);
+    }
+
+    await commit('nobody\n');
+    await lab.git(['checkout', '--quiet', '-b', 'theirs']);
+    await commit('them\n');
+    await lab.git(['checkout', '--quiet', 'storm-alerts']);
+    await commit('\n');
+    await lab.refresh();
+    lab.desk.merge(lab.desk.state.branches.firstWhere((b) => b.name == 'theirs'));
+    await lab.until(() => lab.shell.screen == Screen.merge, 'the conflict');
+    await lab.rest();
+    lab.desk.decide(Side.ours);
+    await lab.rest();
+    await lab.tap('Edit these lines');
+    await lab.tap('Done writing');
+    expect(lab.desk.decisions.first.side, Side.ours);
+    await lab.tap('Finish the merge');
+    expect(lab.read('b.txt'), 'top\n\nbottom\n');
+    await lab.close();
+  });
+
   testWidgets('changes lines around the decisions', (t) async {
     final lab = await clash(t);
     await lab.tap(line('strongestGust } from'));
