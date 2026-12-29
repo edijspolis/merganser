@@ -17,7 +17,7 @@ fn commits_only_what_is_ticked() {
     let b = lab.sample();
     let (curve, notes) = (b.text("src/chart/curve.ts"), b.text("notes.txt"));
     // leave out the import (line 0) and the last pair
-    let made = commit(&b.repo, &[b.pick("src/chart/curve.ts", &[0]), b.pick("src/alerts/sounds.ts", &[])], "Draw gusts\n\nWith a body.\n# kept\n").unwrap();
+    let made = commit(&b.repo, &[b.pick("src/chart/curve.ts", &[0]), b.pick("src/alerts/sounds.ts", &[])], "Draw gusts\n\nWith a body.\n# kept\n", false).unwrap();
     assert_eq!(b.git(&["rev-parse", "HEAD"]), made.id.to_string());
     assert_eq!(b.git(&["show", "--format=%B", "--name-only", "HEAD"]), "Draw gusts\n\nWith a body.\n# kept\n\n\nsrc/alerts/sounds.ts\nsrc/chart/curve.ts");
     assert!(!b.git(&["show", "HEAD:src/chart/curve.ts"]).contains("import { drawGusts }"));
@@ -42,7 +42,7 @@ fn leaves_other_staged_files_staged() {
     let lab = Lab::new();
     let b = lab.sample();
     b.git(&["add", "notes.txt"]);
-    commit(&b.repo, &[b.pick("src/alerts/sounds.ts", &[])], "Louder").unwrap();
+    commit(&b.repo, &[b.pick("src/alerts/sounds.ts", &[])], "Louder", false).unwrap();
     assert_eq!(b.git(&["show", "--format=", "--name-only", "HEAD"]), "src/alerts/sounds.ts");
     assert_eq!(b.git(&["diff", "--cached", "--name-only"]), "notes.txt");
 }
@@ -84,7 +84,7 @@ fn commits_every_kind_of_change() {
     let all = status::read(&b.repo).unwrap();
     // one at a time, so that every kind has to work alone
     for c in &all.changes {
-        let made = commit(&b.repo, &[b.pick(&c.sum.path, &[])], &format!("Only {}", c.sum.path)).unwrap_or_else(|f| panic!("{}: {f:?}", c.sum.path));
+        let made = commit(&b.repo, &[b.pick(&c.sum.path, &[])], &format!("Only {}", c.sum.path), false).unwrap_or_else(|f| panic!("{}: {f:?}", c.sum.path));
         let files = b.git(&["-c", "core.quotePath=false", "show", "--format=", "--name-only", "--no-renames", &made.id.to_string()]);
         let mut want: Vec<&str> = c.sum.old_path.iter().map(|p| p.as_str()).chain([c.sum.path.as_str()]).collect();
         want.sort_unstable();
@@ -106,7 +106,7 @@ fn single_lines_keep_their_line_ends() {
     b.write("f.txt", "a\r\nB\r\nc\r\nd\r\n");
     b.write("new.txt", "1\r\n2\r\n3\r\n");
     // of f: -b +B +d, take only +d; of the new file take lines 1 and 3
-    commit(&b.repo, &[b.pick("f.txt", &[0, 1]), b.pick("new.txt", &[1])], "Some").unwrap();
+    commit(&b.repo, &[b.pick("f.txt", &[0, 1]), b.pick("new.txt", &[1])], "Some", false).unwrap();
     assert_eq!(b.git(&["show", "HEAD:f.txt"]), "a\nb\nc\nd");
     assert_eq!(b.git(&["show", "HEAD:new.txt"]), "1\n3");
     assert_eq!(b.changes(), ["Edited f.txt +1 -1", "Edited new.txt +1 -0"]);
@@ -118,7 +118,7 @@ fn first_commit_and_back() {
     let b = lab.empty("a");
     b.write("a.txt", "one\ntwo\n");
     b.write("b.txt", "x\n");
-    let made = commit(&b.repo, &[b.pick("a.txt", &[1])], "First").unwrap();
+    let made = commit(&b.repo, &[b.pick("a.txt", &[1])], "First", false).unwrap();
     assert_eq!((made.before, b.git(&["show", "HEAD:a.txt"]).as_str(), b.git(&["ls-files"]).as_str()), (None, "one", "a.txt"));
     ops::undo(&b.repo, &Undo::Commit(made), &Stop::default()).unwrap();
     assert_eq!(b.look().head.id, None);
@@ -131,11 +131,11 @@ fn refuses_what_it_has_not_seen() {
     let b = lab.sample();
     let pick = b.pick("src/alerts/sounds.ts", &[0]);
     b.write("src/alerts/sounds.ts", "all new\n");
-    assert_eq!(commit(&b.repo, &[pick], "x").unwrap_err().kind, FaultKind::Stale);
+    assert_eq!(commit(&b.repo, &[pick], "x", false).unwrap_err().kind, FaultKind::Stale);
     let gone = Pick { path: "nowhere.txt".into(), left_out: vec![], stamp: 0 };
-    assert_eq!(commit(&b.repo, &[gone], "x").unwrap_err().kind, FaultKind::Stale);
-    assert!(commit(&b.repo, &[], "x").is_err());
-    assert!(commit(&b.repo, &[b.pick("notes.txt", &[])], "  \n").unwrap_err().detail.contains("empty commit message"));
+    assert_eq!(commit(&b.repo, &[gone], "x", false).unwrap_err().kind, FaultKind::Stale);
+    assert!(commit(&b.repo, &[], "x", false).is_err());
+    assert!(commit(&b.repo, &[b.pick("notes.txt", &[])], "  \n", false).unwrap_err().detail.contains("empty commit message"));
     assert_eq!(b.changes().len(), 4);
 }
 
@@ -151,14 +151,75 @@ fn hooks_have_their_say() {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
     };
     hook("pre-commit", "#!/bin/sh\necho 'Lint: two problems'\nexit 1\n");
-    let f = commit(&b.repo, &[b.pick("notes.txt", &[])], "x").unwrap_err();
+    let f = commit(&b.repo, &[b.pick("notes.txt", &[])], "x", false).unwrap_err();
     assert_eq!((f.message.as_str(), f.detail.as_str()), ("A check in this repository stopped the commit.", "Lint: two problems"));
+    assert_eq!(f.kind, FaultKind::Check);
+    assert!(commit::start_of_message(&b.repo).unwrap().checks);
+    // when you say so, nobody asks it
+    let made = commit(&b.repo, &[b.pick("notes.txt", &[])], "Anyway", true).unwrap();
+    assert_eq!(b.git(&["log", "-1", "--format=%s"]), "Anyway");
+    assert_eq!(commit::amend(&b.repo, made.id, &[], "Again", false).unwrap_err().kind, FaultKind::Check);
+    commit::amend(&b.repo, made.id, &[], "Again", true).unwrap();
+    b.write("notes.txt", "more\n");
+    // this one can't be skipped, so nothing offers that
+    hook("prepare-commit-msg", "#!/bin/sh\necho 'No'\nexit 1\n");
+    assert_eq!(commit(&b.repo, &[b.pick("notes.txt", &[])], "x", true).unwrap_err().kind, FaultKind::Other);
+    std::fs::remove_file(b.repo.git_dir.join("hooks/prepare-commit-msg")).unwrap();
     // a hook sees exactly what goes in, and may add to it
     hook("pre-commit", "#!/bin/sh\ngit diff --cached --name-only > .git/seen\necho tidy >> notes.txt\ngit add notes.txt\n");
-    commit(&b.repo, &[b.pick("notes.txt", &[])], "x").unwrap();
+    commit(&b.repo, &[b.pick("notes.txt", &[])], "x", false).unwrap();
     assert_eq!(b.text(".git/seen"), "notes.txt\n");
     assert!(b.git(&["show", "HEAD:notes.txt"]).ends_with("tidy"));
     assert_eq!(b.changes().len(), 3);
+}
+
+#[cfg(unix)]
+#[test]
+fn finds_checks_in_another_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new();
+    let b = lab.sample();
+    let checks = || commit::start_of_message(&b.repo).unwrap().checks;
+    assert!(!checks());
+    b.git(&["config", "core.hooksPath", ".checks"]);
+    b.write(".checks/pre-commit", "#!/bin/sh\necho 'Lint: two problems'\nexit 1\n");
+    let file = b.repo.root.join(".checks/pre-commit");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    // git leaves out what may not run
+    assert!(!checks());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(checks());
+    assert_eq!(commit(&b.repo, &[b.pick("notes.txt", &[])], "x", false).unwrap_err().kind, FaultKind::Check);
+}
+
+#[test]
+fn reads_the_template() {
+    let lab = Lab::new();
+    let b = lab.empty("a");
+    let read = || commit::start_of_message(&b.repo).unwrap();
+    let nothing = commit::Start { template: String::new(), guide: String::new(), checks: false };
+    assert_eq!(read(), nothing);
+    b.git(&["config", "commit.template", ".github/message"]);
+    assert_eq!(read(), nothing, "it isn't there");
+    b.write(".github/message", "# Say why, not what.\n[area] \n\n# Which ticket?\n\nTicket:\n#\n");
+    assert_eq!((read().template.as_str(), read().guide.as_str()), ("[area]\n\nTicket:", "Say why, not what.\nWhich ticket?"));
+    b.git(&["config", "core.commentChar", ";"]);
+    b.write(".github/message", "; Short\n#12 \n");
+    assert_eq!((read().template.as_str(), read().guide.as_str()), ("#12", "Short"));
+}
+
+#[test]
+fn finds_what_you_wrote_before() {
+    let lab = Lab::new();
+    let b = lab.empty("a");
+    assert!(commit::your_messages(&b.repo).unwrap().is_empty());
+    b.git(&["config", "user.email", "Me@example.com"]);
+    for (i, (text, who)) in [("One", "me@example.com"), ("Theirs", "bo@example.com"), ("Two\n\nMore\n\nCo-authored-by: Bo <bo@example.com>", "me@example.com"), ("One", "me@example.com"), ("Revert \"One\"", "me@example.com")].iter().enumerate() {
+        b.write("a.txt", &i.to_string());
+        b.git(&["add", "."]);
+        b.git(&["commit", "-q", "--date", &format!("@{} +0000", 1_700_000_000 + i), "--author", &format!("A <{who}>"), "-m", text]);
+    }
+    assert_eq!(commit::your_messages(&b.repo).unwrap(), ["One", "Two\n\nMore"]);
 }
 
 #[test]
@@ -168,9 +229,9 @@ fn asks_who_you_are() {
     b.write("a.txt", "x\n");
     b.git(&["config", "user.name", ""]);
     b.git(&["config", "user.email", ""]);
-    assert_eq!(commit(&b.repo, &[b.pick("a.txt", &[])], "x").unwrap_err().kind, FaultKind::NoIdentity);
+    assert_eq!(commit(&b.repo, &[b.pick("a.txt", &[])], "x", false).unwrap_err().kind, FaultKind::NoIdentity);
     ops::set_identity(Some(&b.repo.root), "Ann", "ann@example.com", false).unwrap();
-    commit(&b.repo, &[b.pick("a.txt", &[])], "x").unwrap();
+    commit(&b.repo, &[b.pick("a.txt", &[])], "x", false).unwrap();
     assert_eq!(b.git(&["log", "--format=%an %ae"]), "Ann ann@example.com");
 }
 
@@ -276,7 +337,7 @@ fn decides_a_conflict() {
 
     // nothing else may happen meanwhile
     assert_eq!(ops::switch(&b.repo, "main", false, false).unwrap_err().kind, FaultKind::Unfinished);
-    assert_eq!(commit(&b.repo, &[b.pick("notes.txt", &[])], "x").unwrap_err().kind, FaultKind::Unfinished);
+    assert_eq!(commit(&b.repo, &[b.pick("notes.txt", &[])], "x", false).unwrap_err().kind, FaultKind::Unfinished);
 
     let choice = |takes: &[conflict::Take]| conflict::Choice { path: f.path.clone(), takes: takes.to_vec(), edits: Vec::new(), stamp: f.stamp() };
     assert!(conflict::finish(&b.repo, &[]).is_err());
@@ -457,7 +518,7 @@ fn talks_to_the_server() {
     assert_eq!(b.look().branches[0].behind, 0);
     ops::fetch(&b.repo, &stop, quiet).unwrap();
     assert_eq!(b.look().branches[0].behind, 1);
-    commit(&b.repo, &[b.pick("notes.txt", &[])], "Notes").unwrap();
+    commit(&b.repo, &[b.pick("notes.txt", &[])], "Notes", false).unwrap();
     assert_eq!(ops::push(&b.repo, &stop, quiet).unwrap_err().kind, FaultKind::Behind);
     let Joined::Done(made) = ops::pull(&b.repo, &stop, quiet).unwrap() else { panic!() };
     assert_eq!((b.text("mara.txt").as_str(), b.look().branches[0].ahead, b.look().branches[0].behind), ("hello\n", 2, 0));
@@ -474,7 +535,7 @@ fn talks_to_the_server() {
     mara.save("Hers");
     ops::push(&mara.repo, &stop, quiet).unwrap();
     b.write("notes.txt", "yours\n");
-    commit(&b.repo, &[b.pick("notes.txt", &[])], "Yours").unwrap();
+    commit(&b.repo, &[b.pick("notes.txt", &[])], "Yours", false).unwrap();
     assert_eq!(ops::pull(&b.repo, &stop, quiet).unwrap(), Joined::Clash);
     let c = conflict::read(&b.repo).unwrap();
     assert_eq!((c.theirs.as_str(), c.files[0].path.as_str()), ("storm-alerts", "notes.txt"));
@@ -497,21 +558,21 @@ fn amends_the_last_commit() {
     b.git(&["add", "other.txt"]);
 
     // the message alone: whatever is staged or changed stays as it is, and the author, too
-    let made = commit::amend(&b.repo, first, &[], "Better\n\n# with more to say").unwrap();
+    let made = commit::amend(&b.repo, first, &[], "Better\n\n# with more to say", false).unwrap();
     assert_eq!(made.before, Some(first));
     assert_eq!(b.git(&["log", "--format=%an %B"]), "Mara Better\n\n# with more to say");
     assert_eq!(commit::message(&b.repo, made.id).unwrap(), "Better\n\n# with more to say");
     assert_eq!(b.changes(), ["Edited a.txt +2 -0", "New other.txt +1 -0 *"]);
 
     // with one line more in it
-    let more = commit::amend(&b.repo, made.id, &[b.pick("a.txt", &[1])], "Better").unwrap();
+    let more = commit::amend(&b.repo, made.id, &[b.pick("a.txt", &[1])], "Better", false).unwrap();
     assert_eq!((b.git(&["show", "HEAD:a.txt"]).as_str(), b.git(&["rev-list", "--count", "HEAD"]).as_str()), ("one\ntwo", "1"));
     assert_eq!(b.changes(), ["Edited a.txt +1 -0", "New other.txt +1 -0 *"]);
     ops::undo(&b.repo, &Undo::Commit(more), &Stop::default()).unwrap();
     assert_eq!((b.look().head.id, b.text("a.txt").as_str()), (Some(made.id), "one\ntwo\nthree\n"));
 
     // only the commit you saw
-    assert_eq!(commit::amend(&b.repo, first, &[], "Late").unwrap_err().kind, FaultKind::Stale);
+    assert_eq!(commit::amend(&b.repo, first, &[], "Late", false).unwrap_err().kind, FaultKind::Stale);
 }
 
 #[test]
@@ -524,7 +585,7 @@ fn notices_a_quick_edit_of_the_same_length() {
     b.write("a.txt", "two\n");
     let pick = b.pick("a.txt", &[]);
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    commit(&b.repo, &[pick], "Second").unwrap();
+    commit(&b.repo, &[pick], "Second", false).unwrap();
     assert_eq!(b.git(&["show", "HEAD:a.txt"]), "two");
 }
 
@@ -539,17 +600,17 @@ fn amends_empty_commits_and_merges() {
     b.write("a.txt", "one\n");
     let head = || b.look().head.id.unwrap();
     let second = head();
-    let fault = commit::amend(&b.repo, second, &[b.pick("a.txt", &[])], "Second").unwrap_err();
+    let fault = commit::amend(&b.repo, second, &[b.pick("a.txt", &[])], "Second", false).unwrap_err();
     assert!(fault.message.contains("leave nothing"), "{fault:?}");
     assert_eq!((head(), b.changes().len()), (second, 1));
     b.git(&["checkout", "-q", "a.txt"]);
     b.git(&["commit", "-q", "--allow-empty", "-m", "Empty"]);
-    commit::amend(&b.repo, head(), &[], "Still empty").unwrap();
+    commit::amend(&b.repo, head(), &[], "Still empty", false).unwrap();
     b.git(&["checkout", "-q", "-b", "side", "HEAD~1"]);
     b.write("b.txt", "b\n");
     b.save("Side");
     b.git(&["merge", "-q", "--no-edit", "main"]);
-    commit::amend(&b.repo, head(), &[], "Joined").unwrap();
+    commit::amend(&b.repo, head(), &[], "Joined", false).unwrap();
     assert_eq!(b.git(&["log", "-1", "--format=%s %P"]).split(' ').count(), 3, "still a merge");
 }
 
@@ -563,8 +624,8 @@ fn replaces_only_what_you_saw_on_the_server() {
     ops::push(&b.repo, &stop, quiet).unwrap();
     let old = here().id;
     // twice, because only the first version is on the server
-    commit::amend(&b.repo, old, &[], "Once").unwrap();
-    commit::amend(&b.repo, here().id, &[], "Twice").unwrap();
+    commit::amend(&b.repo, old, &[], "Once", false).unwrap();
+    commit::amend(&b.repo, here().id, &[], "Twice", false).unwrap();
     assert_eq!((here().ahead, here().behind, here().rewritten), (1, 1, true));
     let lost = ops::lost(&b.repo).unwrap();
     assert_eq!((lost.tip, lost.count, lost.some.len()), (old, 1, 1));
@@ -577,7 +638,7 @@ fn replaces_only_what_you_saw_on_the_server() {
     mara.write("mara.txt", "hello\n");
     let hers = mara.save("From Mara");
     ops::push(&mara.repo, &stop, quiet).unwrap();
-    commit::amend(&b.repo, here().id, &[], "Again").unwrap();
+    commit::amend(&b.repo, here().id, &[], "Again", false).unwrap();
     let lost = ops::lost(&b.repo).unwrap();
     assert_eq!(ops::push_over(&b.repo, lost.tip, &stop, quiet).unwrap_err().kind, FaultKind::Stale);
     // not even after a fetch in between, because that isn't what you agreed to
@@ -609,7 +670,7 @@ fn an_undone_pull_is_not_a_rewrite() {
     ops::push(&mara.repo, &stop, quiet).unwrap();
     let Joined::Done(made) = ops::pull(&b.repo, &stop, quiet).unwrap() else { panic!() };
     ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
-    commit(&b.repo, &[b.pick("notes.txt", &[])], "Notes").unwrap();
+    commit(&b.repo, &[b.pick("notes.txt", &[])], "Notes", false).unwrap();
     let here = b.look().branches[0].clone();
     assert_eq!((here.ahead, here.behind, here.rewritten), (1, 1, false));
 }
@@ -627,7 +688,7 @@ fn rebases_when_git_is_set_to() {
     mara.save("Hers");
     ops::push(&mara.repo, &stop, quiet).unwrap();
     b.git(&["config", "pull.rebase", "true"]);
-    commit(&b.repo, &[b.pick("notes.txt", &[])], "Yours").unwrap();
+    commit(&b.repo, &[b.pick("notes.txt", &[])], "Yours", false).unwrap();
     b.git(&["stash", "-q", "-u"]);
     assert_eq!(ops::pull(&b.repo, &stop, quiet).unwrap(), Joined::Clash);
     let c = conflict::read(&b.repo).unwrap();

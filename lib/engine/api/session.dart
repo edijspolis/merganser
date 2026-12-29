@@ -61,6 +61,7 @@ abstract class Session implements RustOpaqueInterface {
     required String last,
     required List<TickedFile> files,
     required String message,
+    required bool skip,
   });
 
   /// Puts uncommitted changes into an older commit, and changes its message.
@@ -141,9 +142,11 @@ abstract class Session implements RustOpaqueInterface {
     required int most,
   });
 
+  /// Commits what is ticked. With `skip`, the checks of the repository don't get to say anything about it.
   Future<JoinResult> commit({
     required List<TickedFile> files,
     required String message,
+    required bool skip,
   });
 
   /// The diff of one file in a commit. Long ones are cut unless you ask for all of it. With `loose`, spaces are ignored.
@@ -302,6 +305,9 @@ abstract class Session implements RustOpaqueInterface {
 
   /// The whole message of a commit.
   Future<String> messageOf({required String id});
+
+  /// What this repository has to say about messages before you write one.
+  Future<MessageStart> messageStart();
 
   /// Moves the current branch from `head` to another commit. With `keep`, your files stay as they are.
   Future<MovedInfo> moveBranch({
@@ -578,4 +584,7 @@ abstract class Session implements RustOpaqueInterface {
     required int spot,
     required bool theirs,
   });
+
+  /// The latest messages you wrote here, newest first.
+  Future<List<String>> yourMessages();
 }

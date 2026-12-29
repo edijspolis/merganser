@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::Command;
 
+use gix::bstr::ByteSlice;
 use gix::ObjectId;
 
 use super::cli::{self, git};
@@ -76,22 +77,99 @@ impl Drop for OwnIndex {
     }
 }
 
-pub fn commit(repo: &Repo, picks: &[Pick], message: &str) -> Outcome<Made> {
+/// Commits what is ticked. With `skip`, the checks of the repository don't get to say anything about it.
+pub fn commit(repo: &Repo, picks: &[Pick], message: &str, skip: bool) -> Outcome<Made> {
     if picks.is_empty() {
         return Err(Fault::other("Nothing is ticked, so there is nothing to commit."));
     }
-    write(repo, picks, message, None)
+    write(repo, picks, message, None, skip)
 }
 
 /// Puts a new version in the place of the newest commit, which has to be `last`: with another message, with more in
 /// it, or both. The author stays who it was.
-pub fn amend(repo: &Repo, last: ObjectId, picks: &[Pick], message: &str) -> Outcome<Made> {
-    write(repo, picks, message, Some(last))
+pub fn amend(repo: &Repo, last: ObjectId, picks: &[Pick], message: &str, skip: bool) -> Outcome<Made> {
+    write(repo, picks, message, Some(last), skip)
 }
 
 /// The whole message of a commit.
 pub fn message(repo: &Repo, id: ObjectId) -> Outcome<String> {
     Ok(cli::done(cli::look(&repo.root).args(["log", "-1", "--no-show-signature", "--format=%B"]).arg(id.to_string()), None)?.text().trim().to_string())
+}
+
+/// What a repository has to say about messages before one is written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub template: String,
+    /// The comments in the template. Git never puts them into a commit.
+    pub guide: String,
+    pub checks: bool,
+}
+
+pub fn start_of_message(repo: &Repo) -> Outcome<Start> {
+    let lib = repo.gix()?;
+    let set = |key: &str| lib.config_snapshot().string(key).map(|v| v.to_str_lossy().into_owned());
+    let mark = set("core.commentString").or_else(|| set("core.commentChar")).filter(|m| !m.is_empty() && m != "auto").unwrap_or_else(|| "#".into());
+    // one that isn't there or is no text is no reason to keep anyone from writing
+    let text = set("commit.template").map(|p| placed(repo, &p)).filter(|p| p.metadata().is_ok_and(|m| m.is_file() && m.len() < 65536)).and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let (notes, lines): (Vec<&str>, Vec<&str>) = text.lines().map(str::trim_end).partition(|l| l.starts_with(&mark));
+    let notes: Vec<&str> = notes.iter().map(|l| l.trim_start_matches(&mark).trim()).collect();
+    // what is left of the lines around the comments would only be a gap
+    let mut template: Vec<&str> = Vec::new();
+    for line in lines {
+        if !line.is_empty() || template.last().is_some_and(|l| !l.is_empty()) {
+            template.push(line);
+        }
+    }
+    Ok(Start { template: template.join("\n").trim_end_matches('\n').into(), guide: notes.join("\n").trim().into(), checks: checks(repo, &lib) })
+}
+
+/// Where a path in git's settings leads.
+fn placed(repo: &Repo, path: &str) -> PathBuf {
+    match path.strip_prefix("~/").and_then(|rest| Some(std::env::home_dir()?.join(rest))) {
+        Some(at) => at,
+        None => repo.root.join(path),
+    }
+}
+
+/// The folder with the programs that git runs around a commit.
+fn hooks(repo: &Repo, lib: &gix::Repository) -> PathBuf {
+    let set = lib.config_snapshot().string("core.hooksPath").map(|p| p.to_str_lossy().into_owned());
+    set.map_or_else(|| repo.common_dir.join("hooks"), |p| placed(repo, &p))
+}
+
+/// Something looks at commits before they are made, and could be skipped.
+fn checks(repo: &Repo, lib: &gix::Repository) -> bool {
+    let dir = hooks(repo, lib);
+    ["pre-commit", "commit-msg"].iter().any(|name| dir.join(name).metadata().is_ok_and(|m| m.is_file() && runs(&m)))
+}
+
+#[cfg(unix)]
+fn runs(file: &std::fs::Metadata) -> bool {
+    std::os::unix::fs::PermissionsExt::mode(&file.permissions()) & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn runs(_: &std::fs::Metadata) -> bool {
+    true
+}
+
+/// The latest messages you wrote here, newest first, each once and without the people who wrote it with you.
+pub fn your_messages(repo: &Repo) -> Outcome<Vec<String>> {
+    let lib = repo.gix()?;
+    let you = cli::lent(&repo.root).map(|(_, email)| email).or_else(|| lib.author().and_then(Result::ok).map(|a| a.email.to_string()));
+    let Some(you) = you.filter(|_| repo.head(&lib).is_ok_and(|h| h.id.is_some())) else { return Ok(Vec::new()) };
+    let ran = cli::done(cli::look(&repo.root).args(["log", "-z", "-n", "3000", "--no-merges", "--no-show-signature", "--no-color", "--format=%aE%x00%B", "HEAD", "--branches"]), None)?;
+    let fields: Vec<&[u8]> = ran.out.split(|b| *b == 0).collect();
+    let mut seen = HashSet::new();
+    let own = fields.as_chunks::<2>().0.iter().filter(|[mail, _]| String::from_utf8_lossy(mail).trim().eq_ignore_ascii_case(&you)).map(|[_, text]| {
+        let text = String::from_utf8_lossy(text);
+        let lines: Vec<&str> = text.lines().filter(|l| !l.get(..15).is_some_and(|s| s.eq_ignore_ascii_case("co-authored-by:"))).collect();
+        lines.join("\n").trim().to_string()
+    });
+    // those that git or a clean-up wrote are of no use for another commit
+    let ours = |t: &String| !t.is_empty() && !["Revert \"", "fixup! ", "squash! ", "amend! "].iter().any(|s| t.starts_with(s));
+    Ok(own.filter(ours).filter(|t| seen.insert(t.clone())).take(15).collect())
 }
 
 /// Who else wrote commits here, those from the latest ones first.
@@ -168,7 +246,7 @@ pub(super) fn start(repo: &Repo) -> Outcome<String> {
     Ok(index.tree(repo)?.to_string())
 }
 
-fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>) -> Outcome<Made> {
+fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>, skip: bool) -> Outcome<Made> {
     if let Some(last) = last {
         repo.expect_head(last)?;
     }
@@ -180,7 +258,7 @@ fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>) -> 
     let (index, touched) = filled(repo, &lib, picks)?;
 
     let mut c = index.git(repo);
-    c.args(["commit", "--quiet", "--file=-"]).args(last.is_some().then_some("--amend"));
+    c.args(["commit", "--quiet", "--file=-"]).args(last.is_some().then_some("--amend")).args(skip.then_some("--no-verify"));
     // a new message alone can't empty a commit, but the commit may have been empty before
     c.args((last.is_some() && picks.is_empty()).then_some("--allow-empty"));
     let ran = cli::run(&mut c, Some(message.trim().as_bytes()))?;
@@ -188,7 +266,7 @@ fn write(repo: &Repo, picks: &[Pick], message: &str, last: Option<ObjectId>) -> 
         if last.is_some() && ran.printed().contains("You asked to amend the most recent commit") {
             return Err(Fault::other("That would leave nothing in the last commit. Untick something.").detail(ran.printed()));
         }
-        return Err(refused(repo, &ran.printed()));
+        return Err(refused(repo, &lib, &ran.printed(), skip));
     }
     // without any paths, git would unstage everything
     if !touched.is_empty() {
@@ -203,12 +281,14 @@ fn moved_on(path: &str) -> Fault {
 }
 
 /// A hook has its own words, which git passes on without a prefix.
-fn refused(repo: &Repo, printed: &str) -> Fault {
+fn refused(repo: &Repo, lib: &gix::Repository, printed: &str, skipped: bool) -> Fault {
     let fault = Fault::from_git(printed);
     let ours = ["fatal:", "error:", "Aborting commit", "nothing to commit", "nothing added", "On branch"].iter().any(|p| printed.trim_start().starts_with(p));
-    let hooks = std::fs::read_dir(repo.common_dir.join("hooks")).into_iter().flatten().flatten().any(|h| !h.file_name().to_string_lossy().ends_with(".sample"));
+    let hooks = std::fs::read_dir(hooks(repo, lib)).into_iter().flatten().flatten().any(|h| !h.file_name().to_string_lossy().ends_with(".sample"));
     if fault.kind == FaultKind::Other && !ours && (hooks || printed.contains("hook")) {
-        return Fault { message: "A check in this repository stopped the commit.".into(), ..fault };
+        // some can't be skipped, such as one that prepares the message
+        let kind = if !skipped && checks(repo, lib) { FaultKind::Check } else { FaultKind::Other };
+        return Fault { kind, message: "A check in this repository stopped the commit.".into(), ..fault };
     }
     fault
 }

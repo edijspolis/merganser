@@ -53,9 +53,11 @@ calls! {
         changes() -> ChangesInfo;
         change_diff(file: FileInfo, all: bool, loose: bool) -> DiffInfo;
         change_pictures(file: FileInfo) -> Pictures;
-        commit(files: Vec<TickedFile>, message: String) -> JoinResult;
+        commit(files: Vec<TickedFile>, message: String, skip: bool) -> JoinResult;
+        message_start() -> MessageStart;
+        your_messages() -> Vec<String>;
         message_of(id: String) -> String;
-        amend(last: String, files: Vec<TickedFile>, message: String) -> JoinResult;
+        amend(last: String, files: Vec<TickedFile>, message: String, skip: bool) -> JoinResult;
         switch_branch(name: String, remote_only: bool, stash_first: bool) -> u32;
         new_branch(name: String, at: Option<String>) -> u32;
         delete_branch(name: String) -> u32;

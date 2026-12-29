@@ -817,6 +817,7 @@ class Desk extends ChangeNotifier {
     final next = await session.changes();
     _cost = clock.elapsedMilliseconds;
     _lookedAt = DateTime.now();
+    await _readStart();
     if (_gone || arrivals != _arrivals) return;
     final before = {for (final c in changes ?? <ChangeInfo>[]) c.file.path: c};
     final anyStaged = next.changes.any((c) => c.staged);
@@ -1067,8 +1068,47 @@ class Desk extends ChangeNotifier {
     _tell();
   }
 
-  /// The message for a new commit, also while the field shows that of the last one.
-  String get draft => amending == null ? message.text : _kept;
+  /// The message for a new commit, also while the field shows that of the last one. What a template put there is none.
+  String get draft {
+    final text = amending == null ? message.text : _kept;
+    return _blank(text) ? '' : text;
+  }
+
+  /// What the repository says about messages: how they begin, and whether something checks them.
+  MessageStart start = const MessageStart(template: '', guide: '', checks: false);
+
+  /// Nobody wrote anything yet.
+  bool _blank(String text) => text.trim().isEmpty || text.trim() == start.template.trim();
+
+  Future<void> _readStart() async {
+    final MessageStart next;
+    try {
+      next = await session.messageStart();
+    } on Problem {
+      // it is only a help
+      return;
+    }
+    if (_gone || next == start) return;
+    // an empty field that was emptied by hand stays empty while the template is the same
+    final fresh = next.template != start.template, field = amending == null && _blank(message.text), kept = amending != null && _blank(_kept);
+    start = next;
+    if (fresh && field) _startMessage();
+    if (fresh && kept) _kept = next.template;
+  }
+
+  /// Puts what every message begins with into the field.
+  void _startMessage() => message.value = TextEditingValue(text: start.template, selection: const TextSelection.collapsed(offset: 0));
+
+  /// Takes a message for the next commit from elsewhere, such as an earlier one.
+  void useMessage(String text) {
+    final before = message.value, own = !_blank(before.text) && before.text != text;
+    message.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    if (own) say(Message('Took the place of what you wrote', action: 'Bring it back', onAction: () => message.value = before));
+    _tell();
+  }
 
   /// The commit you're on is on the server already.
   bool get published => here?.upstream != null && ahead == 0 && !amendingOlder;
@@ -1115,7 +1155,7 @@ class Desk extends ChangeNotifier {
     if (merging) return 'Finish the ${underwayWord(state.underway)} first';
     if (hunt != null) return 'Stop looking for what broke first';
     if (ticked == 0 && amending == null) return 'Tick a file first';
-    if (message.text.trim().isEmpty) return 'Write a message first';
+    if (amending == null ? _blank(message.text) : message.text.trim().isEmpty) return 'Write a message first';
     if (ticked == 0 && withPartners(message.text, partners).trim() == _before.trim()) return 'Change the message or tick a file';
     return null;
   }
@@ -1131,7 +1171,12 @@ class Desk extends ChangeNotifier {
   /// Something that could be stashed is left out.
   bool get choosy => changes?.any((c) => c.file.state != FileState.submodule && (!ticksOf(c).on || ticksOf(c).partly)) ?? false;
 
-  Future<void> commit() async {
+  /// There is a server that a new commit could go to right away.
+  bool get canPushAlong => amending == null && here != null && state.remote != null;
+
+  /// Commits what is ticked. With [push], it goes to the server at once. With [skip], the checks of the repository
+  /// don't get to say anything about it.
+  Future<void> commit({bool push = false, bool skip = false}) async {
     if (blocked != null) return;
     final last = amending, before = _before, at = _amendingAt, older = amendingOlder, after = older ? state.loose.indexOf(last!) : 0;
     final wrote = message.text,
@@ -1142,64 +1187,78 @@ class Desk extends ChangeNotifier {
             if (ticksOf(c).partly) c.file.path,
         };
     final files = tickedFiles;
-    await _run(last == null ? 'Committing' : 'Amending', () async {
-      final done = last == null
-          ? await session.commit(files: files, message: text)
-          : older
-          ? await session.amendOlder(head: at!, id: last, files: files, message: text)
-          : await session.amend(last: last, files: files, message: text);
-      if (done.kind == JoinKind.nothing) return say(const Message('That commit has all of this already'));
-      if (last == null) {
-        message.clear();
-        partners = const [];
-      } else {
-        stopAmending();
-      }
-      // what was left out on purpose stays out
-      for (final path in partly) {
-        ticks[path] = Ticks(on: false);
-      }
-      final title = text.trim().split('\n').first;
-      if (last == null) {
-        // git is done. Looking at every file again takes longer in a big repository, and needn't be waited for
-        _committed(done.id!, {
-          for (final f in files)
-            if (!partly.contains(f.path)) f.path,
-        });
-      } else {
-        selected = done.id;
-        place = Place.history;
-        await refresh();
-      }
-      // the commit is where it was, below those that were written anew
-      if (older && after > 0 && after < state.loose.length) select(state.loose[after]);
-      say(
-        _done(
-          last == null
-              ? 'Committed to ${state.branch ?? 'no branch'}'
-              : rewritten
-              ? 'Amended. ${here!.upstream} still has the old version'
-              : older
-              ? 'Amended "$title"'
-              : 'Amended the last commit',
-          what: last == null ? 'Committed "$title"' : 'Amended "$title"',
-          head: last == null ? done.id : null,
-          () => undo(
-            done.undo!,
-            after: () {
-              if (last != null) {
-                _amend(last, text, before: before, at: at!);
-              } else if (message.text.isEmpty) {
-                message.text = wrote;
-                partners = whom;
-              }
-              ticks.clear();
-              place = Place.changes;
-            },
+    await _run(
+      last == null ? 'Committing' : 'Amending',
+      () async {
+        final done = last == null
+            ? await session.commit(files: files, message: text, skip: skip)
+            : older
+            ? await session.amendOlder(head: at!, id: last, files: files, message: text)
+            : await session.amend(last: last, files: files, message: text, skip: skip);
+        if (done.kind == JoinKind.nothing) return say(const Message('That commit has all of this already'));
+        if (last == null) {
+          _startMessage();
+          partners = const [];
+        } else {
+          stopAmending();
+        }
+        // what was left out on purpose stays out
+        for (final path in partly) {
+          ticks[path] = Ticks(on: false);
+        }
+        final title = text.trim().split('\n').first;
+        if (last == null) {
+          // git is done. Looking at every file again takes longer in a big repository, and needn't be waited for
+          _committed(done.id!, {
+            for (final f in files)
+              if (!partly.contains(f.path)) f.path,
+          });
+        } else {
+          selected = done.id;
+          place = Place.history;
+          await refresh();
+        }
+        // the commit is where it was, below those that were written anew
+        if (older && after > 0 && after < state.loose.length) select(state.loose[after]);
+        say(
+          _done(
+            last == null
+                ? 'Committed to ${state.branch ?? 'no branch'}'
+                : rewritten
+                ? 'Amended. ${here!.upstream} still has the old version'
+                : older
+                ? 'Amended "$title"'
+                : 'Amended the last commit',
+            what: last == null ? 'Committed "$title"' : 'Amended "$title"',
+            head: last == null ? done.id : null,
+            () => undo(
+              done.undo!,
+              after: () {
+                if (last != null) {
+                  _amend(last, text, before: before, at: at!);
+                } else if (_blank(message.text)) {
+                  message.text = wrote;
+                  partners = whom;
+                }
+                ticks.clear();
+                place = Place.changes;
+              },
+            ),
           ),
-        ),
-      );
-    });
+        );
+        // a branch that was rewritten needs a yes before it replaces the one on the server
+        if (push) _afterwards = () => rewritten ? onReplace?.call() : unawaited(this.push());
+      },
+      instead: (p) => p.kind != ProblemKind.check
+          ? null
+          : Message(
+              p.message,
+              detail: p.detail,
+              action: push ? 'Commit and push anyway' : 'Commit anyway',
+              onAction: () => commit(push: push, skip: true),
+              trouble: true,
+            ),
+    );
   }
 
   /// Keeps git from seeing files like this new one.
@@ -2580,6 +2639,9 @@ class Desk extends ChangeNotifier {
   /// Counts what was done.
   int _works = 0;
 
+  /// What follows once the work under way is done.
+  VoidCallback? _afterwards;
+
   Future<bool> _run(String word, Future<void> Function() work, {Message? Function(Problem)? instead, bool settled = true}) async {
     if (busy != null) return false;
     busy = word;
@@ -2605,6 +2667,9 @@ class Desk extends ChangeNotifier {
     } finally {
       busy = null;
       _tell();
+      final next = _afterwards;
+      _afterwards = null;
+      if (!_gone) next?.call();
     }
   }
 

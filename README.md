@@ -135,6 +135,10 @@ Click a line to open it.
   commits or only to the files. The dots at the top of Changes have both, and you see what is in a patch before it is applied.
 - **Ignoring**: right-click a new file in Changes to ignore only that, everything with the same ending or its whole folder, for
   everyone or just for you.
+- **Messages**: Earlier, above the message, brings back one you wrote before. Merganser starts with the template of the repository
+  (`commit.template`), if there is one, and says when the first line gets too long.
+- **Commit and push** in one go, from the arrow next to the button. When a check of the repository (a git hook) stops a commit, you
+  see what it said and can commit anyway.
 - **Co-authors**: add people who wrote a commit with you, from those who have commits here or by name and email.
 
 </details>
@@ -254,6 +258,7 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+R | Pull requests and issues |
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
 | Drag the left edge of a commit's details | Make them wider, up to half of the window. A double click sets them back |
+| Ctrl+Shift+Enter | Commit and push |
 | Ctrl+Enter | Commit. In a merge, done with writing, as with Esc |
 | Ctrl+Shift+P | Push. It asks first when that would replace something on the server |
 | Ctrl+Shift+L | Pull |

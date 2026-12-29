@@ -249,7 +249,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         desk!.stopWriting();
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _screen == Screen.changes:
         // what is ticked and the message are next to the details
-        _large ? shell.enlarge(false) : desk!.commit();
+        _large ? shell.enlarge(false) : desk!.commit(push: keys.isShiftPressed && desk.canPushAlong);
       default:
         return false;
     }

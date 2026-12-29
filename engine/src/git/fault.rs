@@ -33,6 +33,8 @@ pub enum FaultKind {
     Unfinished,
     /// You stopped it.
     Stopped,
+    /// A check of the repository said no, and can be skipped.
+    Check,
     Other,
 }
 

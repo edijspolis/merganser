@@ -167,7 +167,7 @@ fn gives_both_versions_of_a_picture() {
     b.write("a.png", png(3));
     assert_ne!(status::file(&b.repo, &s, false, false).unwrap().stamp, d.stamp);
     // it can still be committed as a whole
-    commit::commit(&b.repo, &[b.pick("a.png", &[])], "Second").unwrap();
+    commit::commit(&b.repo, &[b.pick("a.png", &[])], "Second", false).unwrap();
 
     let lib = b.repo.gix().unwrap();
     let id = |s: &str| gix::ObjectId::from_hex(s.as_bytes()).unwrap();

@@ -444,6 +444,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Meeting dco_decode_meeting(dynamic raw);
 
   @protected
+  MessageStart dco_decode_message_start(dynamic raw);
+
+  @protected
   MovedInfo dco_decode_moved_info(dynamic raw);
 
   @protected
@@ -1007,6 +1010,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Meeting sse_decode_meeting(SseDeserializer deserializer);
+
+  @protected
+  MessageStart sse_decode_message_start(SseDeserializer deserializer);
 
   @protected
   MovedInfo sse_decode_moved_info(SseDeserializer deserializer);
@@ -1674,6 +1680,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_meeting(Meeting self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_message_start(MessageStart self, SseSerializer serializer);
 
   @protected
   void sse_encode_moved_info(MovedInfo self, SseSerializer serializer);

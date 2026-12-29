@@ -29,9 +29,10 @@ pub enum ProblemKind {
     Stale,
     Unfinished,
     Stopped,
+    Check,
     Other,
 }
-same_names!(fault::FaultKind, ProblemKind, NoGit, NotARepository, Untrusted, LocalChanges, SignIn, Offline, Behind, Busy, NoIdentity, Stale, Unfinished, Stopped, Other);
+same_names!(fault::FaultKind, ProblemKind, NoGit, NotARepository, Untrusted, LocalChanges, SignIn, Offline, Behind, Busy, NoIdentity, Stale, Unfinished, Stopped, Check, Other);
 
 /// Something went wrong, in words for the person and in git's own.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -1212,6 +1213,17 @@ pub struct BigLock {
     pub owner: String,
     pub id: String,
     pub yours: bool,
+}
+
+/// What this repository has to say about messages before you write one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageStart {
+    /// What every message begins with, or nothing.
+    pub template: String,
+    /// What the template says about writing one, which isn't part of the message.
+    pub guide: String,
+    /// Commits are checked by a program of the repository.
+    pub checks: bool,
 }
 
 /// Someone who writes commits.

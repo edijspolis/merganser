@@ -182,7 +182,7 @@ fn changes_things_there_as_you() {
     let far = Far::sample();
     let s = far.open("tidewatch");
     let before = s.here().unwrap();
-    let made = s.commit(tick(&s.changes().unwrap()), "From afar".into()).unwrap();
+    let made = s.commit(tick(&s.changes().unwrap()), "From afar".into(), false).unwrap();
     let dir = far.there("tidewatch");
     // the sample has a name and address of its own, and those count
     assert_eq!(run(&dir, &["log", "-1", "--format=%s %ae"]).trim(), format!("From afar {}", run(&dir, &["config", "user.email"]).trim()));
@@ -194,7 +194,7 @@ fn changes_things_there_as_you() {
     run(&dir, &["config", "--unset", "user.email"]);
     run(&dir, &["config", "--unset", "user.name"]);
     std::thread::sleep(Duration::from_millis(3100));
-    s.commit(tick(&s.changes().unwrap()), "Again".into()).unwrap();
+    s.commit(tick(&s.changes().unwrap()), "Again".into(), false).unwrap();
     assert_eq!(run(&dir, &["log", "-1", "--format=%an %ae %ce"]).trim(), "Tester tester@example.com tester@example.com", "not the one of the server");
     assert!(s.look(5).unwrap().rows(0, 1)[0].you);
     let who = git_identity(Some(s.path())).unwrap();
@@ -341,7 +341,7 @@ fn a_change_ends_well_without_the_app() {
     ask(0, "open", pack(&(&dir, pack(&0u32).unwrap())).unwrap());
     assert!(matches!(receive(&mut from).unwrap(), Reply::Hello(_)));
     let Reply::Answer { result: Ok(opened), .. } = receive(&mut from).unwrap() else { panic!("it opens") };
-    ask(unpack::<Opened>(&opened).unwrap().session, "commit", pack(&(files, "Slow")).unwrap());
+    ask(unpack::<Opened>(&opened).unwrap().session, "commit", pack(&(files, "Slow", false)).unwrap());
     until("the commit to begin", || dir.join("started").exists());
     drop((to, from));
     assert!(server.wait().unwrap().success());
@@ -502,6 +502,17 @@ fn gets_older_history_there() {
     s.older(0).unwrap();
     assert!(!s.look(0).unwrap().state().shallow);
     assert!(!far.there("short/.git/shallow").exists());
+}
+
+#[test]
+fn reads_templates_and_earlier_messages_there() {
+    let far = Far::sample();
+    std::fs::write(far.there("tidewatch/.message"), "Why:\n# In a few words\n").unwrap();
+    run(&far.there("tidewatch"), &["config", "commit.template", ".message"]);
+    let (s, near) = (far.open("tidewatch"), open_session(far.there("tidewatch").to_string_lossy().into_owned()).unwrap());
+    let start = s.message_start().unwrap();
+    assert_eq!((start.template.as_str(), start.guide.as_str(), start.checks), ("Why:", "In a few words", false));
+    assert_eq!(s.your_messages().unwrap(), near.your_messages().unwrap());
 }
 
 #[test]

@@ -59,6 +59,14 @@ String? endingOf(String path) {
   return dot < 1 || dot == name.length - 1 ? null : '*${name.substring(dot)}';
 }
 
+/// What could be better about the first line of a message, or nothing.
+String? messageHint(String text) {
+  final lines = text.trimLeft().split('\n'), first = lines.first.trimRight().runes.length;
+  if (first > 72) return 'First line too long: $first of 72 letters';
+  if (lines.length > 1 && lines[1].trim().isNotEmpty) return 'Better leave the second line empty';
+  return first > 50 ? '$first of 72 letters in the first line' : null;
+}
+
 /// Adds people to the end of a commit message, the way GitHub and GitLab read it. Those in it already stay as they are.
 String withPartners(String message, List<Person> people) {
   final text = message.trimRight(), low = text.toLowerCase();

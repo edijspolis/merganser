@@ -61,11 +61,11 @@ fn commits_a_moved_file_with_its_old_name() {
     let lab = Lab::new();
     let b = lab.empty("moved");
     many_kinds(&b);
-    commit::commit(&b.repo, &[pick("moved.txt")], "Move it").unwrap();
+    commit::commit(&b.repo, &[pick("moved.txt")], "Move it", false).unwrap();
     assert_eq!(b.git(&["show", "--format=", "--name-status", "-M", "HEAD"]), "R100\tdir/3.txt\tmoved.txt");
-    commit::commit(&b.repo, &[pick("announced.txt")], "Move another").unwrap();
+    commit::commit(&b.repo, &[pick("announced.txt")], "Move another", false).unwrap();
     assert_eq!(b.git(&["show", "--format=", "--name-status", "-M", "HEAD"]), "R100\tdir/4.txt\tannounced.txt");
-    commit::commit(&b.repo, &[pick("[odd] *.txt"), pick("dir/1.txt")], "Odd").unwrap();
+    commit::commit(&b.repo, &[pick("[odd] *.txt"), pick("dir/1.txt")], "Odd", false).unwrap();
     assert_eq!(b.git(&["show", "--format=", "--name-only", "HEAD"]).lines().count(), 2);
 }
 
@@ -78,7 +78,7 @@ fn a_file_moved_and_then_deleted() {
     b.git(&["mv", "old.txt", "new.txt"]);
     std::fs::remove_file(b.repo.root.join("new.txt")).unwrap();
     assert_eq!(same_alone(&b)[0].sum.path, "old.txt");
-    commit::commit(&b.repo, &[pick("old.txt")], "Gone").unwrap();
+    commit::commit(&b.repo, &[pick("old.txt")], "Gone", false).unwrap();
     assert_eq!(b.git(&["ls-tree", "-r", "HEAD"]), "");
 }
 
@@ -90,7 +90,7 @@ fn more_files_than_fit_in_a_command() {
     let names: Vec<String> = (0..150).map(|n| format!("many/{n}.txt")).collect();
     names.iter().for_each(|n| b.write(n, "x\n"));
     b.write("other.txt", "stays\n");
-    commit::commit(&b.repo, &names.iter().map(|n| pick(n)).collect::<Vec<_>>(), "Many").unwrap();
+    commit::commit(&b.repo, &names.iter().map(|n| pick(n)).collect::<Vec<_>>(), "Many", false).unwrap();
     assert_eq!(b.changes(), ["New other.txt +1 -0"]);
 }
 

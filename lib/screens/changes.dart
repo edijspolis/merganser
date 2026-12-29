@@ -557,6 +557,23 @@ class _Panel extends StatelessWidget {
   final Shell shell;
   final Desk desk;
 
+  /// Offers the template and what you wrote for earlier commits.
+  Future<void> _earlier(BuildContext at) async {
+    final List<String> all;
+    try {
+      all = await desk.session.yourMessages();
+    } on Problem catch (p) {
+      return shell.say(Message(p.message, detail: p.detail, trouble: true));
+    }
+    if (!at.mounted || shell.desk != desk) return;
+    final start = desk.start;
+    if (all.isEmpty && start.template.isEmpty) return shell.say(const Message('You have no commits here yet, so there are no earlier messages'));
+    await showPaperMenu(at, title: 'Your earlier messages', width: 400, [
+      if (start.template.isNotEmpty) MenuEntry('The template', note: start.guide, onTap: () => desk.useMessage(start.template)),
+      for (final text in all) MenuEntry(text.split('\n').first, note: text.contains('\n') ? 'With more below' : '', onTap: () => desk.useMessage(text)),
+    ]);
+  }
+
   /// The ticked files that the filter hides. They are committed all the same.
   int get _unseen => desk.ticked - desk.shownChanges.where((c) => desk.ticksOf(c).on).length;
 
@@ -589,7 +606,7 @@ class _Panel extends StatelessWidget {
             children: [
               LayoutBuilder(
                 builder: (context, box) {
-                  final narrow = box.maxWidth < 340;
+                  final narrow = box.maxWidth < 430;
                   return Row(
                     children: [
                       Expanded(
@@ -600,6 +617,21 @@ class _Panel extends StatelessWidget {
                           style: Type.ui(weight: FontWeight.w600),
                         ),
                       ),
+                      if (!desk.merging && (desk.state.head != null || desk.start.template.isNotEmpty))
+                        Builder(
+                          builder: (at) => Tap(
+                            onTap: () => _earlier(at),
+                            tip: 'Start from a message you wrote before',
+                            radius: 12,
+                            height: 36,
+                            center: true,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text(
+                              'Earlier',
+                              style: Type.ui(size: 15, weight: FontWeight.w600, color: Ink.calm),
+                            ),
+                          ),
+                        ),
                       if (!desk.merging)
                         Tap(
                           onTap: () => showPartners(context, shell),
@@ -644,11 +676,21 @@ class _Panel extends StatelessWidget {
                 child: Field(
                   controller: desk.message,
                   label: 'Message',
-                  hint: 'What did you change?',
+                  hint: desk.start.guide.isEmpty || amending ? 'What did you change?' : desk.start.guide,
                   lines: 3,
                   style: Type.ui(size: 17),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                 ),
+              ),
+              ListenableBuilder(
+                listenable: desk.message,
+                builder: (_, _) => switch (messageHint(desk.message.text)) {
+                  final hint? => Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(hint, style: Type.ui(size: 15, color: Ink.mist)),
+                  ),
+                  null => const SizedBox(),
+                },
               ),
               if (_unseen case final n when n > 0)
                 Padding(
@@ -665,7 +707,32 @@ class _Panel extends StatelessWidget {
                   final does = !amending ? 'Commit $files to ${desk.hereName}' : (desk.ticked == 0 ? 'Amend the message' : 'Amend, adding $files');
                   final now = desk.busy;
                   if (now == 'Committing' || now == 'Amending') return MainButton(now!, onTap: null);
-                  return MainButton(blocked ?? does, onTap: blocked != null || desk.busy != null ? null : desk.commit);
+                  final can = blocked == null && desk.busy == null, main = MainButton(blocked ?? does, onTap: can ? desk.commit : null);
+                  final more = [
+                    if (desk.canPushAlong) MenuEntry('Commit and push', note: 'To ${desk.here!.upstream ?? desk.state.remote}', onTap: () => desk.commit(push: true)),
+                    if (desk.start.checks && !desk.amendingOlder)
+                      MenuEntry(amending ? 'Amend without checks' : 'Commit without checks', note: 'Skips what this repository runs before each commit', onTap: () => desk.commit(skip: true)),
+                  ];
+                  if (more.isEmpty) return main;
+                  return Row(
+                    spacing: 6,
+                    children: [
+                      Expanded(child: main),
+                      Builder(
+                        builder: (at) => Tap(
+                          onTap: can ? () => showPaperMenu(at, more, width: 330) : null,
+                          label: 'More ways to commit',
+                          tip: 'More ways to commit',
+                          color: can ? Ink.accent : Ink.idle,
+                          radius: 18,
+                          height: 58,
+                          center: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          child: MarkIcon(Mark.chevron, size: 16, color: can ? Ink.onAccent : Ink.onIdle),
+                        ),
+                      ),
+                    ],
+                  );
                 },
               ),
               const SizedBox(height: 6),

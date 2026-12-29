@@ -418,14 +418,32 @@ impl Session {
         Ok(status::versions(&self.repo, &file.into())?.into())
     }
 
-    pub fn commit(&self, files: Vec<TickedFile>, message: String) -> Result<JoinResult, Problem> {
+    /// Commits what is ticked. With `skip`, the checks of the repository don't get to say anything about it.
+    pub fn commit(&self, files: Vec<TickedFile>, message: String, skip: bool) -> Result<JoinResult, Problem> {
         if let Some(far) = &self.far {
-            return far.commit(files, message);
+            return far.commit(files, message, skip);
         }
         let _turn = self.turn();
         let picks: Vec<commit::Pick> = files.into_iter().map(Into::into).collect();
-        let made = commit::commit(&self.repo, &picks, &message)?;
+        let made = commit::commit(&self.repo, &picks, &message, skip)?;
         Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(ops::Undo::Commit(made))) })
+    }
+
+    /// What this repository has to say about messages before you write one.
+    pub fn message_start(&self) -> Result<MessageStart, Problem> {
+        if let Some(far) = &self.far {
+            return far.message_start();
+        }
+        let commit::Start { template, guide, checks } = commit::start_of_message(&self.repo)?;
+        Ok(MessageStart { template, guide, checks })
+    }
+
+    /// The latest messages you wrote here, newest first.
+    pub fn your_messages(&self) -> Result<Vec<String>, Problem> {
+        if let Some(far) = &self.far {
+            return far.your_messages();
+        }
+        Ok(commit::your_messages(&self.repo)?)
     }
 
     /// The whole message of a commit.
@@ -437,13 +455,13 @@ impl Session {
     }
 
     /// Puts a new version in the place of the newest commit, which has to be `last`.
-    pub fn amend(&self, last: String, files: Vec<TickedFile>, message: String) -> Result<JoinResult, Problem> {
+    pub fn amend(&self, last: String, files: Vec<TickedFile>, message: String, skip: bool) -> Result<JoinResult, Problem> {
         if let Some(far) = &self.far {
-            return far.amend(last, files, message);
+            return far.amend(last, files, message, skip);
         }
         let _turn = self.turn();
         let picks: Vec<commit::Pick> = files.into_iter().map(Into::into).collect();
-        let made = commit::amend(&self.repo, id_of(&last)?, &picks, &message)?;
+        let made = commit::amend(&self.repo, id_of(&last)?, &picks, &message, skip)?;
         Ok(JoinResult { kind: JoinKind::Done, id: Some(made.id.to_string()), undo: Some(self.remember(ops::Undo::Commit(made))) })
     }
 

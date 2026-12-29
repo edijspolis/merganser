@@ -9,6 +9,7 @@ import 'commit_sheet.dart';
 const allKeys = {
   'Working with git': [
     ('Ctrl+Enter', 'Commit'),
+    ('Ctrl+Shift+Enter', 'Commit and push'),
     ('Ctrl+Shift+P', 'Push'),
     ('Ctrl+Shift+L', 'Pull'),
     ('Shift+F5', 'Fetch'),
