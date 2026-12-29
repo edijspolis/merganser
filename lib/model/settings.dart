@@ -39,6 +39,9 @@ class Settings {
   Light light = Light.system;
   bool sideBySide = false, ignoreSpaces = false, stillWater = false;
 
+  /// The share of the window you gave the details of a commit, or nothing for the usual one.
+  double? details;
+
   /// Minutes between two fetches that nobody asked for, or 0 for none.
   int fetchEvery = 10;
   static const fetchChoices = [0, 5, 10, 30, 60];
@@ -78,6 +81,7 @@ class Settings {
       sideBySide = all['sideBySide'] == true;
       ignoreSpaces = all['ignoreSpaces'] == true;
       stillWater = all['stillWater'] == true;
+      if (all['details'] case final num n when n > 0 && n < 1) details = n.toDouble();
       if (all['fetchEvery'] case final int n when fetchChoices.contains(n)) fetchEvery = n;
       servers.addAll((all['servers'] as Map? ?? {}).cast<String, bool>());
       forges.addAll((all['forges'] as Map? ?? {}).cast<String, String>());
@@ -116,6 +120,7 @@ class Settings {
     'sideBySide': sideBySide,
     'ignoreSpaces': ignoreSpaces,
     'stillWater': stillWater,
+    'details': details,
     'fetchEvery': fetchEvery,
     'servers': servers,
     'forges': forges,

@@ -97,7 +97,14 @@ class Lab {
       await t.pump(const Duration(milliseconds: 300));
     }
     await until(
-      () => shell.desk?.busy == null && !(shell.desk?.settling ?? false) && !(shell.desk?.readingCommit ?? false) && !(shell.desk?.readingLines ?? false) && shell.opening == null && !shell.making,
+      () =>
+          shell.desk?.busy == null &&
+          !(shell.desk?.settling ?? false) &&
+          !(shell.desk?.readingCommit ?? false) &&
+          !(shell.desk?.readingChange ?? false) &&
+          !(shell.desk?.readingLines ?? false) &&
+          shell.opening == null &&
+          !shell.making,
       'the work to end',
     );
   }

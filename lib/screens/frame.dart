@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Ink;
 
@@ -58,8 +59,27 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
   /// The share of the window the sheet had when it started to move, and the one it has now.
   double _from = 0, _share = 0;
 
-  static double _wide(Screen s, double w) => switch (s) {
-    Screen.history => (w * .41).clamp(400.0, 700.0),
+  /// How narrow and how wide the details of a commit can be: from a third to half of the window.
+  static (double, double) _room(double w) {
+    final least = max(w / 3, 400.0);
+    return (least, max(w / 2, least));
+  }
+
+  double _details(double w) {
+    final (least, most) = _room(w);
+    final own = shell.settings.details;
+    return (own == null ? min(w * .41, 700.0) : w * own).clamp(least, most);
+  }
+
+  /// Gives the details of a commit another width, or the usual one.
+  void _widen(double? to, double w) {
+    final (least, most) = _room(w);
+    setState(() => shell.settings.details = to == null ? null : to.clamp(least, most) / w);
+    shell.settings.save();
+  }
+
+  double _wide(Screen s, double w) => switch (s) {
+    Screen.history => _details(w),
     Screen.changes => min(w * .64, w - 340),
     Screen.merge => min(w * .5, w - 420),
     Screen.repositories => 0,
@@ -336,6 +356,15 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
               ),
             ),
           ),
+          if (desk != null && _screen == Screen.history && !_large && _room(size.width).$2 > _room(size.width).$1)
+            Positioned(
+              top: 0,
+              bottom: 0,
+              // mostly on the paper, as the bar that scrolls the river is next to it
+              right: side - _Edge.width + 2,
+              width: _Edge.width,
+              child: _Edge(wide: side, window: size.width, onWide: (to) => _widen(to, size.width)),
+            ),
           Align(
             alignment: Alignment.topCenter,
             child: FlowLine(on: shell.doing != null || (desk?.looking ?? false) || (desk?.settling ?? false)),
@@ -363,6 +392,66 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       );
     },
   );
+}
+
+/// The edge of the paper, which you can drag to make the details wider. A double click gives them their usual width.
+class _Edge extends StatefulWidget {
+  const _Edge({required this.wide, required this.window, required this.onWide});
+  final double wide, window;
+  final ValueChanged<double?> onWide;
+
+  static const width = 12.0;
+
+  @override
+  State<_Edge> createState() => _EdgeState();
+}
+
+class _EdgeState extends State<_Edge> {
+  bool _over = false, _held = false;
+
+  /// How far from the edge it was taken hold of.
+  double _grip = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = _over || _held;
+    void step(double by) => widget.onWide(widget.wide + by * widget.window);
+    return Semantics(
+      slider: true,
+      label: 'Width of the details',
+      value: '${(widget.wide / widget.window * 100).round()}%',
+      increasedValue: 'Wider',
+      decreasedValue: 'Narrower',
+      onIncrease: () => step(.03),
+      onDecrease: () => step(-.03),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _over = true),
+        onExit: (_) => setState(() => _over = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
+          onDoubleTap: () => widget.onWide(null),
+          onHorizontalDragStart: (d) => setState(() {
+            _held = true;
+            _grip = widget.wide + d.globalPosition.dx;
+          }),
+          onHorizontalDragUpdate: (d) => widget.onWide(_grip - d.globalPosition.dx),
+          onHorizontalDragEnd: (_) => setState(() => _held = false),
+          onHorizontalDragCancel: () => setState(() => _held = false),
+          child: Align(
+            alignment: const Alignment(-.2, 0),
+            child: AnimatedContainer(
+              duration: MotionScope.time(context, 120),
+              width: 4,
+              height: on ? 72 : 40,
+              decoration: BoxDecoration(color: on ? Ink.ringOnPaper : Ink.outline, borderRadius: BorderRadius.circular(2)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Gives the details the whole window, and takes it back.

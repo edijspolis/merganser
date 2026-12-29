@@ -248,6 +248,7 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+, | Settings |
 | Ctrl+R | Pull requests and issues |
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
+| Drag the left edge of a commit's details | Make them wider, up to half of the window. A double click sets them back |
 | Ctrl+Enter | Commit. In a merge, done with writing, as with Esc |
 | Ctrl+Z | Undo what you just did, or pick an earlier step (in a field, it takes back typing) |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |

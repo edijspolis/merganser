@@ -10,6 +10,7 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 - Changes: walk through the files with the arrow keys, tick with Space, and filter them by name (Ctrl+F).
 - Changes: pick several files with Shift or Ctrl, and tick, stash or throw away the changes to all of them.
 - A commit shows only the buttons you need most. The others are under More.
+- On big screens the details of a commit take at least a third of the window. Drag their edge to make them wider, up to half.
 - Undo no longer deletes a new branch that got commits in the meantime.
 
 ## 1.8.1

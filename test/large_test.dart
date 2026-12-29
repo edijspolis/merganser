@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:merganser/look/tap.dart';
 import 'package:merganser/model/desk.dart';
+import 'package:merganser/model/settings.dart';
 import 'package:merganser/screens/change_sheet.dart';
 import 'package:merganser/screens/commit_sheet.dart';
 
@@ -47,6 +48,56 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await lab.rest();
     expect(wide(), small);
+  });
+
+  testWidgets('has room for the details on a big screen, and more when you want it', (t) async {
+    final lab = await Lab.open(t, size: const Size(3000, 1200));
+    double wide() => t.getSize(find.byType(CommitSheet)).width;
+    final edge = find.bySemanticsLabel('Width of the details');
+    Future<void> drag(double by) async {
+      await t.dragFrom(t.getCenter(edge), Offset(by, 0), kind: PointerDeviceKind.mouse);
+      await lab.rest();
+    }
+
+    expect(wide(), 1000);
+    await lab.shot('edge-usual');
+    await drag(-200);
+    expect(wide(), moreOrLessEquals(1200, epsilon: .1));
+    await drag(-900);
+    expect(wide(), 1500, reason: 'half of the window is the most');
+    await lab.shot('edge-half');
+    // the share stays when the window changes
+    t.view.physicalSize = const Size(2400, 1200);
+    await lab.rest();
+    expect(wide(), 1200);
+    await drag(1500);
+    expect(wide(), 800, reason: 'a third is the least');
+    await drag(-100);
+    expect(wide(), moreOrLessEquals(900, epsilon: .1));
+    // other screens keep their width, and it is still there when you come back
+    lab.shell.goTo(Place.changes);
+    await lab.rest();
+    expect(edge, findsNothing);
+    lab.shell.goTo(Place.history);
+    await lab.rest();
+    expect(wide(), moreOrLessEquals(900, epsilon: .1));
+    lab.shell.settings.saveNow();
+    expect((Settings(lab.shell.settings.folder)..load()).details, moreOrLessEquals(.375, epsilon: .001));
+    // the usual width again
+    await t.tap(edge);
+    await t.pump(const Duration(milliseconds: 80));
+    await t.tap(edge);
+    await lab.rest();
+    expect(wide(), 800);
+    expect(lab.shell.settings.details, isNull);
+    await lab.close();
+  });
+
+  testWidgets('leaves a small window as it is', (t) async {
+    final lab = await Lab.open(t, size: const Size(760, 560));
+    expect(t.getSize(find.byType(CommitSheet)).width, 400);
+    expect(find.bySemanticsLabel('Width of the details'), findsNothing);
+    await lab.close();
   });
 
   testWidgets('a branch, from its menu', (t) async {
