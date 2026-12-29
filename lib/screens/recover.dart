@@ -233,7 +233,7 @@ class _RecoverState extends State<_Recover> {
             onTap: able ? () => _close(() => shell.askBranch(at: c.id, from: c.title, name: l.why == GoneWhy.deleted ? l.branch : null)) : null,
           ),
           if (desk.state.head != null && (info == null || info.parents.length < 2))
-            PaperButton('Cherry-pick onto ${desk.hereName}', onTap: able && info != null ? () => _close(() => desk.cherryPick(info)) : null),
+            PaperButton('Cherry-pick onto ${desk.hereName}', onTap: able && info != null ? () => _close(() => desk.cherryPick(info.id)) : null),
           if (desk.state.branch != null && desk.state.head != null) PaperButton('Move ${desk.hereName} here', onTap: able && info != null ? () => _close(() => unawaited(shell.askMove(info))) : null),
         ],
         PaperButton('Copy hash', onTap: copy),

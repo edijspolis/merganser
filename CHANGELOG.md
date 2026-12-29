@@ -12,6 +12,8 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 - Changes: compact rows show nearly twice as many files. The switch is under the dots at the top, and in Settings.
 - A commit shows only the buttons you need most. The others are under More.
 - On big screens the details of a commit take at least a third of the window. Drag their edge to make them wider, up to half.
+- A right click on a commit has everything that can be done with it: cherry-pick, revert, amend, split, branch, tag, move the branch and more. Shift+F10 opens it, too.
+- Keys for push (Ctrl+Shift+P), pull (Ctrl+Shift+L), fetch (Shift+F5) and a new branch (Ctrl+Shift+B). F1 lists all keys.
 - Hide branches from the history: one, or all but the one you care about. They stay hidden until you show them again or switch to them.
 - Clone only the recent history of a big repository, which is much quicker. The rest comes when you ask for it, at the end of the history or with Ctrl+K.
 - Undo no longer deletes a new branch that got commits in the meantime.

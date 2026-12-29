@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../engine/api/types.dart';
@@ -8,6 +7,7 @@ import '../look/tap.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'commit_menu.dart';
 import 'commit_sheet.dart';
 
 /// Several commits that were picked together, and what can be done with all of them.
@@ -19,10 +19,7 @@ class SeveralSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // newest first, like everywhere
-    final all = desk.pickedRows, free = desk.busy == null && desk.hunt == null && !desk.merging;
-    final copies = all.where((c) => !c.mine && c.parents < 2).toList(), back = all.where((c) => c.mine && c.parents > 0).toList();
-    final merges = all.where((c) => !c.mine && c.parents > 1).length;
-    String some(List<CommitRow> which) => which.length == all.length ? '' : '${which.length} ';
+    final all = desk.pickedRows, merges = all.where((c) => !c.mine && c.parents > 1).length;
     return CustomScrollView(
       slivers: [
         SliverPadding(
@@ -38,32 +35,7 @@ class SeveralSheet extends StatelessWidget {
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: [
-                    if (copies.isNotEmpty) PaperButton('Cherry-pick ${some(copies)}onto ${desk.hereName}', solid: true, onTap: free ? () => desk.cherryPickAll([...copies.reversed]) : null),
-                    if (back.isNotEmpty) PaperButton('Revert ${some(back)}'.trim(), solid: copies.isEmpty, onTap: free ? () => desk.revertAll(back) : null),
-                    if (all case [final newer, final older])
-                      PaperButton('Compare them', onTap: () => shell.compare?.call(Version.commit(older.id, older.summary), Version.commit(newer.id, newer.summary))),
-                    if (all.any((c) => c.parents < 2))
-                      PaperButton(
-                        'Save as a patch',
-                        onTap: () => shell.savePatch(
-                          desk,
-                          ids: [
-                            for (final c in all.reversed)
-                              if (c.parents < 2) c.id,
-                          ],
-                          name: all.last.summary,
-                        ),
-                      ),
-                    PaperButton(
-                      'Copy the hashes',
-                      onTap: () {
-                        Clipboard.setData(ClipboardData(text: all.map((c) => c.id).join('\n')));
-                        shell.say(Message('Copied ${all.length} hashes'));
-                      },
-                    ),
-                    PaperButton('Pick none', onTap: () => desk.select(all.first.id)),
-                  ],
+                  children: [for (final t in together(shell, desk)) PaperButton(t.name, solid: t.solid, onTap: t.act)],
                 ),
                 if (merges > 0) ...[
                   const SizedBox(height: 14),

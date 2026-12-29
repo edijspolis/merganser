@@ -99,7 +99,7 @@ Click a line to open it.
 <summary><b>Looking around</b></summary>
 
 - **History**: every branch as a stream, with the commit you pick on paper next to it. Branch, switch, merge,
-  rebase, cherry-pick, revert, push and pull from here.
+  rebase, cherry-pick, revert, push and pull from here. A right click on a commit shows everything that can be done with it.
 - **Diffs** mark the words that changed within a line, in one column or side by side, and can ignore spaces.
 - **Pictures**: a changed picture is shown as it was and as it is now (PNG, JPEG, GIF, WebP, BMP and ICO).
 - **Compare** any two branches, tags or commits: which commits only one of them has, and which files differ. It is in the menu
@@ -255,13 +255,19 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
 | Drag the left edge of a commit's details | Make them wider, up to half of the window. A double click sets them back |
 | Ctrl+Enter | Commit. In a merge, done with writing, as with Esc |
+| Ctrl+Shift+P | Push. It asks first when that would replace something on the server |
+| Ctrl+Shift+L | Pull |
+| Shift+F5 | Fetch |
+| Ctrl+Shift+B | Start a new branch |
 | Ctrl+Z | Undo what you just did, or pick an earlier step (in a field, it takes back typing) |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
 | ↑ ↓, Space in Changes | Walk through the files, tick or untick |
 | Shift+click, Ctrl+click, Shift+↑ ↓, Ctrl+A in Changes | Pick several files |
+| Right click on a commit, or Shift+F10 | Everything that can be done with it |
 | Shift+click on a commit, Shift+↑ ↓ | Pick all commits up to there |
 | Ctrl+click on a commit | Compare it with the selected one, or add it when several are picked |
 | F5 | Look again (it also notices by itself) |
+| F1 | All keys, in the app |
 
 On macOS it is Cmd in place of Ctrl.
 

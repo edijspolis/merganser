@@ -1148,6 +1148,40 @@ class Shell extends ChangeNotifier {
     );
   }
 
+  /// Whether git may talk to a server now. Says why not.
+  bool _reaches(Desk d) {
+    if (d.busy case final busy?) {
+      say(Message('Merganser is still busy: $busy'));
+    } else if (d.state.remotes.isEmpty) {
+      say(Message('This repository has no server yet', action: 'Add a remote', onAction: askAddRemote));
+    } else {
+      return true;
+    }
+    return false;
+  }
+
+  /// Pushes because of a key, which works whatever the button at the top offers.
+  void push() {
+    final d = desk!;
+    if (!_reaches(d)) return;
+    if (d.here == null) return say(const Message('You\'re on no branch, so there is nothing to push'));
+    if (d.rewritten) return unawaited(askReplace());
+    if (d.ahead == 0 && !d.unpublished) return say(Message('${d.here!.upstream} has all commits of ${d.hereName}'));
+    unawaited(d.push());
+  }
+
+  void pull() {
+    final d = desk!, up = d.here?.upstream;
+    if (!_reaches(d)) return;
+    if (up == null) return say(Message('${d.hereName} isn\'t on a server, so there is nothing to pull'));
+    if (d.rewritten) return say(Message('$up has the old version of your commits, and pulling brings them back', action: 'Pull anyway', onAction: d.pull));
+    unawaited(d.pull());
+  }
+
+  void fetch() {
+    if (_reaches(desk!)) unawaited(desk!.fetch());
+  }
+
   /// Says what the server would lose, and replaces its version of the branch after a yes.
   Future<void> askReplace() async {
     final d = desk!, lost = await _wait('Comparing with the server', d.lost());

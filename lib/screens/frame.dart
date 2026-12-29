@@ -23,6 +23,7 @@ import 'dig.dart';
 import 'find.dart';
 import 'header.dart';
 import 'history.dart';
+import 'keys.dart';
 import 'merge.dart';
 import 'repositories.dart';
 import 'requests.dart';
@@ -136,7 +137,11 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     if (e is! KeyDownEvent || !mounted || ModalRoute.of(context)?.isCurrent != true) return false;
     final keys = HardwareKeyboard.instance, held = Theme.of(context).platform == TargetPlatform.macOS ? keys.isMetaPressed : keys.isControlPressed;
     if (e.logicalKey == LogicalKeyboardKey.f5) {
-      shell.desk?.lookAgain();
+      keys.isShiftPressed && shell.desk != null && _screen != Screen.repositories ? shell.fetch() : shell.desk?.lookAgain();
+      return true;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.f1) {
+      showKeys(context);
       return true;
     }
     if (e.logicalKey == LogicalKeyboardKey.escape) {
@@ -183,6 +188,19 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     }
     if (!held || keys.isAltPressed) return false;
     final desk = shell.desk;
+    if (keys.isShiftPressed && [LogicalKeyboardKey.keyP, LogicalKeyboardKey.keyL, LogicalKeyboardKey.keyB].contains(e.logicalKey)) {
+      // these change something, so only where you see in which repository
+      if (desk == null || _screen == Screen.repositories) return true;
+      switch (e.logicalKey) {
+        case LogicalKeyboardKey.keyP:
+          shell.push();
+        case LogicalKeyboardKey.keyL:
+          shell.pull();
+        default:
+          if (desk.busy == null && desk.state.head != null) shell.askBranch();
+      }
+      return true;
+    }
     switch (e.logicalKey) {
       case LogicalKeyboardKey.keyK || LogicalKeyboardKey.keyP:
         showFind(context, shell, _list);

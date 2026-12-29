@@ -5,28 +5,40 @@ import 'motion.dart';
 import 'tap.dart';
 
 class MenuEntry {
-  const MenuEntry(this.title, {this.note = '', required this.onTap});
+  const MenuEntry(this.title, {this.note = '', required this.onTap, this.starts = false});
   final String title, note;
   final VoidCallback onTap;
+
+  /// A line sets it and those after it apart from the ones before.
+  final bool starts;
+
+  /// One list out of several, with lines in between.
+  static List<MenuEntry> groups(List<List<MenuEntry>> all) => [
+    for (final (i, g) in all.where((g) => g.isNotEmpty).indexed)
+      for (final (j, e) in g.indexed) MenuEntry(e.title, note: e.note, onTap: e.onTap, starts: i > 0 && j == 0),
+  ];
 }
 
-/// Opens a small paper menu under the widget `context` belongs to, or at a point of the screen.
-Future<void> showPaperMenu(BuildContext context, List<MenuEntry> entries, {Offset? at, double width = 312, double? rightEdge}) {
+/// Opens a small paper menu under the widget `context` belongs to, or at a point of the screen. A long one is [brief]:
+/// it leaves out the notes. The [title] says what it is about.
+Future<void> showPaperMenu(BuildContext context, List<MenuEntry> entries, {Offset? at, double width = 312, double? rightEdge, bool brief = false, String? title}) {
   Rect under() {
     final box = context.findRenderObject()! as RenderBox;
     return box.localToGlobal(Offset.zero) & box.size;
   }
 
   final anchor = at == null ? under() : at & Size.zero;
-  return Navigator.of(context).push(_MenuRoute(anchor, entries, width, rightEdge, MotionScope.time(context, 250)));
+  return Navigator.of(context).push(_MenuRoute(anchor, entries, width, rightEdge, brief, title, MotionScope.time(context, 250)));
 }
 
 class _MenuRoute extends PopupRoute<void> {
-  _MenuRoute(this.anchor, this.entries, this.width, this.rightEdge, this.transitionDuration);
+  _MenuRoute(this.anchor, this.entries, this.width, this.rightEdge, this.brief, this.title, this.transitionDuration);
   final Rect anchor;
   final List<MenuEntry> entries;
   final double width;
   final double? rightEdge;
+  final bool brief;
+  final String? title;
 
   @override
   final Duration transitionDuration;
@@ -65,7 +77,18 @@ class _MenuRoute extends PopupRoute<void> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final (i, e) in entries.indexed)
+                    if (title case final title?)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Type.ui(size: 14, color: Ink.dim),
+                        ),
+                      ),
+                    for (final (i, e) in entries.indexed) ...[
+                      if (e.starts) Container(height: 1.5, color: Ink.hairline, margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 5)),
                       Tap(
                         autofocus: i == 0,
                         onTap: () {
@@ -75,7 +98,7 @@ class _MenuRoute extends PopupRoute<void> {
                         hover: Ink.soft,
                         radius: 13,
                         inset: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        padding: EdgeInsets.symmetric(horizontal: 14, vertical: brief ? 6 : 11),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -85,10 +108,11 @@ class _MenuRoute extends PopupRoute<void> {
                               overflow: TextOverflow.ellipsis,
                               style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
                             ),
-                            if (e.note.isNotEmpty) Text(e.note, style: Type.ui(size: 14, color: Ink.dim)),
+                            if (e.note.isNotEmpty && !brief) Text(e.note, style: Type.ui(size: 14, color: Ink.dim)),
                           ],
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),

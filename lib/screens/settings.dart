@@ -13,6 +13,7 @@ import '../model/updates.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
 import 'updates.dart';
+import 'keys.dart';
 
 /// Shows what can be set, all on one page. Every choice counts at once.
 Future<void> showSettings(BuildContext context, Shell shell) => showPaper(context, label: 'Settings', width: 780, builder: (_) => _Settings(shell));
@@ -161,7 +162,14 @@ class _SettingsState extends State<_Settings> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(28, 24, 28, 14),
-              child: Text('Settings', style: Type.display(28, color: Ink.ink)),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Settings', style: Type.display(28, color: Ink.ink)),
+                  ),
+                  PaperButton('All keys', onTap: () => showKeys(context)),
+                ],
+              ),
             ),
             Container(height: 1.5, color: Ink.hairline),
             Flexible(

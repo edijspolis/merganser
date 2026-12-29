@@ -677,6 +677,17 @@ class Desk extends ChangeNotifier {
     }
   }
 
+  /// Reads a commit without opening it.
+  Future<CommitInfo?> about(String id) async {
+    if (info?.id == id) return info;
+    try {
+      return await session.commitInfo(look: _look, id: id);
+    } on Problem catch (p) {
+      _report(p);
+      return null;
+    }
+  }
+
   Future<void> _readCommit(String id) async {
     try {
       final next = await session.commitInfo(look: _look, id: id);
@@ -1830,24 +1841,25 @@ class Desk extends ChangeNotifier {
     });
   }
 
-  Future<void> cherryPick(CommitInfo c) async {
+  Future<void> cherryPick(String id) async {
     if (_stuck()) return;
     await _run('Cherry-picking', () async {
       await _joined(
-        await _bring(c.id).then((_) => session.cherryPick(ids: [c.id])),
+        await _bring(id).then((_) => session.cherryPick(ids: [id])),
         done: 'Cherry-picked onto $hereName',
         nothing: '$hereName already has those changes',
       );
     });
   }
 
-  Future<void> revert(CommitInfo c) async {
+  Future<void> revert(String id, {required bool merge}) async {
     if (_stuck()) return;
+    final short = id.substring(0, 7);
     await _run('Reverting', () async {
       await _joined(
-        await session.revert(ids: [c.id], someMerge: c.parents.length > 1),
-        done: 'Reverted ${c.short}',
-        nothing: 'There is nothing left of ${c.short} to revert',
+        await session.revert(ids: [id], someMerge: merge),
+        done: 'Reverted $short',
+        nothing: 'There is nothing left of $short to revert',
       );
     });
   }

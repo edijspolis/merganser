@@ -23,6 +23,7 @@ import 'commit_sheet.dart';
 import 'dig.dart';
 import 'file_sheet.dart';
 import 'history.dart';
+import 'keys.dart';
 import 'online.dart';
 import 'partners.dart';
 import 'parts.dart';
@@ -283,6 +284,7 @@ class _FindState extends State<_Find> {
         _Item('Restart to use Merganser $v', 'Action', shell.restart, also: 'update upgrade new version')
       else if (shell.updates.found case final u?)
         _Item('Get Merganser ${u.version}', 'Action', () => showUpdate(context, shell), also: 'update upgrade new version'),
+      if (words.isNotEmpty) _Item('Look at all keys', 'F1', () => showKeys(context), also: 'keyboard shortcuts hotkeys help list'),
       if (words.isNotEmpty) _Item('Settings', 'Action', () => showSettings(context, shell), also: 'preferences options configure fetch background name email identity'),
       if (words.isNotEmpty)
         _Item(motion.still ? 'Let the water flow' : 'Still the water', 'Action', () {

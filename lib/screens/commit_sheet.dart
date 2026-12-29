@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Ink;
 
 import '../engine/api/types.dart';
@@ -15,14 +14,12 @@ import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'checks.dart';
+import 'commit_menu.dart';
 import 'parts.dart';
 import 'file_sheet.dart';
 import 'pictures.dart';
-import 'shelf.dart';
 import 'signature.dart';
 import 'tags.dart';
-import 'split.dart';
-import 'tidy.dart';
 
 /// How large the headings on paper are.
 double headingSize(BuildContext context) {
@@ -141,6 +138,8 @@ class _CommitSheetState extends State<CommitSheet> {
   }
 
   /// The file on screen, if the commit left it there.
+  CommitDeeds _deeds(CommitInfo c) => CommitDeeds(context, widget.shell, id: c.id, title: c.title, parents: c.parents.length, mine: c.mine, info: c, open: _openPath(c));
+
   String? _openPath(CommitInfo info) => info.files.where((f) => f.path == widget.desk.diff?.path && f.state != FileState.deleted).firstOrNull?.path;
 
   void _openFile(String path) {
@@ -304,8 +303,9 @@ class _CommitSheetState extends State<CommitSheet> {
                 PaperButton('This one is broken', solid: true, onTap: desk.busy != null ? null : () => desk.markHunt(info.id, HuntMark.broken)),
               ],
               if (hunt == null && !info.mine && info.parents.length < 2 && !info.cut)
-                PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info)),
-              if (hunt == null && info.mine && info.parents.isNotEmpty && !info.cut) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
+                PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info.id)),
+              if (hunt == null && info.mine && info.parents.isNotEmpty && !info.cut)
+                PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info.id, merge: info.parents.length > 1)),
               if (hunt == null && info.id == desk.state.head)
                 PaperButton('Amend', onTap: desk.busy != null ? null : desk.startAmending)
               else if (hunt == null && desk.state.loose.contains(info.id) && !desk.merging)
@@ -315,69 +315,12 @@ class _CommitSheetState extends State<CommitSheet> {
                   'Branch from here',
                   onTap: desk.busy != null ? null : () => widget.shell.askBranch(at: info.id, from: info.title),
                 ),
-              Builder(builder: (at) => PaperButton('More', onTap: () => showPaperMenu(at, _more(info), width: 320))),
+              Builder(builder: (at) => PaperButton('More', onTap: () => showPaperMenu(at, _deeds(info).rare, width: 320))),
             ],
           ),
         ),
       ],
     );
-  }
-
-  /// What else can be done with a commit, the rarer things. While something is under way, only what changes nothing.
-  List<MenuEntry> _more(CommitInfo info) {
-    final desk = widget.shell.desk!, shell = widget.shell, now = desk.hereVersion;
-    final free = desk.busy == null, calm = free && desk.hunt == null && !desk.merging, own = calm && desk.state.loose.contains(info.id);
-    return [
-      MenuEntry(
-        'Browse files',
-        note: 'All of them, as they were then',
-        onTap: () => showShelf(context, shell, info.id, info.title, open: _openPath(info)),
-      ),
-      if (own && info.files.isNotEmpty) MenuEntry('Split', note: 'Makes two commits out of it', onTap: () => showSplit(context, shell, info)),
-      if (own)
-        MenuEntry(
-          'Clean up',
-          note: 'Reorder, squash, reword or drop commits',
-          onTap: () => showTidy(context, shell, at: info.id),
-        ),
-      if (now != null)
-        MenuEntry(
-          'Compare',
-          note: info.id == now.id ? 'With another branch, a tag or a commit' : 'With where you are now',
-          onTap: () {
-            final it = Version.commit(info.id, info.title);
-            info.id == now.id ? shell.compare?.call(null, now) : (info.mine ? shell.compare?.call(it, now) : shell.compare?.call(now, it));
-          },
-        ),
-      if (free)
-        MenuEntry(
-          'Tag it',
-          note: 'Gives it a name, such as a version',
-          onTap: () => shell.askTag(at: info.id, from: info.title),
-        ),
-      MenuEntry(
-        'Copy hash',
-        note: info.short,
-        onTap: () {
-          Clipboard.setData(ClipboardData(text: info.id));
-          shell.say(Message('Copied ${info.short}'));
-        },
-      ),
-      if (info.parents.length < 2 && info.files.isNotEmpty)
-        MenuEntry(
-          'Save as a patch',
-          note: 'A file to send to someone',
-          onTap: () => shell.savePatch(desk, ids: [info.id], name: info.title),
-        ),
-      if (calm && now != null && info.mine && info.id != now.id)
-        MenuEntry(
-          'Find what broke since',
-          note: 'Tries the commits in between',
-          onTap: () => shell.askHunt(works: Version.commit(info.id, info.title), broken: now),
-        ),
-      if (calm && desk.state.branch != null && desk.state.head != null && info.id != desk.state.head)
-        MenuEntry('Move ${desk.hereName} here', note: 'The branch ends at this commit then', onTap: () => shell.askMove(info)),
-    ];
   }
 
   static String _exactly(int seconds) {

@@ -20,6 +20,7 @@ import '../model/words.dart';
 import 'branches.dart';
 import 'big.dart';
 import 'checks.dart';
+import 'commit_menu.dart';
 import 'hunt.dart';
 import 'parts.dart';
 import 'signature.dart';
@@ -54,7 +55,7 @@ class HistoryScreen extends StatelessWidget {
         // the newest commits are there at once, and the rest of the river follows
         FlowLine(on: !desk.state.complete, height: 3),
         Expanded(
-          child: RiverList(key: list, desk: desk, onBoth: (older, newer) => shell.compare?.call(older, newer)),
+          child: RiverList(key: list, shell: shell, desk: desk, onBoth: (older, newer) => shell.compare?.call(older, newer)),
         ),
       ],
     );
@@ -317,7 +318,8 @@ class _Pill extends StatelessWidget {
 
 /// The commits, newest on top, next to the river they float in.
 class RiverList extends StatefulWidget {
-  const RiverList({super.key, required this.desk, required this.onBoth});
+  const RiverList({super.key, required this.shell, required this.desk, required this.onBoth});
+  final Shell shell;
   final Desk desk;
 
   /// Two commits were picked, to be compared.
@@ -544,6 +546,10 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
     if (e is KeyUpEvent || desk.count == 0) return KeyEventResult.ignored;
     final more = HardwareKeyboard.instance.isShiftPressed, last = desk.count - 1;
     final at = (more && desk.several && desk.edge != null ? desk.rowOf(desk.edge!) : null) ?? desk.selectedRow ?? 0;
+    if (e.logicalKey == LogicalKeyboardKey.contextMenu || (e.logicalKey == LogicalKeyboardKey.f10 && more)) {
+      if (e is KeyDownEvent && desk.selectedRow != null) _menuByKey(at);
+      return KeyEventResult.handled;
+    }
     final page = max(1, (_scroll.position.viewportDimension / rowHeight).floor() - 1);
     final to = switch (e.logicalKey) {
       LogicalKeyboardKey.arrowDown => at + 1,
@@ -566,30 +572,17 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
     return KeyEventResult.handled;
   }
 
-  void _menu(BuildContext context, CommitRow c, Offset at) {
-    final now = desk.selectedRow, other = now != null && desk.selected != c.id, on = desk.several && desk.isPicked(c.id);
-    showPaperMenu(context, at: at, width: 300, [
-      if (other || on) MenuEntry(on ? 'Leave this one out' : 'Pick this one, too', note: on ? '' : 'To cherry-pick or revert them together', onTap: () => desk.togglePick(c.id)),
-      if (other && !desk.several) MenuEntry('Pick everything up to here', note: 'Or hold Shift and click', onTap: () => desk.pickUpTo(c.id)),
-      if (other && !desk.several)
-        MenuEntry(
-          'Compare with the selected one',
-          note: 'Or hold Ctrl and click',
-          onTap: () {
-            final [older, newer] = [
-              for (final r in desk.rowOf(c.id)! > now ? [c, desk.row(now)] : [desk.row(now), c]) Version.commit(r.id, r.summary),
-            ];
-            widget.onBoth(older, newer);
-          },
-        ),
-      MenuEntry(
-        'Copy the hash',
-        onTap: () {
-          Clipboard.setData(ClipboardData(text: c.id));
-          desk.say(Message('Copied ${c.id.substring(0, 7)}'));
-        },
-      ),
-    ]);
+  void _menu(CommitRow c, Offset at) => showCommitMenu(context, widget.shell, c, at, onBoth: widget.onBoth);
+
+  /// The same without a mouse, below the row.
+  void _menuByKey(int row) {
+    _reveal(row, barely: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || row >= desk.count) return;
+      final box = context.findRenderObject()! as RenderBox, y = _top + (row + 1) * rowHeight - _scroll.offset;
+      _menu(desk.row(row), box.localToGlobal(Offset(_lanes.gutter + 16, y.clamp(0, box.size.height))));
+    });
+    setState(() {});
   }
 
   Offset? _duckPlace() {
@@ -658,7 +651,7 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
                           lanes: _laneMove,
                           lanesNow: () => _lanes,
                           selected: desk.several ? desk.isPicked(desk.row(i).id) : i == selected,
-                          onMenu: (at) => _menu(context, desk.row(i), at),
+                          onMenu: (at) => _menu(desk.row(i), at),
                           ringed: i == selected && _focused && FocusManager.instance.highlightMode == FocusHighlightMode.traditional && _byKeys,
                           faded: !desk.matches(i) || desk.ruledOut(i),
                           mark: desk.markOf(desk.row(i).id),
