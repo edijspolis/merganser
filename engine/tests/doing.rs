@@ -645,18 +645,18 @@ fn clones_with_progress_and_cleans_up() {
     lab.sample();
     let server = format!("file://{}", lab.path("tidewatch-server.git").display());
     let mut steps = Vec::new();
-    let to = ops::clone(&server, &lab.path("new/place"), &Stop::default(), |p| steps.push(p)).unwrap();
+    let to = ops::clone(&server, &lab.path("new/place"), false, &Stop::default(), |p| steps.push(p)).unwrap();
     assert_eq!(to.file_name().unwrap(), "tidewatch-server");
     assert_eq!(Repo::open(&to).unwrap().snapshot(99).unwrap().branches.len(), 4);
     assert!(!steps.is_empty() && steps.windows(2).all(|w| w[0] <= w[1]), "{steps:?}");
-    assert!(ops::clone(&server, &lab.path("new/place"), &Stop::default(), quiet).unwrap_err().message.contains("already something"));
+    assert!(ops::clone(&server, &lab.path("new/place"), false, &Stop::default(), quiet).unwrap_err().message.contains("already something"));
     let bad = format!("file://{}", lab.path("nothing.git").display());
-    let f = ops::clone(&bad, &lab.path("new"), &Stop::default(), quiet).unwrap_err();
+    let f = ops::clone(&bad, &lab.path("new"), false, &Stop::default(), quiet).unwrap_err();
     assert_eq!(f.message, "There's no repository at that address, or you aren't allowed to see it.");
     assert!(!lab.path("new/nothing").exists());
     let stop = Stop::default();
     stop.stop();
-    assert_eq!(ops::clone(&server, &lab.path("stopped"), &stop, quiet).unwrap_err().kind, FaultKind::Stopped);
+    assert_eq!(ops::clone(&server, &lab.path("stopped"), false, &stop, quiet).unwrap_err().kind, FaultKind::Stopped);
     assert!(!lab.path("stopped/tidewatch-server").exists());
 }
 

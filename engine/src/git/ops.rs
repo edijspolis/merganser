@@ -9,8 +9,8 @@ use gix::ObjectId;
 use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
-use super::repo::{doing, Doing, Repo};
-use super::{branches, keys, lines, parts, patch, remotes, rewrite, stashes, tags, trees, Fault, FaultKind, Outcome};
+use super::repo::{cut_off, doing, Doing, Repo};
+use super::{away, branches, keys, lines, parts, patch, remotes, rewrite, stashes, tags, trees, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,6 +126,10 @@ pub fn switch(repo: &Repo, name: &str, remote_only: bool, stash_first: bool) -> 
         }
         return Err(fault);
     }
+    // whoever goes to a branch wants to see it, also after leaving it again
+    let mut seen = vec![format!("refs/{}/{name}", if remote_only { "remotes" } else { "heads" })];
+    seen.extend(repo.head(&repo.gix()?)?.branch.map(|b| format!("refs/heads/{b}")));
+    away::forget(repo, &seen);
     let detached = head.branch.is_none();
     Ok(Undo::Switch { to: head.branch.or(head.id.map(|id| id.to_string())).unwrap_or_default(), detached, stashed })
 }
@@ -143,6 +147,7 @@ pub fn new_branch(repo: &Repo, name: &str, at: Option<&str>) -> Outcome<Undo> {
             f
         }
     })?;
+    away::forget(repo, &[format!("refs/heads/{name}")]);
     let detached = head.branch.is_none();
     Ok(Undo::Switch { to: head.branch.or(head.id.map(|id| id.to_string())).unwrap_or_default(), detached, stashed: None })
 }
@@ -168,6 +173,11 @@ pub fn revert(repo: &Repo, ids: &[String], some_merge: bool) -> Outcome<Joined> 
 
 fn in_turn(repo: &Repo, name: &str, how: &[&str], ids: &[String]) -> Outcome<Joined> {
     repo.nothing_under_way()?;
+    let cut = cut_off(&repo.gix()?);
+    if ids.iter().any(|id| ObjectId::from_hex(id.as_bytes()).is_ok_and(|id| cut.contains(&id))) {
+        // to git it's the first commit ever, and undoing that means deleting every file
+        return Err(Fault::other("What came before this commit isn't on this computer, so nobody can tell what it changed. Get older commits first."));
+    }
     let before = repo.head_id()?;
     let ran = cli::run(git(&repo.root).arg(name).args(how).args(ids), None)?;
     let ran = past_empty(repo, name, ran)?;
@@ -227,6 +237,9 @@ pub fn unmerged(repo: &Repo) -> Outcome<bool> {
 pub(super) fn join(repo: &Repo, args: &[&str], what: &str) -> Outcome<Joined> {
     repo.nothing_under_way()?;
     let before = repo.head_id()?;
+    if !cut_off(&repo.gix()?).is_empty() && before.is_some() && !cli::run(look(&repo.root).args(["merge-base", "HEAD", what]), None)?.ok() {
+        return Err(Fault::other("The commit where the two parted isn't on this computer. Get older commits first."));
+    }
     let ran = cli::run(git(&repo.root).args(args).arg(what), None)?;
     joined(repo, before, ran)
 }
@@ -426,6 +439,7 @@ pub fn undo(repo: &Repo, step: &Undo, stop: &Stop) -> Outcome<()> {
         Undo::Untag { name, id } => tags::untag(repo, name, *id),
         Undo::Rename { name, to } => {
             cli::done(git(&repo.root).args(["branch", "-m", "--", name, to]), None)?;
+            away::follow(repo, name, to);
             Ok(())
         }
         Undo::Point { name, from, to } => {
@@ -599,8 +613,11 @@ pub fn clone_name(url: &str) -> Option<String> {
     (!bad).then(|| name.to_string())
 }
 
-/// Clones `url` into a new folder inside `parent`.
-pub fn clone(url: &str, parent: &Path, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<PathBuf> {
+/// How many commits of each branch a clone gets when only recent ones are asked for.
+pub const RECENT: u32 = 50;
+
+/// Clones `url` into a new folder inside `parent`. With `recent`, older history stays on the server.
+pub fn clone(url: &str, parent: &Path, recent: bool, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<PathBuf> {
     let url = url.trim();
     let name = clone_name(url).ok_or_else(|| Fault::other("That doesn't look like the address of a repository."))?;
     let to = parent.join(&name);
@@ -608,7 +625,11 @@ pub fn clone(url: &str, parent: &Path, stop: &Stop, mut step: impl FnMut(f64)) -
         return Err(Fault::other(format!("There is already something called {name} in {}.", parent.display())));
     }
     std::fs::create_dir_all(parent)?;
-    let ran = keys::talk(parent, &["clone", "--progress", "--", url, &name], stop, |s| {
+    // git would get one branch only, and with all of them also what every tag stands for, which is most of the history
+    let depth = format!("--depth={RECENT}");
+    let some = [depth.as_str(), "--no-single-branch", "--no-tags"];
+    let args: Vec<&str> = ["clone", "--progress"].into_iter().chain(some.into_iter().filter(|_| recent)).chain(["--", url, &name]).collect();
+    let ran = keys::talk(parent, &args, stop, |s| {
         if let Some(p) = progress(s) {
             step(p);
         }
@@ -618,7 +639,40 @@ pub fn clone(url: &str, parent: &Path, stop: &Stop, mut step: impl FnMut(f64)) -
         let _ = std::fs::remove_dir_all(&to);
         return Err(no_repository(fault));
     }
+    if recent {
+        // from now on, tags come along with their commits, and those that belong to these come now
+        cli::run(git(&to).args(["config", "--unset", "remote.origin.tagOpt"]), None)?;
+        if keys::talk(&to, &["fetch", "--quiet"], stop, |_| {}).is_err_and(|f| f.kind == FaultKind::Stopped) {
+            let _ = std::fs::remove_dir_all(&to);
+            return Err(Fault::new(FaultKind::Stopped, "Stopped."));
+        }
+    }
     Ok(to)
+}
+
+/// Gets older history that was left on the server: so many more commits of each branch, or with 0 all there are.
+pub fn older(repo: &Repo, more: u32, stop: &Stop, mut step: impl FnMut(f64)) -> Outcome<()> {
+    let start = cut_off(&repo.gix()?);
+    let mut names = remotes::names(&repo.gix()?);
+    names.sort_by_key(|n| n != "origin");
+    let how = if more == 0 { "--unshallow".into() } else { format!("--deepen={more}") };
+    let enough = |now: &Vec<ObjectId>| now.is_empty() || (more > 0 && *now != start);
+    let mut trouble = None;
+    for name in names {
+        // another server may have what is still missing
+        if enough(&cut_off(&repo.gix()?)) {
+            break;
+        }
+        match keys::talk(&repo.root, &["fetch", "--progress", &how, "--", &name], stop, |s| step(progress(s).unwrap_or(0.0))) {
+            Err(f) if f.kind == FaultKind::Stopped => return Err(f),
+            Err(f) => trouble = trouble.or(Some(no_repository(f))),
+            Ok(_) => {}
+        }
+    }
+    if enough(&cut_off(&repo.gix()?)) {
+        return Ok(());
+    }
+    Err(trouble.unwrap_or_else(|| Fault::other("The server has no older commits of these branches.")))
 }
 
 /// Says it plainly when there is nothing at an address.

@@ -122,7 +122,7 @@ class _CompareState extends State<_Compare> {
     } else if (same) {
       (title, about) = ('${from.name} and ${to.name}', 'These are the same commit.');
     } else if (every) {
-      final apart = met.base == null ? 'They have no commits in common. ' : '';
+      final apart = met.base == null ? (shell.desk!.state.shallow ? 'The commit where they parted isn\'t on this computer. ' : 'They have no commits in common. ') : '';
       (title, about) = ('Everything that differs between ${from.name} and ${to.name}', '${apart}Red lines are only in ${from.name}, green ones only in ${to.name}.');
     } else {
       final behind = met.leftCount > 0 ? ' ${plural(met.leftCount, 'commit')} that only ${from.name} has ${met.leftCount == 1 ? 'isn\'t' : 'aren\'t'} counted here.' : '';

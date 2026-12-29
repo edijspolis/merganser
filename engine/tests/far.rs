@@ -490,3 +490,30 @@ fn keeps_big_files_there() {
     assert_eq!(std::fs::read(far.there("tidewatch/a.bin")).unwrap().len(), 5000);
     assert_eq!(s.old_big().unwrap().count, 0);
 }
+
+#[test]
+fn gets_older_history_there() {
+    let far = Far::sample();
+    let whole = format!("file://{}", far.there("tidewatch").display());
+    run(&far.there(""), &["clone", "-q", "--depth=2", "--no-single-branch", &whole, "short"]);
+    std::fs::create_dir_all(far.here("short")).unwrap();
+    let s = far.open("short");
+    assert!(s.look(0).unwrap().state().shallow);
+    s.older(0).unwrap();
+    assert!(!s.look(0).unwrap().state().shallow);
+    assert!(!far.there("short/.git/shallow").exists());
+}
+
+#[test]
+fn hides_branches_there() {
+    let far = Far::sample();
+    let (s, near) = (far.open("tidewatch"), open_session(far.there("tidewatch").to_string_lossy().into_owned()).unwrap());
+    let before = all(&s, 0);
+    // colours go by the order in which branches turned up, so both have to see them all first
+    assert_eq!(all(&near, 0), before);
+    s.hide_branches(vec!["refs/heads/offline-tables".into()], true).unwrap();
+    assert!(s.look(0).unwrap().state().branches.iter().any(|b| b.away && b.name == "offline-tables"));
+    assert_eq!(all(&s, 0), all(&near, 0));
+    s.hide_branches(vec!["refs/heads/offline-tables".into()], false).unwrap();
+    assert_eq!(all(&s, 0), before);
+}

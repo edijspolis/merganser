@@ -42,7 +42,8 @@ class ChangesScreen extends StatefulWidget {
 }
 
 class _ChangesScreenState extends State<ChangesScreen> {
-  static const _tall = 68.0;
+  double get _tall => shell.settings.compact ? 38 : 68;
+  late double _wasTall = _tall;
   final _scroll = ScrollController(), _focus = FocusNode(), _list = GlobalKey();
   bool _focused = false;
 
@@ -57,6 +58,18 @@ class _ChangesScreenState extends State<ChangesScreen> {
     _scroll.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  /// Rows of another height leave the same file on top.
+  void _keepTop() {
+    final before = _wasTall, now = _wasTall = _tall;
+    if (before == now || !_scroll.hasClients) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_list.currentContext?.findRenderObject() case final RenderSliver list when mounted && _scroll.hasClients) {
+        final above = list.constraints.precedingScrollExtent, row = (_scroll.offset - above) / before;
+        if (row > 0) _scroll.jumpTo((above + row * now).clamp(0.0, _scroll.position.maxScrollExtent));
+      }
+    });
   }
 
   /// Scrolls just far enough to show a file.
@@ -124,6 +137,7 @@ class _ChangesScreenState extends State<ChangesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _keepTop();
     final changes = desk.changes;
     if (changes == null) {
       return const Padding(
@@ -323,6 +337,10 @@ class _More extends StatelessWidget {
             note: 'A file to send to someone',
             onTap: () => shell.savePatch(desk, name: '${desk.name} changes'),
           ),
+        if (desk.changes?.isNotEmpty ?? false)
+          shell.settings.compact
+              ? MenuEntry('Roomy rows', note: 'Two lines for each file', onTap: () => shell.showCompact(false))
+              : MenuEntry('Compact rows', note: 'One line for each file', onTap: () => shell.showCompact(true)),
         MenuEntry('Apply a patch', note: 'From a file that someone sent you', onTap: () => choosePatch(context, shell)),
         if (free) MenuEntry('Add a submodule', note: 'Another repository inside this one', onTap: shell.askAddPart),
       ]);
@@ -404,7 +422,8 @@ class _FileRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final f = change.file, on = f.path == desk.openChange, ticks = desk.ticksOf(change), folder = folderName(f.path);
-    final picked = desk.isFilePicked(f.path);
+    final picked = desk.isFilePicked(f.path), compact = shell.settings.compact;
+    final kind = change.older ? 'older than what belongs here' : _kind(f);
     void menu(Offset at) {
       if (picked) return unawaited(showPaperMenu(context, at: at, width: 320, _together(shell, desk)));
       // nobody should think that this is about the others, which are picked
@@ -481,24 +500,40 @@ class _FileRow extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                baseName(f.path),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Type.ui(size: 17, weight: FontWeight.w600, color: on ? Ink.ink : Ink.foam),
-                              ),
-                              Text(
-                                '${folder.isEmpty ? '' : '$folder, '}${change.older ? 'older than what belongs here' : _kind(f)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Type.ui(size: 14, color: on ? Ink.dim : Ink.mist),
-                              ),
-                            ],
-                          ),
+                          child: compact
+                              ? Text.rich(
+                                  // most files are edited ones, and the folder is what can be cut off
+                                  TextSpan(
+                                    text: baseName(f.path),
+                                    children: [
+                                      TextSpan(
+                                        text: '   ${[if (change.older || f.state != FileState.edited) kind, if (folder.isNotEmpty) folder].join(', ')}',
+                                        style: Type.ui(size: 14, color: on ? Ink.dim : Ink.mist),
+                                      ),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Type.ui(size: 16, weight: FontWeight.w600, color: on ? Ink.ink : Ink.foam),
+                                )
+                              : Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      baseName(f.path),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Type.ui(size: 17, weight: FontWeight.w600, color: on ? Ink.ink : Ink.foam),
+                                    ),
+                                    Text(
+                                      '${folder.isEmpty ? '' : '$folder, '}$kind',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Type.ui(size: 14, color: on ? Ink.dim : Ink.mist),
+                                    ),
+                                  ],
+                                ),
                         ),
                         ...counts(f, size: 14, onWater: !on, weight: FontWeight.w600).expand((w) => [const SizedBox(width: 12), w]),
                       ],

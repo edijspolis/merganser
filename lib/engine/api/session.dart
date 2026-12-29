@@ -266,6 +266,9 @@ abstract class Session implements RustOpaqueInterface {
   /// The branch and the commit you're on. Much quicker than a look at everything.
   Future<(String?, String?)> here();
 
+  /// Leaves branches out of the river, or brings them back. They go by their full names, such as `refs/heads/fix`.
+  Future<void> hideBranches({required List<String> names, required bool away});
+
   /// Where the search for a broken commit stands, if there is one.
   Future<HuntInfo?> hunt({required Look look});
 
@@ -322,6 +325,9 @@ abstract class Session implements RustOpaqueInterface {
 
   /// Finds out what [`Session::clear_big`] would delete.
   Future<BigOld> oldBig();
+
+  /// Gets older history that was left on the server: so many more commits of each branch, or with 0 all there are.
+  Future<void> older({required int more});
 
   /// The repositories inside this one and how they are.
   Future<List<PartInfo>> parts();

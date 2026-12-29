@@ -210,28 +210,50 @@ class _Clone extends StatelessWidget {
                     ),
                   ),
                 )
-              : Align(
-                  alignment: Alignment.centerLeft,
-                  child: Tap(
-                    onTap: shell.chooseCloneInto,
-                    radius: 10,
-                    tip: 'Choose another folder',
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          const TextSpan(text: 'Into '),
-                          TextSpan(
-                            text: into,
-                            style: const TextStyle(decoration: TextDecoration.underline, decorationColor: Ink.fieldLine, color: Ink.calm),
+              : Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Tap(
+                          onTap: shell.chooseCloneInto,
+                          radius: 10,
+                          tip: 'Choose another folder',
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                const TextSpan(text: 'Into '),
+                                TextSpan(
+                                  text: into,
+                                  style: const TextStyle(decoration: TextDecoration.underline, decorationColor: Ink.fieldLine, color: Ink.calm),
+                                ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Type.ui(size: 15, color: Ink.haze),
                           ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Tap(
+                      onTap: () => shell.cloneOnlyRecent(!shell.settings.cloneRecent),
+                      radius: 10,
+                      selected: shell.settings.cloneRecent,
+                      tip: 'Much quicker with a big repository. You can get the rest at any time.',
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 10,
+                        children: [
+                          TickBox(on: shell.settings.cloneRecent, onPaper: false),
+                          Text('Only recent history', style: Type.ui(size: 15, color: Ink.calm)),
                         ],
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Type.ui(size: 15, color: Ink.haze),
                     ),
-                  ),
+                  ],
                 ),
         ),
       ],

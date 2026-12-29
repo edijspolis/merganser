@@ -111,7 +111,16 @@ class _CommitSheetState extends State<CommitSheet> {
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(40, 12, 40, 0),
                   sliver: SliverToBoxAdapter(
-                    child: Text(info.parents.length > 1 ? 'This merge changed nothing by itself.' : 'This commit changes no files.', style: Type.ui(color: Ink.dim)),
+                    child: info.cut
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 14,
+                            children: [
+                              Text('What came before this commit isn\'t on this computer, so nobody can tell what it changed.', style: Type.ui(color: Ink.dim)),
+                              if (desk.state.remote != null) PaperButton('Get older commits', onTap: desk.busy != null ? null : () => desk.getOlder(Desk.someOlder)),
+                            ],
+                          )
+                        : Text(info.parents.length > 1 ? 'This merge changed nothing by itself.' : 'This commit changes no files.', style: Type.ui(color: Ink.dim)),
                   ),
                 ),
               if (files.where((f) => f.path == diff?.path).firstOrNull case final f?) SliverToBoxAdapter(child: _fileBar(context, info, f)),
@@ -294,8 +303,9 @@ class _CommitSheetState extends State<CommitSheet> {
                 PaperButton('This one works', solid: true, onTap: desk.busy != null ? null : () => desk.markHunt(info.id, HuntMark.works)),
                 PaperButton('This one is broken', solid: true, onTap: desk.busy != null ? null : () => desk.markHunt(info.id, HuntMark.broken)),
               ],
-              if (hunt == null && !info.mine && info.parents.length < 2) PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info)),
-              if (hunt == null && info.mine && info.parents.isNotEmpty) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
+              if (hunt == null && !info.mine && info.parents.length < 2 && !info.cut)
+                PaperButton('Cherry-pick onto ${desk.hereName}', solid: true, onTap: desk.busy != null ? null : () => desk.cherryPick(info)),
+              if (hunt == null && info.mine && info.parents.isNotEmpty && !info.cut) PaperButton('Revert', solid: true, onTap: desk.busy != null ? null : () => desk.revert(info)),
               if (hunt == null && info.id == desk.state.head)
                 PaperButton('Amend', onTap: desk.busy != null ? null : desk.startAmending)
               else if (hunt == null && desk.state.loose.contains(info.id) && !desk.merging)

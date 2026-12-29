@@ -203,4 +203,44 @@ void main() {
     expect(lab.desk.severalFiles, isFalse);
     await lab.close();
   });
+
+  testWidgets('compact rows show more files, and everything still works', (t) async {
+    final lab = await open(t, more: 40);
+    final all = paths(lab);
+    // the names are in one text with the folders
+    Finder row(String path) => find.textContaining(path.split('/').last).hitTestable();
+    int seen() => all.where((p) => p.startsWith('gulls/') && row(p).evaluate().isNotEmpty).length;
+    await key(lab, LogicalKeyboardKey.home);
+    await lab.shot('files-roomy');
+    final before = seen();
+    await lab.tap(find.bySemanticsLabel('More').first);
+    await lab.tap('Compact rows');
+    await lab.shot('files-compact');
+    expect(seen(), greaterThan(before * 3 ~/ 2));
+    expect(lab.shell.settings.compact, isTrue);
+    // clicking, picking, ticking and walking go by the new height
+    await lab.tap(row(all[2]));
+    expect(lab.desk.openChange, all[2]);
+    await key(lab, LogicalKeyboardKey.arrowDown, shift: true);
+    expect(picked(lab), all.sublist(2, 4));
+    await lab.shot('files-compact-picked');
+    await key(lab, LogicalKeyboardKey.escape);
+    final on = lab.desk.ticksOf(change(lab, all[5])).on;
+    await lab.tap(find.bySemanticsLabel('Include ${all[5]} in the commit'));
+    expect(lab.desk.ticksOf(change(lab, all[5])).on, !on);
+    await key(lab, LogicalKeyboardKey.end);
+    expect(row(all.last), findsWidgets);
+    await lab.shot('files-compact-end');
+    // the same file stays on top with either height
+    final list = Scrollable.of(t.element(find.bySemanticsLabel('Include ${all.last} in the commit')));
+    list.position.jumpTo(38 * 10);
+    await lab.rest();
+    lab.shell.showCompact(false);
+    await lab.rest();
+    expect(list.position.pixels, 68 * 10);
+    lab.shell.showCompact(true);
+    await lab.rest();
+    expect(list.position.pixels, 38 * 10);
+    await lab.close();
+  });
 }

@@ -101,7 +101,7 @@ void main() {
     await lab.refresh();
     showBig(lab.t.element(find.byType(BranchPills)), lab.shell);
     await lab.rest();
-    expect(find.text('293 KB, not downloaded'), findsOneWidget);
+    await lab.until(() => find.text('293 KB, not downloaded').evaluate().isNotEmpty, 'the list of big files');
     await lab.shot('big-small');
     lab.shell.hush();
     await lab.tap('Clear old copies');

@@ -316,8 +316,11 @@ class BranchInfo {
   /// The main branch has everything that is in this one.
   final bool merged;
 
-  /// Too old to be drawn, so nothing is known about its commits.
+  /// Too old to be drawn or put away, so nothing is known about its commits.
   final bool hidden;
+
+  /// You put it away, so it isn't drawn.
+  final bool away;
 
   /// Another folder of this repository where it is open.
   final String? elsewhere;
@@ -342,6 +345,7 @@ class BranchInfo {
     required this.fresh,
     required this.merged,
     required this.hidden,
+    required this.away,
     this.elsewhere,
     this.server,
   });
@@ -364,6 +368,7 @@ class BranchInfo {
       fresh.hashCode ^
       merged.hashCode ^
       hidden.hashCode ^
+      away.hashCode ^
       elsewhere.hashCode ^
       server.hashCode;
 
@@ -388,6 +393,7 @@ class BranchInfo {
           fresh == other.fresh &&
           merged == other.merged &&
           hidden == other.hidden &&
+          away == other.away &&
           elsewhere == other.elsewhere &&
           server == other.server;
 }
@@ -599,6 +605,9 @@ class CommitInfo {
   final bool mine;
   final List<FileInfo> files;
 
+  /// What came before isn't on this computer, so nobody knows what it changed.
+  final bool cut;
+
   const CommitInfo({
     required this.id,
     required this.short,
@@ -612,6 +621,7 @@ class CommitInfo {
     required this.parents,
     required this.mine,
     required this.files,
+    required this.cut,
   });
 
   @override
@@ -627,7 +637,8 @@ class CommitInfo {
       signed.hashCode ^
       parents.hashCode ^
       mine.hashCode ^
-      files.hashCode;
+      files.hashCode ^
+      cut.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -645,7 +656,8 @@ class CommitInfo {
           signed == other.signed &&
           parents == other.parents &&
           mine == other.mine &&
-          files == other.files;
+          files == other.files &&
+          cut == other.cut;
 }
 
 class CommitRow {
@@ -2062,6 +2074,9 @@ class RepoState {
   /// Big files are kept in LFS.
   final bool big;
 
+  /// Only the newer part of the history is on this computer.
+  final bool shallow;
+
   const RepoState({
     this.branch,
     this.head,
@@ -2079,6 +2094,7 @@ class RepoState {
     required this.widest,
     required this.parts,
     required this.big,
+    required this.shallow,
   });
 
   @override
@@ -2098,7 +2114,8 @@ class RepoState {
       complete.hashCode ^
       widest.hashCode ^
       parts.hashCode ^
-      big.hashCode;
+      big.hashCode ^
+      shallow.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2120,7 +2137,8 @@ class RepoState {
           complete == other.complete &&
           widest == other.widest &&
           parts == other.parts &&
-          big == other.big;
+          big == other.big &&
+          shallow == other.shallow;
 }
 
 class ServerTag {

@@ -13,7 +13,7 @@ use super::cli::{self, look};
 use super::fault::unreadable;
 use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
 use super::history::{History, Known, Mark, MarkKind};
-use super::remotes;
+use super::{away, remotes};
 use super::stashes::{self, Stash};
 use super::{Fault, FaultKind, Outcome};
 
@@ -26,7 +26,8 @@ pub struct Repo {
     pub common_dir: PathBuf,
     /// A branch keeps its colour for as long as the repository is open.
     colors: Mutex<HashMap<String, u8>>,
-    last: Mutex<Option<Arc<History>>>,
+    /// The last look, and where the history on this computer was cut off then.
+    last: Mutex<Option<(Arc<History>, Vec<ObjectId>)>>,
     known: Known,
     /// Someone has asked for the changed files.
     asked: AtomicBool,
@@ -62,8 +63,10 @@ pub struct Branch {
     pub fresh: u32,
     /// The main branch has everything that is in this one.
     pub merged: bool,
-    /// Too old to be drawn, so nothing is known about its commits.
+    /// Too old to be drawn or put away, so nothing is known about its commits.
     pub hidden: bool,
+    /// Someone put it away, so it isn't drawn.
+    pub away: bool,
     /// Another folder of this repository where it is open.
     pub elsewhere: Option<String>,
     /// The branch on the server that can go when this one goes, because nothing else needs it.
@@ -96,6 +99,8 @@ pub struct Snapshot {
     pub parts: bool,
     /// Big files are kept in LFS.
     pub big: bool,
+    /// Only the newer part of the history is on this computer.
+    pub shallow: bool,
     /// Changes put aside, newest first.
     pub stashes: Vec<Stash>,
     /// Branches too old to be drawn.
@@ -174,7 +179,7 @@ impl Repo {
         // what the other folders have open
         let others = std::fs::read_dir(self.common_dir.join("worktrees")).into_iter().flatten().flatten();
         others.for_each(|e| stamp(&e.path().join("HEAD")));
-        ["packed-refs", "config", "logs/refs/stash"].iter().for_each(|n| stamp(&self.common_dir.join(n)));
+        ["packed-refs", "config", "logs/refs/stash", "shallow", away::FILE].iter().for_each(|n| stamp(&self.common_dir.join(n)));
         let mut todo = vec![self.common_dir.join("refs")];
         while let Some(dir) = todo.pop() {
             for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -238,11 +243,33 @@ impl Repo {
         let is_here = |t: &Tip| !t.remote && head.branch.as_deref() == Some(t.name.as_str());
         tips.sort_by_key(|t| (!is_here(t), !(is_main(t) && !t.remote), t.remote, std::cmp::Reverse(t.time)));
 
+        // the branch you're on and the main one are always there, and the remote side of a branch goes where that one goes
+        let listed = away::read(self);
+        let own_up = head.branch.as_ref().and_then(|b| ups.get(b));
+        let asked = |t: &Tip| listed.contains(&format!("refs/{}/{}", if t.remote { "remotes" } else { "heads" }, t.name));
+        let (mut kept_ups, mut gone_names) = (HashSet::new(), HashSet::new());
+        if !listed.is_empty() {
+            for t in tips.iter().filter(|t| !t.remote) {
+                if asked(t) && !is_here(t) && !is_main(t) {
+                    gone_names.insert(t.name.clone());
+                } else {
+                    kept_ups.extend(ups.get(&t.name).cloned());
+                }
+            }
+        }
+        let gone_ups: HashSet<String> = gone_names.iter().filter_map(|n| ups.get(n)).cloned().collect();
+        let away = |t: &Tip| {
+            if !t.remote {
+                return gone_names.contains(&t.name);
+            }
+            !is_main(t) && own_up != Some(&t.name) && !kept_ups.contains(&t.name) && (asked(t) || gone_ups.contains(&t.name) || gone_names.contains(&bare(&t.name)))
+        };
+
         // your branch, the main one and their remote sides always count as recent
-        let mut by_age: Vec<i64> = tips.iter().map(|t| t.time).collect();
+        let mut by_age: Vec<i64> = tips.iter().filter(|t| !away(t)).map(|t| t.time).collect();
         by_age.sort_unstable_by_key(|t| std::cmp::Reverse(*t));
         let oldest = by_age.get(MOST_TIPS).copied().unwrap_or(i64::MIN);
-        let keep = |t: &Tip| t.time > oldest || oldest == i64::MIN || is_here(t) || is_main(t) || head.branch.as_ref().and_then(|b| ups.get(b)) == Some(&t.name);
+        let keep = |t: &Tip| !away(t) && (t.time > oldest || oldest == i64::MIN || is_here(t) || is_main(t) || own_up == Some(&t.name));
         let (shown, hidden): (Vec<&Tip>, Vec<&Tip>) = tips.iter().partition(|t| keep(t));
 
         let color_of = {
@@ -267,9 +294,10 @@ impl Repo {
             move |t: &Tip| colors.get(&if t.remote { bare(&t.name) } else { t.name.clone() }).copied().unwrap_or(OWN_COLOR + 1)
         };
 
-        let before = self.last.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let shallow = repo.shallow_commits().ok().flatten();
-        let cached = if shallow.is_none() { repo.commit_graph_if_enabled().ok().flatten() } else { None };
+        let shallow = cut_off(&repo);
+        // where the history was cut off, commits had no parents, and by now they may have
+        let before = self.last.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|l| l.1 == shallow).map(|l| l.0);
+        let cached = if shallow.is_empty() { repo.commit_graph_if_enabled().ok().flatten() } else { None };
         let starts = head.id.into_iter().chain(shown.iter().map(|t| t.id));
         let mut graph = Graph::walk(starts, limit, before.as_deref().map(|h| &h.graph), |id| -> Outcome<(i64, Vec<ObjectId>)> {
             if let Some(c) = cached.as_ref().and_then(|g| g.commit_by_id(id)) {
@@ -280,7 +308,7 @@ impl Repo {
             }
             let commit = repo.find_commit(*id).map_err(unreadable)?;
             let time = commit.time().map(|t| t.seconds).unwrap_or_default();
-            let cut = shallow.as_ref().is_some_and(|s| s.contains(id));
+            let cut = shallow.contains(id);
             Ok((time, if cut { Vec::new() } else { commit.parent_ids().map(|p| p.detach()).collect() }))
         })?;
 
@@ -328,7 +356,9 @@ impl Repo {
             // the parent may not be loaded yet
             let next = |row: &u32| graph.parents(*row).first().copied().filter(|r| (*r as usize) < graph.len());
             let own = std::iter::successors(Some(here), next).take_while(|r| !there.get(*r) && graph.parents(*r).len() < 2);
-            own.take(super::tidy::MOST).map(|r| graph.ids[r as usize]).collect()
+            let own: Vec<ObjectId> = own.take(super::tidy::MOST).map(|r| graph.ids[r as usize]).collect();
+            let undrawn = tips.iter().filter(|t| t.remote && row_of(&t.name).is_none()).map(|t| (t.id, t.time));
+            unshared(&repo, own, undrawn)
         });
         let mut branches = Vec::new();
         let open = super::trees::elsewhere(self);
@@ -339,7 +369,9 @@ impl Repo {
                 mark(&t.id, &t.name, if t.remote { MarkKind::Remote } else { MarkKind::Local }, color_of(t));
             }
             let row = graph.row(&t.id);
-            if tracked || (t.remote && own.contains(bare(&t.name).as_str()) && !brings_news(&bare(&t.name), row)) {
+            // one that was put away by itself stays on the list, or it could never come back
+            let alone = t.remote && asked(t) && away(t);
+            if tracked || (t.remote && !alone && own.contains(bare(&t.name).as_str()) && !brings_news(&bare(&t.name), row)) {
                 continue;
             }
             let (mut ahead, mut behind, mut rewritten) = (0, 0, false);
@@ -371,6 +403,7 @@ impl Repo {
                 fresh: row.map_or(0, |r| graph.count_beyond(r, &mine)),
                 merged: !is_main(t) && row.is_some_and(|r| done.get(r)),
                 hidden: !drawn && row.is_none(),
+                away: away(t),
                 elsewhere: open.get(&t.name).filter(|_| !t.remote).cloned(),
                 server: if t.remote { Some(t.name.clone()) } else { up.cloned() }
                     .filter(|s| main.as_ref() != Some(&bare(s)) && !is_main(t) && followers.get(s.as_str()).is_none_or(|n| *n == 1)),
@@ -380,10 +413,11 @@ impl Repo {
 
         let you = cli::lent(&self.root).map(|(_, email)| email).or_else(|| repo.config_snapshot().string("user.email").map(|e| e.to_str_lossy().into_owned())).map(|e| e.to_lowercase());
         let history = Arc::new(History::new(Some(repo.clone().into_sync()), graph, marks, mine, head_row, you, self.known.clone()));
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(history.clone());
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((history.clone(), shallow.clone()));
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
-        Ok(Snapshot { head, branches, remote, remotes, loose, doing: doing(&repo), parts: super::parts::any(self), big: super::big::any(self), stashes: stashes::list(self, &repo), hidden: hidden.iter().filter(|t| !t.remote).count() as u32, tags: tags.len() as u32, history })
+        let old = hidden.iter().filter(|t| !t.remote && !away(t)).count() as u32;
+        Ok(Snapshot { head, branches, remote, remotes, loose, doing: doing(&repo), parts: super::parts::any(self), big: super::big::any(self), shallow: !shallow.is_empty(), stashes: stashes::list(self, &repo), hidden: old, tags: tags.len() as u32, history })
     }
 
     /// The commits that were amended on a branch, as they were before, and where it was right before each rebase.
@@ -412,6 +446,11 @@ impl Repo {
     }
 }
 
+/// The commits whose parents were left out, because only the newer part of the history was asked for.
+pub fn cut_off(repo: &gix::Repository) -> Vec<ObjectId> {
+    repo.shallow_commits().ok().flatten().map(|all| all.iter().copied().collect()).unwrap_or_default()
+}
+
 pub fn doing(repo: &gix::Repository) -> Option<Doing> {
     use gix::state::InProgress::*;
     Some(match repo.state()? {
@@ -423,6 +462,27 @@ pub fn doing(repo: &gix::Repository) -> Option<Doing> {
         Bisect => Doing::Bisect,
         _ => Doing::Other,
     })
+}
+
+/// Of the newest commits of a branch, newest first, those that none of these other tips has.
+fn unshared(repo: &gix::Repository, mut own: Vec<ObjectId>, tips: impl Iterator<Item = (ObjectId, i64)>) -> Vec<ObjectId> {
+    let Some(since) = own.last().and_then(|id| repo.find_commit(*id).ok()?.time().ok()).map(|t| t.seconds) else { return own };
+    let tips: Vec<ObjectId> = tips.filter(|t| t.1 >= since).map(|t| t.0).collect();
+    if tips.is_empty() {
+        return own;
+    }
+    let newest_first = gix::revision::walk::Sorting::ByCommitTimeCutoff { order: Default::default(), seconds: since };
+    let Ok(walk) = repo.rev_walk(tips).sorting(newest_first).all() else { return own };
+    for c in walk.map_while(Result::ok) {
+        // whoever has a commit has those before it, too
+        if let Some(i) = own.iter().position(|id| *id == c.id) {
+            own.truncate(i);
+        }
+        if own.is_empty() {
+            break;
+        }
+    }
+    own
 }
 
 /// Whether a commit was part of what these older versions of a branch held.

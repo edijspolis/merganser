@@ -61,6 +61,7 @@ calls! {
         delete_branch(name: String) -> u32;
         delete_branches(doomed: Vec<DoomedBranch>) -> DeletedInfo;
         rename_branch(name: String, to: String) -> u32;
+        hide_branches(names: Vec<String>, away: bool) -> ();
         pull_branch(name: String) -> Option<u32>;
         push_branch(name: String) -> String;
         peek_request(from: String, theirs: String, into: String, base: String) -> Ends;
@@ -132,6 +133,7 @@ calls! {
         discard_lines(file: FileInfo, lines: Vec<u32>, stamp: i64) -> u32;
         undo(step: u32) -> ();
         fetch() -> ();
+        older(more: u32) -> ();
         fetch_quietly() -> ();
         pull() -> JoinResult;
         push() -> String;

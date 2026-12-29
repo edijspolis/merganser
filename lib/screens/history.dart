@@ -122,7 +122,12 @@ class BranchPills extends StatelessWidget {
       // without a branch, the commit you're on takes the place of its pill
       final loose = desk.state.branch == null && desk.state.head != null;
       final first = loose ? 15 + _wide(desk.hereName, _name, scaler) + 9 + _wide('no branch', _note, scaler) + 15 : 0.0;
-      final branches = desk.state.branches, lines = <List<Widget>>[[]];
+      final branches = [
+            for (final b in desk.state.branches)
+              if (!b.away) b,
+          ],
+          away = desk.away.length,
+          lines = <List<Widget>>[[]];
       var used = 0.0, shown = 0;
       void put(Widget pill, double wide) {
         if (lines.last.isNotEmpty && used + _gap + wide > room) {
@@ -174,19 +179,21 @@ class BranchPills extends StatelessWidget {
           30 + _wide('$rest more', _name, scaler),
         );
       }
-      if (rest == 0 && branches.length > 1 && used + _gap + 32 + _wide('All', _name, scaler) + _gap + 44 <= room) {
+      // the ones you hid are only a click away, too
+      final all = away > 0 ? '$away hidden' : 'All';
+      if (rest == 0 && (branches.length > 1 || away > 0) && used + _gap + 32 + _wide(all, _name, scaler) + _gap + 44 <= room) {
         put(
           Tap(
             key: const ValueKey('all'),
             onTap: () => showBranches(context, shell, list),
-            label: 'All branches',
+            label: away > 0 ? 'All branches, $all' : 'All branches',
             tip: 'All branches (Ctrl+B)',
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 15),
             center: true,
-            child: Text('All', style: _name.copyWith(color: Ink.calm)),
+            child: Text(all, style: _name.copyWith(color: Ink.calm)),
           ),
-          30 + _wide('All', _name, scaler),
+          30 + _wide(all, _name, scaler),
         );
       }
       // there are other ways to start a branch, so it only shows up where it fits
@@ -334,9 +341,8 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
   String? _head;
   String _hitsFor = '';
 
-  /// The topmost row on screen, which holds still while others come in above it.
-  String? _anchor;
-  int _anchorRow = 0;
+  /// The rows on screen. The topmost of them that is still there holds still while others come and go above it.
+  var _anchors = const <(String, int)>[];
 
   /// Where the duck comes from and goes to, as rows and lanes.
   (double, int) _duckFrom = (0, 0), _duckTo = (0, 0);
@@ -418,8 +424,7 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
   void _scrolled() {
     if (desk.count == 0) return;
     final (first, last) = _visible;
-    _anchorRow = first.clamp(0, desk.count - 1);
-    _anchor = desk.row(_anchorRow).id;
+    _anchors = [for (var r = first.clamp(0, desk.count - 1); r < desk.count && (r == 0 || r < last); r++) (desk.row(r).id, r)];
     final need = Lanes.stepped(_widest(first - 2, last + 2));
     if (need == _lanesTo) return;
     // the river gets wider at once, and narrower when the scrolling is over
@@ -449,7 +454,7 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
     var grows = false;
     if (_seen != desk.growth.look) {
       _seen = desk.growth.look;
-      final now = _anchor == null ? null : desk.rowOf(_anchor!), more = now == null ? 0 : now - _anchorRow;
+      final more = _anchors.map((a) => (now: desk.rowOf(a.$1), before: a.$2)).where((a) => a.now != null).map((a) => a.now! - a.before).firstOrNull ?? 0;
       if (more != 0 && _scroll.hasClients) {
         final atTop = _scroll.offset < rowHeight / 2;
         if (!atTop) {
@@ -613,7 +618,7 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
           children: [
             RepaintBoundary(
               child: CustomPaint(
-                painter: RiverPainter(offset: _offset, lanes: () => _lanes, count: desk.count, rowOf: desk.row, own: own, ends: state.complete, moves: _moves),
+                painter: RiverPainter(offset: _offset, lanes: () => _lanes, count: desk.count, rowOf: desk.row, own: own, ends: state.complete && !state.shallow, moves: _moves),
               ),
             ),
             RepaintBoundary(
@@ -625,7 +630,7 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
                   count: desk.count,
                   rowOf: desk.row,
                   own: own,
-                  ends: state.complete,
+                  ends: state.complete && !state.shallow,
                   moves: Listenable.merge([_moves, motion]),
                 ),
               ),
@@ -692,9 +697,51 @@ class RiverListState extends State<RiverList> with TickerProviderStateMixin {
   /// The last commit was picked with the keyboard, which gets a ring around it.
   bool _byKeys = true;
 
+  /// Where a clone stops that got only the recent part of the history.
+  Widget _cut() {
+    final from = desk.state.remote, free = desk.busy == null;
+    Widget button(String text, int more) => Tap(
+      onTap: free ? () => desk.getOlder(more) : null,
+      color: Ink.pill,
+      height: 40,
+      center: true,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Text(
+        text,
+        style: Type.ui(
+          size: 15,
+          weight: FontWeight.w600,
+          color: Ink.foam.withValues(alpha: free ? 1 : .5),
+        ),
+      ),
+    );
+    return Row(
+      spacing: 8,
+      children: [
+        Flexible(
+          child: Text(
+            from == null ? 'Older commits aren\'t on this computer' : 'Older ones are on $from',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Type.ui(size: 14, color: Ink.haze),
+          ),
+        ),
+        if (from != null) ...[button('Get ${Desk.someOlder} more', Desk.someOlder), button('Get all', 0)],
+      ],
+    );
+  }
+
   Widget _end() {
-    final hidden = desk.state.hidden;
-    final text = !desk.state.complete ? 'Reading the rest' : (hidden > 0 ? 'The first commit. ${plural(hidden, 'old branch')} ${hidden == 1 ? 'isn\'t' : 'aren\'t'} drawn.' : 'The first commit');
+    if (desk.state.complete && desk.state.shallow) {
+      return ListenableBuilder(
+        listenable: _laneMove,
+        builder: (_, child) => Padding(padding: EdgeInsets.fromLTRB(_lanes.gutter + 16, 8, 16, 0), child: child),
+        child: _cut(),
+      );
+    }
+    final old = desk.state.hidden, away = desk.away.length;
+    final missing = [if (away > 0) plural(away, 'hidden branch'), if (old > 0) plural(old, 'old branch')].join(' and ');
+    final text = !desk.state.complete ? 'Reading the rest' : (missing.isEmpty ? 'The first commit' : 'The first commit. $missing ${old + away == 1 ? 'isn\'t' : 'aren\'t'} drawn.');
     return ListenableBuilder(
       listenable: _laneMove,
       builder: (_, _) => Padding(

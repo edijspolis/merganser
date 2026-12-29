@@ -10,7 +10,7 @@ use gix::ObjectId;
 use super::types::*;
 use crate::far::link::{self, Far, Seen, Snag};
 use crate::far::wire::Nudge;
-use crate::git::{been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, patch, remotes, repo::Repo, repo::Snapshot, rewrite, shelf, signs, stashes, status, tags, tidy, told, trees, Fault, FaultKind};
+use crate::git::{away, been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, patch, remotes, repo::Repo, repo::Snapshot, rewrite, shelf, signs, stashes, status, tags, tidy, told, trees, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -95,6 +95,7 @@ impl Look {
             widest: self.history.graph.widest as u32,
             parts: s.parts,
             big: s.big,
+            shallow: s.shallow,
         }
     }
 
@@ -514,6 +515,15 @@ impl Session {
         }
         let _turn = self.turn();
         Ok(self.remember(branches::rename(&self.repo, &name, &to)?))
+    }
+
+    /// Leaves branches out of the river, or brings them back. They go by their full names, such as `refs/heads/fix`.
+    pub fn hide_branches(&self, names: Vec<String>, away: bool) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.hide_branches(names, away);
+        }
+        let _turn = self.turn();
+        Ok(away::put(&self.repo, &names, away)?)
     }
 
     /// Brings a branch you're not on up to date. Nothing comes back when there was nothing new.
@@ -1283,6 +1293,16 @@ impl Session {
         let _turn = self.turn();
         let stop = self.fresh_stop();
         Ok(ops::fetch(&self.repo, &stop, |p| self.step(p))?)
+    }
+
+    /// Gets older history that was left on the server: so many more commits of each branch, or with 0 all there are.
+    pub fn older(&self, more: u32) -> Result<(), Problem> {
+        if let Some(far) = &self.far {
+            return far.older(more);
+        }
+        let _turn = self.turn();
+        let stop = self.fresh_stop();
+        Ok(ops::older(&self.repo, more, &stop, |p| self.step(p))?)
     }
 
     /// Fetches without getting in the way of anything: other work goes on, and whatever else talks to a server stops

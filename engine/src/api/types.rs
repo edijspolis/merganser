@@ -167,8 +167,10 @@ pub struct BranchInfo {
     pub fresh: u32,
     /// The main branch has everything that is in this one.
     pub merged: bool,
-    /// Too old to be drawn, so nothing is known about its commits.
+    /// Too old to be drawn or put away, so nothing is known about its commits.
     pub hidden: bool,
+    /// You put it away, so it isn't drawn.
+    pub away: bool,
     /// Another folder of this repository where it is open.
     pub elsewhere: Option<String>,
     /// The branch on the server that can go when this one goes, because nothing else needs it.
@@ -194,6 +196,7 @@ impl From<&repo::Branch> for BranchInfo {
             fresh: b.fresh,
             merged: b.merged,
             hidden: b.hidden,
+            away: b.away,
             elsewhere: b.elsewhere.clone(),
             server: b.server.clone(),
         }
@@ -576,6 +579,8 @@ pub struct RepoState {
     pub parts: bool,
     /// Big files are kept in LFS.
     pub big: bool,
+    /// Only the newer part of the history is on this computer.
+    pub shallow: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -714,6 +719,8 @@ pub struct CommitInfo {
     pub parents: Vec<String>,
     pub mine: bool,
     pub files: Vec<FileInfo>,
+    /// What came before isn't on this computer, so nobody knows what it changed.
+    pub cut: bool,
 }
 
 impl From<diff::Detail> for CommitInfo {
@@ -731,6 +738,7 @@ impl From<diff::Detail> for CommitInfo {
             parents: d.parents.iter().map(|p| p.to_string()).collect(),
             mine: d.mine,
             files: d.files.into_iter().map(Into::into).collect(),
+            cut: d.cut,
         }
     }
 }

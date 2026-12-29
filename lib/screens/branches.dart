@@ -22,6 +22,7 @@ import 'trees.dart';
 
 /// Where a branch stands, in two or three words.
 String branchNote(BranchInfo b, Desk desk) {
+  if (b.away) return 'hidden';
   if (b.rewritten) return 'rewritten';
   if (b.behind > 0) return '${grouped(b.behind)} to pull';
   if (b.ahead > 0) return '${grouped(b.ahead)} to push';
@@ -34,7 +35,14 @@ String branchNote(BranchInfo b, Desk desk) {
 
 /// Everything that can be done to a branch.
 List<MenuEntry> branchMenu(BuildContext context, Shell shell, Desk desk, BranchInfo b, {required void Function(String id) onShow}) {
-  final here = desk.hereName, name = shortName(b), on = desk.state.branch != null;
+  final here = desk.hereName, name = shortName(b), on = desk.state.branch != null, others = desk.besides(b);
+  final stay = {
+        name,
+        here,
+        for (final o in desk.state.branches)
+          if (o.main && !o.remoteOnly) o.name,
+      }.toList(),
+      last = stay.removeLast();
   return [
     if (!b.here) ...[
       if (b.elsewhere case final folder?)
@@ -85,6 +93,11 @@ List<MenuEntry> branchMenu(BuildContext context, Shell shell, Desk desk, BranchI
         },
       ),
     ],
+    if (b.away)
+      MenuEntry('Stop hiding $name', note: 'It comes back into the river', onTap: () => desk.hideBranches([b], hide: false))
+    else if (Desk.canHide(b))
+      MenuEntry('Hide $name', note: b.merged ? 'Only its name goes, as its commits are in the main branch' : 'It leaves the river until you show it again', onTap: () => desk.hideBranches([b])),
+    if (others.length > 1 && !b.away) MenuEntry('Hide all others', note: 'Leaves only ${stay.isEmpty ? last : '${stay.join(', ')} and $last'}', onTap: () => desk.hideBranches(others)),
     if (!b.remoteOnly)
       MenuEntry(
         'Where it has been',
@@ -192,7 +205,7 @@ class _BranchesState extends State<_Branches> {
       final fitting = desk.state.branches.where((b) => words.every('${b.name} ${b.upstream ?? ''}'.toLowerCase().contains)).toList();
       final own = fitting.where((b) => !b.remoteOnly).toList(), all = [...own, ...fitting.where((b) => b.remoteOnly)];
       if (_at >= all.length) _at = 0;
-      final done = desk.finished.length;
+      final done = desk.finished.length, away = desk.away;
       // what stands between the rows: nothing but a title for each of the two groups
       final rows = <Widget>[
         if (own.isNotEmpty) _group('Yours, ${own.length}'),
@@ -239,6 +252,7 @@ class _BranchesState extends State<_Branches> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  if (away.isNotEmpty) PaperButton('Show ${away.length} hidden', onTap: () => desk.hideBranches(away, hide: false)),
                   if (desk.state.head != null) PaperButton('New branch', onTap: () => _close(shell.askBranch)),
                   PaperButton(desk.state.tags == 0 ? 'Tags' : plural(desk.state.tags, 'tag'), onTap: () => _close(() => showTags(context, shell))),
                   PaperButton(desk.state.remotes.isEmpty ? 'Remotes' : plural(desk.state.remotes.length, 'remote'), onTap: () => _close(() => showRemotes(context, shell))),
@@ -293,7 +307,7 @@ class _BranchesState extends State<_Branches> {
                       Container(
                         width: 10,
                         height: 26,
-                        decoration: BoxDecoration(color: b.here ? Ink.accent : (b.color == 0 ? Ink.dim : Ink.lane(b.color)), borderRadius: BorderRadius.circular(5)),
+                        decoration: BoxDecoration(color: b.here ? Ink.accent : (b.color == 0 || b.away ? Ink.dim : Ink.lane(b.color)), borderRadius: BorderRadius.circular(5)),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -305,7 +319,7 @@ class _BranchesState extends State<_Branches> {
                               b.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+                              style: Type.ui(weight: FontWeight.w600, color: b.away ? Ink.dim : Ink.ink),
                             ),
                             Text(
                               b.here ? 'You are here, $about' : about,
@@ -323,6 +337,21 @@ class _BranchesState extends State<_Branches> {
                 ),
               ),
             ),
+            if (b.away || Desk.canHide(b))
+              Tap(
+                onTap: () => desk.hideBranches([b], hide: !b.away),
+                label: b.away ? 'Show ${b.name} in the river' : 'Hide ${b.name} from the river',
+                tip: b.away ? 'Show it in the river' : 'Hide it from the river',
+                hover: Ink.paper,
+                radius: 12,
+                height: 44,
+                child: SizedBox(
+                  width: 44,
+                  child: Center(child: MarkIcon(b.away ? Mark.eyeShut : Mark.eye, size: 18, width: 1.8, color: Ink.dim)),
+                ),
+              )
+            else
+              const SizedBox(width: 44),
             Builder(
               builder: (context) => Tap(
                 onTap: () => _menu(context, b),

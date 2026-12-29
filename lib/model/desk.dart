@@ -368,6 +368,7 @@ class Desk extends ChangeNotifier {
         fresh: 0,
         merged: b.merged,
         hidden: !here,
+        away: b.away && !here,
         server: copy ? null : b.server,
       );
     }
@@ -391,6 +392,7 @@ class Desk extends ChangeNotifier {
       widest: s.widest,
       parts: s.parts,
       big: s.big,
+      shallow: s.shallow,
     );
   }
 
@@ -1367,6 +1369,39 @@ class Desk extends ChangeNotifier {
       if (b.merged && !b.here && !b.remoteOnly && b.elsewhere == null) b,
   ];
 
+  /// Those you hid from the river.
+  List<BranchInfo> get away => [
+    for (final b in state.branches)
+      if (b.away) b,
+  ];
+
+  /// The branch you're on and the main one always stay.
+  static bool canHide(BranchInfo b) => !b.here && !b.main && !b.away;
+
+  /// What goes when only [b] stays, next to the ones that always do.
+  List<BranchInfo> besides(BranchInfo b) => [
+    for (final o in state.branches)
+      if (canHide(o) && o.name != b.name) o,
+  ];
+
+  /// Leaves branches out of the river, or brings them back with [hide] off. Nothing happens to the branches themselves.
+  Future<void> hideBranches(List<BranchInfo> all, {bool hide = true}) async {
+    if (all.isEmpty) return;
+    final names = [for (final b in all) 'refs/${b.remoteOnly ? 'remotes' : 'heads'}/${b.name}'];
+    final what = all.length == 1 ? shortName(all.single) : plural(all.length, 'branch');
+    Future<void> put(bool hide) async {
+      await session.hideBranches(names: names, away: hide);
+      // a look that began before this still tells how it was
+      await _looking;
+      await refresh();
+    }
+
+    await _run(hide ? 'Hiding $what' : 'Showing $what', () async {
+      await put(hide);
+      say(_done(hide ? 'Hid $what' : 'Showing $what again', () => _run('Undoing it', () => put(!hide)), needs: Needs.nothing));
+    });
+  }
+
   Future<void> renameBranch(BranchInfo b, String name) => _run('Renaming ${b.name}', () async {
     final step = await session.renameBranch(name: b.name, to: name);
     await refresh();
@@ -2018,6 +2053,18 @@ class Desk extends ChangeNotifier {
   /// Why that didn't work the last time, when nobody asked for it.
   Problem? fetchTrouble;
   bool _quietly = false;
+
+  /// Gets [more] older commits of each branch that the clone left on the server, or all there are.
+  Future<void> getOlder([int more = 0]) => _run('Fetching', () async {
+    final before = count;
+    await session.older(more: more);
+    await refresh();
+    final came = count - before;
+    say(Message(state.shallow ? 'Got ${plural(max(0, came), 'older commit')}' : 'The whole history is here now'));
+  });
+
+  /// How many older commits of each branch come at a time.
+  static const someOlder = 500;
 
   /// A server turned us away. Asking again and again could lock you out, so that waits until you have talked to it yourself.
   bool get fetchWaits => switch (fetchTrouble) {

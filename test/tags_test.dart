@@ -63,6 +63,7 @@ void main() {
     await lab.rest();
     await lab.shot('tags-many');
     await lab.tap('32 more');
+    await lab.until(() => find.bySemanticsLabel(RegExp('^What to do with nightly')).evaluate().isNotEmpty, 'the list of tags');
     await lab.shot('tags');
     for (var i = 0; i < 40; i++) {
       await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);

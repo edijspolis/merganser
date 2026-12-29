@@ -177,10 +177,10 @@ impl Cloning {
         Cloning { stop: Stop::default(), done: AtomicU32::new(0), once: Mutex::new(()) }
     }
 
-    /// Clones into a new folder inside `parent` and returns that folder.
-    pub fn run(&self, url: String, parent: String) -> Result<String, Problem> {
+    /// Clones into a new folder inside `parent` and returns that folder. With `recent`, older history stays on the server.
+    pub fn run(&self, url: String, parent: String, recent: bool) -> Result<String, Problem> {
         let _once = self.once.lock().unwrap_or_else(|e| e.into_inner());
-        let to = ops::clone(&url, Path::new(&parent), &self.stop, |p| self.done.store((p * 1000.0) as u32, Ordering::Relaxed))?;
+        let to = ops::clone(&url, Path::new(&parent), recent, &self.stop, |p| self.done.store((p * 1000.0) as u32, Ordering::Relaxed))?;
         Ok(to.to_string_lossy().into_owned())
     }
 

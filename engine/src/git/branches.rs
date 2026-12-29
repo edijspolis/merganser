@@ -7,7 +7,7 @@ use super::cli::{self, git, look, Stop};
 use super::ops::{self, Joined, Undo};
 use super::repo::Repo;
 use super::fault::unreadable;
-use super::{compare, keys, remotes, stashes, trees, Fault, FaultKind, Outcome};
+use super::{away, compare, keys, remotes, stashes, trees, Fault, FaultKind, Outcome};
 
 /// A branch that has to go.
 #[derive(Clone, Debug)]
@@ -50,6 +50,7 @@ pub fn rename(repo: &Repo, name: &str, to: &str) -> Outcome<Undo> {
             f
         }
     })?;
+    away::follow(repo, name, to);
     Ok(Undo::Rename { name: to.into(), to: name.into() })
 }
 
@@ -109,6 +110,7 @@ pub fn delete_here(repo: &Repo, name: &str) -> Outcome<Undo> {
     let id = at(repo, &format!("refs/heads/{name}"))?.ok_or_else(|| Fault::new(FaultKind::Stale, format!("There is no branch called {name} any more.")))?;
     let follows = follows(repo, name)?;
     cli::done(git(&repo.root).args(["branch", "--quiet", "-D", "--", name]), None)?;
+    away::forget(repo, &[format!("refs/heads/{name}")]);
     Ok(Undo::Branch { name: name.into(), id, follows })
 }
 

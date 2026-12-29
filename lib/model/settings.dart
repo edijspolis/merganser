@@ -39,6 +39,9 @@ class Settings {
   Light light = Light.system;
   bool sideBySide = false, ignoreSpaces = false, stillWater = false;
 
+  /// The changed files take one line each.
+  bool compact = false;
+
   /// The share of the window you gave the details of a commit, or nothing for the usual one.
   double? details;
 
@@ -54,6 +57,9 @@ class Settings {
 
   /// Clones from the list of your repositories go over SSH.
   bool cloneOverSsh = false;
+
+  /// Clones get only the recent part of the history.
+  bool cloneRecent = false;
 
   /// The commands of the editor, the terminal and the merge tool you chose, or nothing for the likeliest ones.
   String? editor, terminal, merger;
@@ -81,11 +87,13 @@ class Settings {
       sideBySide = all['sideBySide'] == true;
       ignoreSpaces = all['ignoreSpaces'] == true;
       stillWater = all['stillWater'] == true;
+      compact = all['compact'] == true;
       if (all['details'] case final num n when n > 0 && n < 1) details = n.toDouble();
       if (all['fetchEvery'] case final int n when fetchChoices.contains(n)) fetchEvery = n;
       servers.addAll((all['servers'] as Map? ?? {}).cast<String, bool>());
       forges.addAll((all['forges'] as Map? ?? {}).cast<String, String>());
       cloneOverSsh = all['cloneOverSsh'] == true;
+      cloneRecent = all['cloneRecent'] == true;
       editor = all['editor'] as String?;
       terminal = all['terminal'] as String?;
       merger = all['merger'] as String?;
@@ -120,11 +128,13 @@ class Settings {
     'sideBySide': sideBySide,
     'ignoreSpaces': ignoreSpaces,
     'stillWater': stillWater,
+    'compact': compact,
     'details': details,
     'fetchEvery': fetchEvery,
     'servers': servers,
     'forges': forges,
     'cloneOverSsh': cloneOverSsh,
+    'cloneRecent': cloneRecent,
     'editor': editor,
     'terminal': terminal,
     'merger': merger,

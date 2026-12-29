@@ -99,7 +99,7 @@ fn signs_in_with_a_username_and_password() {
     lab.sample();
     let (server, other) = (Server::start(&lab.path(".")), Server::start(&lab.path(".")));
     let (stop, url) = (Stop::default(), format!("{}/tidewatch-server.git", server.address));
-    let clone = || ops::clone(&url, &lab.path("clones"), &stop, |_| {});
+    let clone = || ops::clone(&url, &lab.path("clones"), false, &stop, |_| {});
 
     let ask = wants(clone().unwrap_err());
     assert_eq!((ask.server.as_str(), ask.user.as_str(), ask.wrong, ask.denied, ask.can_keep), (server.address.as_str(), "", false, false, false));

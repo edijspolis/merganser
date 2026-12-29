@@ -125,6 +125,7 @@ Click a line to open it.
   Or amend the last commit: change its message, or add the ticked files to it.
 - **Many files**: the arrow keys walk through the changed files, and Space ticks one. Ctrl+F filters them by name. Hold Shift or Ctrl and
   click to pick several, then right-click to tick, stash or throw away the changes to all of them, or save them as a patch.
+  With many files, compact rows from the dots at the top show nearly twice as many.
 - **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.
   All of that can be undone.
 - **Stashes**: everything you put aside, from the button under the commit message, or only what is ticked, from the dots at the
@@ -143,6 +144,9 @@ Click a line to open it.
 
 - **Branches** (Ctrl+B): all of them, yours and the server's, however old. Rename, delete here or on the server, clean up
   what is merged, and pull or push a branch without switching to it.
+- **Hide branches** you don't need to see, from the menu of a branch or with the eye in the Branches window, or all others at once.
+  Their commits leave the history, unless another branch has them, too. Nothing happens to the branches themselves, and the
+  one you are on and the main one always stay. The list is kept in the repository's `.git` folder and is never pushed.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it. Click any line of that file to change it,
   in a conflict or around one; everything else stays as it is, to the byte. Or open a file in a merge tool, such as
   Meld, KDiff3, Sublime Merge or VS Code. What you save there counts once you finish the merge, and you can start a file over.
@@ -213,6 +217,7 @@ Click a line to open it.
 <summary><b>The app itself</b></summary>
 
 - **Repositories**: all of them with a small sketch of their recent history, and a field to clone more.
+  Big ones can come with only their recent history (the last 50 commits of each branch), and you get older commits when you need them.
 - **Tabs**: every repository you open stays open. With two or more, they are along the top of the window, each as you left it, and
   they are there again next time.
 - **Other programs**: open a file in your editor from a commit or from Changes, and the repository in a terminal, the editor or the

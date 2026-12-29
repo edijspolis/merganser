@@ -181,7 +181,7 @@ class _BeenState extends State<_Been> {
   }
 
   Widget _line(Desk desk, BeenStep s, {required bool first}) {
-    final words = beenWords(s), lost = desk.state.complete && desk.state.hidden == 0 && desk.rowOf(s.commit.id) == null;
+    final words = beenWords(s), lost = desk.state.complete && desk.state.hidden == 0 && desk.away.isEmpty && !desk.state.shallow && desk.rowOf(s.commit.id) == null;
     final about = [if (!words.contains('"')) s.commit.title, s.commit.id.substring(0, 7), ago(s.time), if (s.what == BeenWhat.switched && s.from != null) 'from ${s.from}'].join(', ');
     return Tap(
       onTap: () => setState(() {

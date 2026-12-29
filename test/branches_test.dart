@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:merganser/engine/api/types.dart';
+import 'package:merganser/look/river.dart';
 import 'package:merganser/model/shell.dart';
+import 'package:merganser/model/words.dart';
 
 import 'lab.dart';
 
@@ -194,6 +199,97 @@ void main() {
     await lab.shot('rebase-decided');
     await lab.tap('Undo');
     expect(await lab.git(['rev-parse', 'HEAD']), old);
+    await lab.close();
+  });
+
+  testWidgets('hides branches, and shows them again', (t) async {
+    final lab = await Lab.open(t);
+    final all = lab.desk.count, tip = branch(lab, 'offline-tables')!.id;
+    await lab.tap(lab.branch('offline-tables'));
+    await lab.tap('Hide offline-tables');
+    expect(lab.shell.message?.text, 'Hid offline-tables');
+    expect(lab.branch('offline-tables'), findsNothing);
+    expect((lab.desk.rowOf(tip), lab.desk.count < all), (null, true));
+    expect(await lab.git(['rev-parse', 'offline-tables']), tip, reason: 'the branch itself stays as it is');
+    await lab.shot('hidden');
+    await lab.tap('Undo');
+    expect(lab.branch('offline-tables'), findsOneWidget);
+    expect(lab.desk.count, all);
+
+    // in the list, where the window stays open
+    await hold(t, LogicalKeyboardKey.keyB);
+    await lab.rest();
+    expect(find.bySemanticsLabel(RegExp('^Hide (main|storm-alerts) from')), findsNothing);
+    await lab.tap(find.bySemanticsLabel('Hide offline-tables from the river'));
+    expect(branch(lab, 'offline-tables')!.away, true);
+    expect(find.text('Which branch?'), findsOneWidget);
+    await lab.shot('hidden-list');
+    await t.tap(find.bySemanticsLabel('What to do with offline-tables'));
+    await lab.rest();
+    expect(find.text('Stop hiding offline-tables'), findsOneWidget);
+    await lab.shot('hidden-menu');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await lab.rest();
+    await lab.tap('Show 1 hidden');
+    expect((branch(lab, 'offline-tables')!.away, lab.desk.count), (false, all));
+    await lab.close();
+  });
+
+  testWidgets('hides all others, and going to a hidden branch shows it for good', (t) async {
+    final lab = await Lab.open(t);
+    await lab.git(['stash', '-u']);
+    for (final name in ['one', 'two']) {
+      await lab.git(['branch', name, 'offline-tables']);
+    }
+    await lab.refresh();
+    await lab.tap(lab.branch('main'));
+    expect(find.text('Leaves only main and storm-alerts'), findsOneWidget);
+    await lab.tap('Hide all others');
+    expect([
+      for (final b in lab.desk.state.branches)
+        if (!b.away) b.name,
+    ], unorderedEquals(['main', 'storm-alerts']));
+    final n = lab.desk.away.length;
+    expect(find.text('$n hidden'), findsOneWidget);
+    await lab.shot('hidden-others');
+    // a filter of the list finds them all the same
+    await lab.tap('$n hidden');
+    await t.enterText(find.byType(EditableText).last, 'two');
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await lab.rest();
+    expect(await lab.git(['branch', '--show-current']), 'two');
+    unawaited(lab.desk.switchTo(branch(lab, 'main')!));
+    await lab.rest();
+    expect((branch(lab, 'two')!.away, branch(lab, 'one')!.away), (false, true));
+    await hold(t, LogicalKeyboardKey.keyK);
+    await lab.rest();
+    await t.enterText(find.byType(EditableText).last, 'hidden');
+    await lab.rest();
+    await lab.tap('Show ${plural(n - 1, 'hidden branch')}');
+    expect(lab.desk.away, isEmpty);
+    await lab.close();
+  });
+
+  testWidgets('what you are looking at stays where it is when rows above it go', (t) async {
+    final lab = await Lab.open(t);
+    await lab.git(['stash', '-u']);
+    await lab.git(['switch', '--quiet', '-c', 'busy', 'main']);
+    for (var i = 0; i < 30; i++) {
+      await lab.git(['commit', '--quiet', '--allow-empty', '-m', 'Busy $i']);
+    }
+    await lab.git(['switch', '--quiet', 'storm-alerts']);
+    await lab.refresh();
+    final list = find.byType(Scrollable).evaluate().map((e) => (e as StatefulElement).state as ScrollableState).firstWhere((s) => s.position.maxScrollExtent > 1000);
+    // the last of the busy ones is the topmost row on screen
+    list.position.jumpTo(20 + 29 * rowHeight);
+    await lab.rest();
+    final id = lab.desk.row(33).id, before = 33 * rowHeight - list.position.pixels;
+    unawaited(lab.desk.hideBranches([branch(lab, 'busy')!]));
+    await lab.rest();
+    final now = lab.desk.rowOf(id)!;
+    expect(now, lessThan(5));
+    expect(list.position.pixels, closeTo(max(0, now * rowHeight - before), 1));
     await lab.close();
   });
 }

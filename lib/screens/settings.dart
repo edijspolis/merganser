@@ -185,6 +185,7 @@ class _SettingsState extends State<_Settings> {
                           onPick: (v) => shell.showDiffs(sideBySide: v),
                         ),
                       ),
+                      _Line('Changed files', 'Compact rows show nearly twice as many of them.', Choices(const {false: 'Roomy', true: 'Compact'}, value: set.compact, onPick: shell.showCompact)),
                       _Line(
                         'Changed spaces',
                         'Ignoring them hides lines that only moved to the side.',

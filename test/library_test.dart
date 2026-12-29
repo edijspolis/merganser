@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -7,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:merganser/engine/api/library.dart';
 import 'package:merganser/model/settings.dart';
 import 'package:merganser/model/shell.dart';
+import 'package:merganser/model/words.dart';
+import 'package:merganser/screens/history.dart';
 
 import 'lab.dart';
 
@@ -47,6 +50,80 @@ void main() {
     await lab.until(() => lab.shell.desk?.path == '${lab.folder.path}/clones/tidewatch-server', 'the clone to open');
     await lab.rest();
     expect(await lab.git(['remote'], at: lab.desk.path), 'origin');
+    await lab.close();
+  });
+
+  testWidgets('clones only recent history, and gets the rest later', (t) async {
+    final lab = await Lab.open(t);
+    final long = '${lab.folder.path}/long';
+    await lab.git(['init', '--quiet', '-b', 'main', long]);
+    for (var i = 1; i <= 60; i++) {
+      await lab.write('f${i % 7}.txt', 'line $i\n', at: long);
+      await lab.git(['add', '.'], at: long);
+      await lab.git(['-c', 'user.name=Ann', '-c', 'user.email=ann@example.com', 'commit', '--quiet', '-m', 'Commit $i'], at: long);
+    }
+    lab.shell.settings.cloneInto = '${lab.folder.path}/clones';
+    Directory('${lab.folder.path}/clones').createSync();
+    lab.shell.showLibrary();
+    await lab.rest();
+    await lab.tap('Only recent history');
+    expect(lab.shell.settings.cloneRecent, isTrue);
+    await t.enterText(find.byType(EditableText).last, 'file://$long');
+    await t.pump();
+    await lab.shot('clone-recent');
+    await t.tap(find.text('Clone'));
+    await lab.until(() => lab.shell.cloning == null && lab.shell.message?.action == 'Open it', 'the clone');
+    await lab.rest();
+    await lab.tap('Open it');
+    await lab.until(() => lab.shell.desk?.path == '${lab.folder.path}/clones/long', 'the clone to open');
+    await lab.rest();
+    expect((lab.desk.count, lab.desk.state.shallow), (50, true));
+
+    // nobody claims that the last one here was the first one ever
+    final last = lab.desk.row(49).id;
+    lab.desk.select(last);
+    t.state<RiverListState>(find.byType(RiverList)).reveal(last);
+    await lab.rest();
+    expect(find.text('Older ones are on origin'), findsOneWidget);
+    expect(find.textContaining('The first commit'), findsNothing);
+    expect(find.textContaining('nobody can tell what it changed'), findsOneWidget);
+    expect(find.text('Revert'), findsNothing);
+    await lab.shot('recent-end');
+    await lab.tap('Get all');
+    expect(lab.shell.message?.text, 'The whole history is here now');
+    expect((lab.desk.count, lab.desk.state.shallow, lab.desk.selected), (60, false, last));
+    expect(lab.desk.info!.files, hasLength(1), reason: 'now there is something to compare it with');
+    expect(find.text('Revert'), findsOneWidget);
+    await t.drag(find.byType(RiverList), const Offset(0, -2000));
+    await lab.rest();
+    await lab.shot('whole-end');
+    expect(find.text('The first commit'), findsOneWidget);
+    await lab.close();
+  });
+
+  testWidgets('gets a few older commits, and says when the server is gone', (t) async {
+    final lab = await Lab.open(t);
+    final short = '${lab.folder.path}/short', server = '${lab.folder.path}/work/tidewatch-server.git';
+    await lab.git(['clone', '--quiet', '--depth=2', '--no-single-branch', 'file://$server', short]);
+    unawaited(lab.shell.open(short));
+    await lab.until(() => lab.shell.desk?.path == short, 'it to open');
+    await lab.rest();
+    final before = lab.desk.count;
+    expect(lab.desk.state.shallow, isTrue);
+    unawaited(lab.desk.getOlder(1));
+    await lab.rest();
+    expect(lab.desk.count, greaterThan(before));
+    expect(lab.shell.message?.text, 'Got ${plural(lab.desk.count - before, 'older commit')}');
+    Directory(server).renameSync('$server.away');
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await lab.rest();
+    await t.enterText(find.byType(EditableText).last, 'whole history');
+    await lab.rest();
+    await lab.tap('Get the whole history');
+    await lab.rest();
+    expect((lab.shell.message?.trouble, lab.desk.state.shallow), (true, true));
     await lab.close();
   });
 

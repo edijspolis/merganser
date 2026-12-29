@@ -113,8 +113,12 @@ abstract class Cloning implements RustOpaqueInterface {
   /// From 0 to 1.
   double progress();
 
-  /// Clones into a new folder inside `parent` and returns that folder.
-  Future<String> run({required String url, required String parent});
+  /// Clones into a new folder inside `parent` and returns that folder. With `recent`, older history stays on the server.
+  Future<String> run({
+    required String url,
+    required String parent,
+    required bool recent,
+  });
 
   void stop();
 }

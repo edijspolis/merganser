@@ -178,6 +178,18 @@ class _FindState extends State<_Find> {
         if (words.isNotEmpty)
           for (final b in others)
             if (b.elsewhere == null) _Item('Open ${shortName(b)} in its own folder', b.remoteOnly ? b.name : 'Branch', () => shell.askTree(b), also: 'worktree new folder'),
+        if (words.isNotEmpty) ...[
+          for (final b in others)
+            if (b.away)
+              _Item('Stop hiding ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.hideBranches([b], hide: false), also: 'show branch river graph')
+            else if (Desk.canHide(b))
+              _Item('Hide ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.hideBranches([b]), also: 'branch river graph'),
+          if (d.away.isNotEmpty) _Item('Show ${plural(d.away.length, 'hidden branch')}', 'Action', () => d.hideBranches(d.away, hide: false), also: 'all river graph stop hiding'),
+        ],
+        if (d.state.shallow && d.state.remote != null && words.isNotEmpty) ...[
+          _Item('Get the whole history', 'Action', d.getOlder, also: 'older commits rest all unshallow fetch'),
+          _Item('Get ${Desk.someOlder} older commits', 'Action', () => d.getOlder(Desk.someOlder), also: 'history more deepen shallow fetch'),
+        ],
         if (d.parts.isNotEmpty) ...[
           if (d.partsDue.isNotEmpty) _Item('Update ${plural(d.partsDue.length, 'submodule')}', 'Action', () => d.updateParts(d.partsDue), also: 'download pull init'),
           if (words.isNotEmpty) _Item('Look at ${plural(d.parts.length, 'submodule')}', 'Action', () => showParts(context, shell), also: 'submodules repositories inside'),
@@ -254,6 +266,12 @@ class _FindState extends State<_Find> {
         _Item(shell.large ? 'Make the details small again' : 'Open the details large', 'Action', () => shell.enlarge(!shell.large), also: 'branch commit info bigger full window expand'),
       if (d != null && words.isNotEmpty) ...[
         _Item(shell.settings.sideBySide ? 'Show changes unified' : 'Show changes side by side', 'Action', () => shell.showDiffs(sideBySide: !shell.settings.sideBySide), also: 'diff split view'),
+        _Item(
+          shell.settings.compact ? 'Give changed files more room' : 'Show changed files in compact rows',
+          'Action',
+          () => shell.showCompact(!shell.settings.compact),
+          also: 'dense list density small roomy view',
+        ),
         _Item(
           shell.settings.ignoreSpaces ? 'Show changed spaces' : 'Ignore spaces in changes',
           'Action',

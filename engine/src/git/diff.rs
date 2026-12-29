@@ -10,6 +10,7 @@ use gix::ObjectId;
 
 use super::fault::unreadable;
 use super::history::History;
+use super::repo::cut_off;
 use super::lex::{Lang, State};
 use super::signs::{self, SignKind};
 use super::{big, parts, words, Outcome};
@@ -107,6 +108,8 @@ pub struct FileSum {
 
 #[derive(Clone, Debug)]
 pub struct Detail {
+    /// What came before isn't on this computer, so nobody knows what it changed.
+    pub cut: bool,
     pub id: ObjectId,
     pub short: String,
     pub title: String,
@@ -535,9 +538,12 @@ pub fn detail(repo: &gix::Repository, history: Option<&History>, id: ObjectId) -
     let message = commit.message().map_err(unreadable)?;
     let author = commit.author().map_err(unreadable)?;
     let email = author.email.trim().to_str_lossy().into_owned();
-    let mut files = pairs(repo, id)?;
+    // git takes such a commit for the first one ever, which added every file there is
+    let cut = cut_off(repo).contains(&id);
+    let mut files = if cut { Vec::new() } else { pairs(repo, id)? };
     tally(repo, &mut files);
     Ok(Detail {
+        cut,
         id,
         short: commit.id().shorten_or_id().to_string(),
         title: Some(message.summary().to_str_lossy().trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| "No message".into()),

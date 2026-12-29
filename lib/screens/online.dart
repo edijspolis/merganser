@@ -216,6 +216,7 @@ class _OnlineState extends State<_Online> {
                   setState(() {});
                 },
               ),
+              Choices(const {false: 'All history', true: 'Only recent'}, value: shell.settings.cloneRecent, onPick: (v) => setState(() => shell.cloneOnlyRecent(v))),
               Text(shell.settings.cloneOverSsh ? 'Clones with your SSH key' : (account.git ? 'Clones with your token' : 'Git may ask who you are'), style: Type.ui(size: 14, color: Ink.dim)),
             ],
           ),

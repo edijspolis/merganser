@@ -118,6 +118,14 @@ class Shell extends ChangeNotifier {
     _tell();
   }
 
+  /// Gives each changed file one line, or two.
+  void showCompact(bool compact) {
+    settings
+      ..compact = compact
+      ..save();
+    _tell();
+  }
+
   /// Chooses how diffs are shown, everywhere and from now on.
   void showDiffs({bool? sideBySide, bool? ignoreSpaces}) {
     settings
@@ -1710,6 +1718,14 @@ class Shell extends ChangeNotifier {
     _tell();
   }
 
+  /// Whether clones leave the older history on the server, from now on.
+  void cloneOnlyRecent(bool v) {
+    settings
+      ..cloneRecent = v
+      ..save();
+    _tell();
+  }
+
   Future<void> clone() async {
     final from = url.text.trim();
     if (cloning != null) return cloning!.stop();
@@ -1727,7 +1743,7 @@ class Shell extends ChangeNotifier {
     _tell();
     try {
       await _findPlaces();
-      final path = await work.run(url: from, parent: cloneInto);
+      final path = await work.run(url: from, parent: cloneInto, recent: settings.cloneRecent);
       if (_gone) return;
       url.clear();
       settings.add(path);

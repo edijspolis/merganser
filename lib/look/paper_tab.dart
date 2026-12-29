@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 
 import 'ink.dart';
@@ -9,14 +11,16 @@ class PaperTab extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
-    const flare = Radius.circular(16), corner = Radius.circular(18);
+    // a low row has no room for the usual corners
+    final round = min(18.0, h / 2), corner = Radius.circular(round);
+    const flare = Radius.circular(16);
     final path = Path()
       ..moveTo(w, -16)
       ..arcToPoint(Offset(w - 16, 0), radius: flare)
-      ..lineTo(18, 0)
-      ..arcToPoint(const Offset(0, 18), radius: corner, clockwise: false)
-      ..lineTo(0, h - 18)
-      ..arcToPoint(Offset(18, h), radius: corner, clockwise: false)
+      ..lineTo(round, 0)
+      ..arcToPoint(Offset(0, round), radius: corner, clockwise: false)
+      ..lineTo(0, h - round)
+      ..arcToPoint(Offset(round, h), radius: corner, clockwise: false)
       ..lineTo(w - 16, h)
       ..arcToPoint(Offset(w, h + 16), radius: flare)
       ..close();
