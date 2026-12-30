@@ -46,12 +46,57 @@ Color _laneOf(Desk desk, String name, {required bool theirs}) {
 Color _tintOf(Color lane) => lane == Ink.foam ? Ink.theirTint : (lane == Ink.accent ? Ink.ourTint : Color.lerp(Ink.paper, lane, .3)!);
 
 /// Where two sides changed the same thing, and you pick what stays.
-class MergeScreen extends StatelessWidget {
+class MergeScreen extends StatefulWidget {
   const MergeScreen({super.key, required this.desk, required this.keys});
   final Desk desk;
   final MergeKeys keys;
 
+  @override
+  State<MergeScreen> createState() => _MergeScreenState();
+}
+
+class _MergeScreenState extends State<MergeScreen> {
   static const _button = 58.0;
+
+  Desk get desk => widget.desk;
+  MergeKeys get keys => widget.keys;
+
+  @override
+  void initState() {
+    super.initState();
+    // before the arrows would move the focus from button to button
+    FocusManager.instance.addEarlyKeyEventHandler(_key);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_key);
+    super.dispose();
+  }
+
+  /// The sides lie one above the other, and so do the keys that take them.
+  KeyEventResult _key(KeyEvent e) {
+    final held = HardwareKeyboard.instance, focus = FocusManager.instance.primaryFocus;
+    if (e is! KeyDownEvent || !mounted || ModalRoute.of(context)?.isCurrent != true) return KeyEventResult.ignored;
+    if (held.isControlPressed || held.isMetaPressed || held.isAltPressed || held.isShiftPressed) return KeyEventResult.ignored;
+    // in a field, they are for the text
+    if (focus?.context?.findAncestorStateOfType<EditableTextState>() != null) return KeyEventResult.ignored;
+    final d = desk.decision, lines = d?.file.kind == DecisionKind.lines;
+    final VoidCallback? act = switch (e.logicalKey) {
+      LogicalKeyboardKey.arrowUp when d != null => () => desk.decide(Side.ours),
+      LogicalKeyboardKey.arrowDown when d != null => () => desk.decide(Side.theirs),
+      LogicalKeyboardKey.keyB when lines => () => desk.decide(Side.both),
+      LogicalKeyboardKey.keyE when lines => () => desk.writeDecision(d!),
+      LogicalKeyboardKey.arrowLeft => () => desk.stepSpot(-1),
+      LogicalKeyboardKey.arrowRight => () => desk.stepSpot(1),
+      // a button that you went to with Tab is what Enter presses
+      LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when focus == null || focus is FocusScopeNode => desk.goOn,
+      _ => null,
+    };
+    if (act == null) return KeyEventResult.ignored;
+    if (desk.busy == null) act();
+    return KeyEventResult.handled;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -145,6 +190,7 @@ class MergeScreen extends StatelessWidget {
                 hover: const Color(0x1496d7c6),
                 height: _button,
                 center: true,
+                tip: 'Upper lines first (B)',
                 child: Text('Keep both', style: Type.ui(weight: FontWeight.w600)),
               ),
             ),
@@ -255,6 +301,7 @@ class _Steps extends StatelessWidget {
     Widget arrow(String label, int to, int turns) => Tap(
       onTap: () => desk.goToSpot((to + all.length) % all.length),
       label: label,
+      tip: '$label (${to < at ? '←' : '→'})',
       color: Ink.pill,
       height: 48,
       child: SizedBox(
@@ -413,6 +460,20 @@ class _Card extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Type.ui(weight: FontWeight.w600, color: color),
+                ),
+              ),
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Ink.fieldLine, width: 1.5),
+                ),
+                child: Text(
+                  them ? '↓' : '↑',
+                  textScaler: TextScaler.noScaling,
+                  style: Type.mono(14, height: 1, color: Ink.mist),
                 ),
               ),
             ],
@@ -719,7 +780,13 @@ class _MergeSheetState extends State<MergeSheet> {
                       runSpacing: 8,
                       children: [
                         if (desk.decision case final d?)
-                          PaperButton(desk.settled(d) ? 'Edit these lines' : 'Write it yourself', onTap: desk.busy != null || desk.writing?.spot == d.spot ? null : () => desk.writeDecision(d)),
+                          Tip(
+                            'Press E',
+                            child: PaperButton(
+                              desk.settled(d) ? 'Edit these lines' : 'Write it yourself',
+                              onTap: desk.busy != null || desk.writing?.spot == d.spot ? null : () => desk.writeDecision(d),
+                            ),
+                          ),
                         _OutsideButton(widget.shell, desk, file.path),
                       ],
                     ),

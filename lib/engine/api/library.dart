@@ -123,6 +123,36 @@ abstract class Cloning implements RustOpaqueInterface {
   void stop();
 }
 
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Errand>>
+abstract class Errand implements RustOpaqueInterface {
+  /// Whether [`Self::said`] leaves out the beginning.
+  bool cut();
+
+  /// The code it ended with, or nothing while it runs.
+  int? ended();
+
+  /// What it printed, or the last part of it when that is a lot.
+  String said();
+
+  /// Starts a program with exactly these words. No shell reads them, so that a name can't turn into a command.
+  /// `names` are there for a shell that the command itself starts.
+  static Future<Errand> start({
+    required List<String> command,
+    required String folder,
+    required Map<String, String> names,
+  }) => RustLib.instance.api.crateApiLibraryErrandStart(
+    command: command,
+    folder: folder,
+    names: names,
+  );
+
+  /// Asks it to stop, and makes it stop the second time.
+  void stop();
+
+  /// How often it printed something.
+  int turn();
+}
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Running>>
 abstract class Running implements RustOpaqueInterface {
   /// The code it ended with, or nothing while it runs.

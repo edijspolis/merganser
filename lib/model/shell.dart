@@ -12,6 +12,7 @@ import 'desk.dart';
 import 'forge.dart';
 import 'forges.dart';
 import 'opener.dart';
+import 'own.dart';
 import 'settings.dart';
 import 'updates.dart';
 import 'words.dart';
@@ -169,6 +170,9 @@ class Shell extends ChangeNotifier {
     settings.saveNow();
     forges.dispose();
     updates.dispose();
+    for (final r in runs) {
+      r.dispose();
+    }
     for (final t in tabs) {
       t.desk?.dispose();
     }
@@ -663,6 +667,62 @@ class Shell extends ChangeNotifier {
     } on Exception catch (e) {
       say(Message('The file manager didn\'t open', detail: '$e', trouble: true));
     }
+  }
+
+  /// The commands of your own that run, and the last few that did.
+  final runs = <OwnRun>[];
+
+  /// Shows what one of them prints; set by the window.
+  void Function(OwnRun)? showRun;
+
+  /// Runs a command of your own on a branch, a commit or a file, or on where you are.
+  void runOwn(OwnCommand c, {String? branch, String? commit, String? file}) {
+    final d = desk!;
+    final names = {
+      'BRANCH': ?(branch ?? d.state.branch),
+      'COMMIT': ?(commit ?? d.state.head),
+      // a name that begins with a dash would look like an option
+      if (file != null) 'FILE': file.startsWith('-') ? './$file' : file,
+    };
+    final List<String> words;
+    try {
+      words = c.filled(names, home: Settings.home());
+    } on Unfit catch (e) {
+      return say(Message('${c.name} didn\'t run. ${e.why}', trouble: true));
+    }
+    if (!c.asks) return unawaited(_runOwn(d, c.name, words, names));
+    ask?.call(
+      Question(
+        title: '${c.name}?',
+        note: 'This runs in ${d.name}:\n${words.join(' ')}',
+        fields: const [],
+        button: 'Run it',
+        onDone: (_, _) async {
+          // the question has to close first, or it would close the window of the command
+          Timer.run(() => unawaited(_runOwn(d, c.name, words, names)));
+          return null;
+        },
+      ),
+    );
+  }
+
+  Future<void> _runOwn(Desk d, String name, List<String> words, Map<String, String> names) async {
+    if (_gone) return;
+    final run = OwnRun(name, words, d.path, opener.errand(words, d.path, names));
+    runs.insert(0, run);
+    final old = runs.where((r) => !r.running && !r.watched).skip(4).toList();
+    runs.removeWhere(old.contains);
+    for (final r in old) {
+      r.dispose();
+    }
+    showRun?.call(run);
+    await run.over;
+    if (_gone) return;
+    if (!run.watched) {
+      say(Message(run.well ? '$name is done' : (run.stopping ? '$name was stopped' : '$name failed'), action: 'Show it', onAction: () => showRun?.call(run), trouble: !run.well && !run.stopping));
+    }
+    // it may have changed anything
+    await d.refresh();
   }
 
   /// Asks for the command of a program that isn't on the list.

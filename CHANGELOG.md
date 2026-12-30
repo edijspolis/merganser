@@ -9,6 +9,9 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 - Bring that work here: merge its commits, or copy all of it into your files without a commit. Then remove the folder.
 - Filter the commits by author, date and file. The button in the filter field helps you with it.
 - Larger or smaller text, in Settings or with Ctrl+Plus and Ctrl+Minus. Everything around it grows along.
+- Settle conflicts without the mouse: ↑ or ↓ takes a side, B keeps both, E lets you write, ← and → go from one to the next, and Enter goes on.
+- Your own commands in the menus of commits, branches and files, such as running the tests or a deploy script. Add them in Settings, and see what they print.
+- What you pick in a menu now also works when another program switched the branch while the menu was open.
 
 ## 1.9.0
 

@@ -157,6 +157,7 @@ Click a line to open it.
 - **Merge**: conflicts as a choice between two sides, with the finished file next to it. Click any line of that file to change it,
   in a conflict or around one; everything else stays as it is, to the byte. Or open a file in a merge tool, such as
   Meld, KDiff3, Sublime Merge or VS Code. What you save there counts once you finish the merge, and you can start a file over.
+  All of it works without the mouse, too: ↑ and ↓ take a side, Enter goes on.
 - **Clean up commits**: before you push, put commits in another order, squash them into one, change their messages or drop
   them. It is under More on every commit that no server has yet.
 - **Split or amend an older commit**, also before you push. Split takes files or single lines out of it, which become the next
@@ -181,6 +182,9 @@ Click a line to open it.
   say whether each works, and a few steps later it shows the commit that broke it. Then you go back to where you began.
 - **Git commands** (Ctrl+L): what Merganser ran in this repository since it started, how long it took, and what git said when it
   went wrong. Passwords in addresses are left out.
+- **Your own commands**: put what you run often into the menus of commits, branches, changed files or the repository, such as
+  `./deploy.sh $BRANCH` or `npm test`. Add them in Settings. They run on this computer, a window shows what they print, and
+  they go on when you close it. Names of branches and files are handed over as they are, so none can turn into a command.
 
 </details>
 
@@ -275,6 +279,11 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+Shift+B | Start a new branch |
 | Ctrl+Z | Undo what you just did, or pick an earlier step (in a field, it takes back typing) |
 | ↑ ↓, Page Up, Page Down, Home, End | Walk through the commits |
+| ↑ or ↓ in a merge | Take the upper or the lower side |
+| B in a merge | Keep both |
+| E in a merge | Write the lines yourself, Ctrl+Enter when you are done |
+| ← or → in a merge | The decision before, or the next one |
+| Enter in a merge | What the large button says: the next open decision, or finish |
 | ↑ ↓, Space in Changes | Walk through the files, tick or untick |
 | Shift+click, Ctrl+click, Shift+↑ ↓, Ctrl+A in Changes | Pick several files |
 | Right click on a commit, or Shift+F10 | Everything that can be done with it |

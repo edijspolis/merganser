@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'own.dart';
+
 /// A repository the app knows about.
 class Known {
   Known(this.path, this.opened);
@@ -68,6 +70,9 @@ class Settings {
   /// The commands of the editor, the terminal and the merge tool you chose, or nothing for the likeliest ones.
   String? editor, terminal, merger;
 
+  /// Your own commands, in the order of the menus.
+  final own = <OwnCommand>[];
+
   /// The repositories that are open in tabs, from left to right.
   List<String> tabs = [];
 
@@ -102,6 +107,7 @@ class Settings {
       editor = all['editor'] as String?;
       terminal = all['terminal'] as String?;
       merger = all['merger'] as String?;
+      own.addAll((all['own'] as List? ?? []).map(OwnCommand.read).nonNulls);
       tabs = [for (final t in all['tabs'] as List? ?? []) t as String];
       checkUpdates = all['checkUpdates'] != false;
       checkedAt = all['checkedAt'] as int? ?? 0;
@@ -144,6 +150,7 @@ class Settings {
     'editor': editor,
     'terminal': terminal,
     'merger': merger,
+    'own': [for (final c in own) c.json],
     'tabs': tabs,
     'checkUpdates': checkUpdates,
     'checkedAt': checkedAt,

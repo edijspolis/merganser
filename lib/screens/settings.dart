@@ -14,6 +14,7 @@ import '../model/words.dart';
 import 'commit_sheet.dart';
 import 'updates.dart';
 import 'keys.dart';
+import 'own.dart';
 
 /// Shows what can be set, all on one page. Every choice counts at once.
 Future<void> showSettings(BuildContext context, Shell shell) => showPaper(context, label: 'Settings', width: 780, builder: (_) => _Settings(shell));
@@ -240,6 +241,11 @@ class _SettingsState extends State<_Settings> {
                       _Line('Editor', 'Opens files from a commit or from your changes.', _program('editor', _editor, _editors, set.editor, (v) => set.editor = v)),
                       _Line('Terminal', 'Opens in the folder of the repository, from Ctrl+K.', _program('terminal', _terminal, _terminals, set.terminal, (v) => set.terminal = v)),
                       _Line('Merge tool', 'Settles a file with conflicts, from the merge screen.', _program('merge tool', _merger, _mergers, set.merger, (v) => set.merger = v)),
+                      _Line(
+                        'Your own commands',
+                        set.own.isEmpty ? 'Puts commands that you write into the menus of commits, branches and files.' : set.own.map((c) => c.name).join(', '),
+                        PaperButton(set.own.isEmpty ? 'Add one' : 'Change', onTap: () => showOwn(context, shell).then((_) => mounted ? setState(() {}) : null)),
+                      ),
                     ]),
                     if (shell.updates.able)
                       _Section('New versions', [

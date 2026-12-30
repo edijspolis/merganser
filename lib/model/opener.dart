@@ -35,6 +35,11 @@ class Opener {
   /// Runs a program until it ends, and tells how. What it prints goes where Merganser's own words go.
   Future<int> Function(List<String> command, String folder) run = _run;
 
+  /// Runs a command of your own, whose words someone may follow.
+  Future<Errand> Function(List<String> command, String folder, Map<String, String> names) errand = _errand;
+
+  static Future<Errand> _errand(List<String> command, String folder, Map<String, String> names) => Errand.start(command: command, folder: folder, names: names);
+
   /// The engine runs it. If Dart waited for it, it would also collect the git commands that end meanwhile.
   static Future<int> _run(List<String> command, String folder) async {
     final it = await Running.start(command: command, folder: folder);

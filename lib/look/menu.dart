@@ -4,6 +4,13 @@ import 'ink.dart';
 import 'motion.dart';
 import 'tap.dart';
 
+/// What all menus and paper dialogs open in.
+final paperStage = GlobalKey<NavigatorState>();
+
+/// Where to open something from. A menu stays open while the screen behind it changes, such as when another program
+/// switches the branch, and what the menu belonged to may be gone by the time you pick something.
+BuildContext _standing(BuildContext context) => context.mounted ? context : paperStage.currentContext ?? context;
+
 class MenuEntry {
   const MenuEntry(this.title, {this.note = '', required this.onTap, this.starts = false});
   final String title, note;
@@ -147,6 +154,7 @@ class _MenuPlace extends SingleChildLayoutDelegate {
 
 /// Shows a paper dialog near the top of the window, over darkened water.
 Future<T?> showPaper<T>(BuildContext context, {required String label, double width = 680, required WidgetBuilder builder}) {
+  context = _standing(context);
   final time = MotionScope.time(context, 250);
   return showGeneralDialog<T>(
     context: context,

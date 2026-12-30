@@ -3,7 +3,7 @@
 mod lab;
 
 use lab::Lab;
-use merganser_engine::api::library::{ask_program, Running};
+use merganser_engine::api::library::{ask_program, Errand, Running};
 use merganser_engine::api::session::open_session;
 use merganser_engine::api::types::DecisionKind;
 use merganser_engine::git::cli::{self, git, look, Stop};
@@ -106,4 +106,93 @@ fn runs_other_programs() {
     std::thread::sleep(std::time::Duration::from_millis(600));
     assert_eq!((r.ended(), r.ended()), (Some(3), Some(3)));
     assert!(Running::start(words(&["nothing-like-it"]), folder).is_err());
+}
+
+/// Waits for the end of an errand.
+fn over(e: &Errand) -> i32 {
+    for _ in 0..500 {
+        if let Some(code) = e.ended() {
+            return code;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("it goes on and on: {}", e.said());
+}
+
+fn errand(all: &[&str]) -> Errand {
+    let names = [("BRANCH".to_string(), "a;b $(c)".to_string())].into();
+    Errand::start(all.iter().map(|w| w.to_string()).collect(), std::env::temp_dir().to_string_lossy().into_owned(), names).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn keeps_what_an_errand_prints() {
+    // both ways of printing, in the order they came, and the code
+    let e = errand(&["sh", "-c", "echo one; echo two >&2; echo three; exit 3"]);
+    assert_eq!((over(&e), e.said().as_str(), e.cut()), (3, "one\ntwo\nthree\n", false));
+    // nobody reads the words but the program itself
+    let e = errand(&["echo", "$(id);`id`", "a  b", "&& id"]);
+    assert_eq!((over(&e), e.said().as_str()), (0, "$(id);`id` a  b && id\n"));
+    // a shell knows the names
+    let e = errand(&["sh", "-c", "echo \"$BRANCH\""]);
+    assert_eq!((over(&e), e.said().as_str()), (0, "a;b $(c)\n"));
+    // colours, a progress line and the title of the window
+    let e = errand(&["printf", "\\033]0;hi\\007\\033[1;32mok\\033[0m\\r\\n10%%\\r55%%\\rdone\\nlast\\r"]);
+    assert_eq!((over(&e), e.said().as_str()), (0, "ok\ndone\nlast"));
+    // of a lot, the end stays
+    let e = errand(&["seq", "1", "100000"]);
+    assert_eq!(over(&e), 0);
+    let said = e.said();
+    assert!(e.cut() && said.len() <= 64 * 1024 && said.ends_with("\n99999\n100000\n"), "{}", said.len());
+    let first: u32 = said.lines().next().unwrap().parse().unwrap();
+    assert_eq!(said.lines().count() as u32, 100_001 - first);
+    let e = Errand::start(vec!["nothing-like-it".into()], "/".into(), Default::default());
+    assert_eq!(e.err().unwrap().message, "nothing-like-it didn't start");
+    assert!(Errand::start(vec![], "/".into(), Default::default()).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn stops_an_errand() {
+    let quick = std::time::Instant::now();
+    // with what it started
+    let e = errand(&["sh", "-c", "echo on; sleep 30; echo never"]);
+    while e.said().is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(e.ended(), None);
+    e.stop();
+    assert_eq!((over(&e), e.said().as_str()), (-1, "on\n"));
+    // stopping again does nothing
+    e.stop();
+    // one that doesn't listen
+    let e = errand(&["sh", "-c", "trap '' TERM; echo on; while true; do sleep 1; done"]);
+    while e.said().is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    e.stop();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(e.ended(), None);
+    e.stop();
+    assert_eq!(over(&e), -1);
+    // what it leaves running isn't waited for
+    let e = errand(&["sh", "-c", "sleep 20 & echo off"]);
+    assert_eq!((over(&e), e.said().as_str()), (0, "off\n"));
+    assert!(quick.elapsed().as_secs() < 10);
+}
+
+#[cfg(unix)]
+#[test]
+fn finds_a_script_in_the_repository() {
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new();
+    std::fs::create_dir_all(lab.path("tools")).unwrap();
+    std::fs::write(lab.path("tools/go.sh"), "#!/bin/sh\necho \"$1\" in $(basename \"$PWD\")\n").unwrap();
+    std::fs::set_permissions(lab.path("tools/go.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let folder = lab.path("").to_string_lossy().into_owned();
+    let here = lab.path("").file_name().unwrap().to_string_lossy().into_owned();
+    for name in ["./tools/go.sh", "tools/go.sh"] {
+        let e = Errand::start(vec![name.into(), "x".into()], folder.clone(), Default::default()).unwrap();
+        assert_eq!((over(&e), e.said()), (0, format!("x in {here}\n")));
+    }
 }

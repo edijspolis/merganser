@@ -284,7 +284,7 @@ void main() {
     final lab = await Lab.open(t);
     int? code;
     await t.runAsync(() async {
-      final going = lab.shell.opener.run(['sh', '-c', 'sleep 2; exit 4'], lab.repo).then((c) => code = c);
+      final going = lab.reallyRun(['sh', '-c', 'sleep 2; exit 4'], lab.repo).then((c) => code = c);
       // if Dart waited for that program, some of these would fail with "No child processes"
       for (var i = 0; i < 60; i++) {
         await lab.desk.session.fetchRemote(name: 'origin');
@@ -298,6 +298,8 @@ void main() {
   testWidgets('says when a merge tool does not work', (t) async {
     final lab = await Lab.open(t), shell = lab.shell;
     shell.settings.merger = r'nothing-like-it $MERGED';
+    // there is no such program, so nothing opens
+    shell.opener.run = lab.reallyRun;
     await lab.tap(lab.branch('main'));
     await lab.tap('Merge into storm-alerts');
     await lab.until(() => shell.screen == Screen.merge, 'the merge screen');

@@ -2644,6 +2644,22 @@ class Desk extends ChangeNotifier {
     goToSpot(open >= 0 ? open : max(0, decisions.indexWhere((d) => !settled(d))));
   }
 
+  /// The one before or after this one, around the ends.
+  void stepSpot(int by) {
+    if (decisions.length > 1) goToSpot((spot + by) % decisions.length);
+  }
+
+  /// What the large button does: done with writing, the next decision that is open, or the end of it.
+  void goOn() {
+    if (busy != null) return;
+    if (writing != null) return doneWriting();
+    if (undecided == 0) {
+      unawaited(finish());
+    } else if (decision case final d? when settled(d)) {
+      nextDecision();
+    }
+  }
+
   Future<void> finish() async {
     stopWriting();
     if (undecided > 0) return;

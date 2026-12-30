@@ -36,6 +36,13 @@ const allKeys = {
     ('Shift+F10', 'What can be done with this commit, as with a right click'),
   ],
   'In Changes': [('↑ ↓', 'Walk through the files'), ('Space', 'Tick or untick'), ('Shift+↑ ↓', 'Pick several files'), ('Ctrl+A', 'Pick all files')],
+  'In a merge': [
+    ('↑ or ↓', 'Take the upper or the lower side'),
+    ('B', 'Keep both'),
+    ('E', 'Write the lines yourself, Ctrl+Enter when you are done'),
+    ('← or →', 'The decision before, or the next one'),
+    ('Enter', 'What the large button says: the next open decision, or finish'),
+  ],
   'The window': [('Ctrl+O', 'Open a folder'), ('Ctrl+Tab', 'The next tab, with Shift the one before'), ('Ctrl+W', 'Close the tab'), ('Ctrl+,', 'Settings'), ('F1', 'This list')],
 };
 

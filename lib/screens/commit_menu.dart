@@ -4,8 +4,10 @@ import 'package:flutter/widgets.dart';
 import '../engine/api/types.dart';
 import '../look/menu.dart';
 import '../model/desk.dart';
+import '../model/own.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'own.dart';
 import 'shelf.dart';
 import 'split.dart';
 import 'tidy.dart';
@@ -44,7 +46,7 @@ class CommitDeeds {
 
   Future<void> _with(void Function(CommitInfo) act) async {
     final it = info ?? await desk.about(id);
-    if (it != null && context.mounted && shell.desk == desk) act(it);
+    if (it != null && shell.desk == desk) act(it);
   }
 
   MenuEntry get browse => MenuEntry(
@@ -125,8 +127,10 @@ class CommitDeeds {
       MenuEntry('Move ${desk.hereName} here', note: 'The branch ends at this commit then', onTap: () => _with(shell.askMove)),
   ];
 
+  List<MenuEntry> get own => ownEntries(shell, Spot.commit, commit: id);
+
   /// Under More, next to the buttons.
-  List<MenuEntry> get rare => [browse, ...split, ...tidy, ...compare(), ...tag, copy, ...patch, ...hunt, ...move];
+  List<MenuEntry> get rare => [browse, ...split, ...tidy, ...compare(), ...tag, copy, ...patch, ...hunt, ...move, ...own];
 
   /// Everything, for a click with the right button. [picking] has to do with other commits, too.
   List<MenuEntry> all(List<MenuEntry> picking) {
@@ -155,6 +159,7 @@ class CommitDeeds {
       [browse, ...compare(named: true), ...hunt],
       picking,
       [...patch, copy],
+      own,
     ]);
   }
 }

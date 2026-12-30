@@ -9,6 +9,7 @@ pub mod compare;
 pub mod conflict;
 pub mod diff;
 pub mod dig;
+pub mod errand;
 pub mod fault;
 pub mod files;
 pub mod gone;

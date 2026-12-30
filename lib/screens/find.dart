@@ -12,6 +12,7 @@ import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
 import '../model/desk.dart';
+import '../model/own.dart';
 import '../model/settings.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -25,6 +26,7 @@ import 'file_sheet.dart';
 import 'history.dart';
 import 'keys.dart';
 import 'online.dart';
+import 'own.dart';
 import 'partners.dart';
 import 'parts.dart';
 import 'patch.dart';
@@ -235,6 +237,17 @@ class _FindState extends State<_Find> {
           _Item(Ink.dark ? 'Use the light look' : 'Use the dark look', 'Action', () => shell.setLight(Ink.dark ? Light.day : Light.night), also: 'dark mode light mode night day theme colours colors'),
           _Item('Add a co-author', 'Action', () => showPartners(context, shell), also: 'pair with partner'),
         ],
+        for (final r in shell.runs) _Item(r.running ? 'Look at ${r.name}, which is running' : 'See what ${r.name} printed', 'Action', () => shell.showRun?.call(r), also: 'output command own'),
+        for (final c in shell.settings.own)
+          if (c.spot == Spot.repository)
+            _Item(c.name, 'Your command', () => shell.runOwn(c), also: '${c.command} run own custom')
+          else if (c.spot == Spot.branch && d.here != null)
+            _Item('${c.name}: ${d.hereName}', 'Your command', () => shell.runOwn(c), also: '${c.command} run own custom')
+          else if (c.spot == Spot.commit && d.info != null)
+            _Item('${c.name}: ${d.info!.short}', d.info!.title, () => shell.runOwn(c, commit: d.info!.id), also: '${c.command} run own custom')
+          else if (c.spot == Spot.file && shell.screen == Screen.changes && d.openChange != null)
+            _Item('${c.name}: ${baseName(d.openChange!)}', 'Your command', () => shell.runOwn(c, file: d.openChange), also: '${c.command} run own custom'),
+        if (words.isNotEmpty) _Item('Your own commands', 'Action', () => showOwn(context, shell), also: 'custom actions scripts menu add'),
         if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
         if (words.isNotEmpty) ...[
           if (d.ticked > 0 && d.choosy && !d.merging) _Item('Stash what is ticked', 'Action', d.stashTicked, also: 'some lines files part of the changes put aside'),

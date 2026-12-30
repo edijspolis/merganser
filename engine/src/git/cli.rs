@@ -187,6 +187,41 @@ impl Family {
 }
 
 impl Stop {
+    /// Starts a program that this can stop, with everything the program starts itself.
+    pub fn start(&self, c: &mut Command) -> std::io::Result<()> {
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(c, 0);
+        let child = c.spawn()?;
+        #[cfg(windows)]
+        {
+            *self.family.lock().unwrap_or_else(|e| e.into_inner()) = Family::of(&child);
+        }
+        *self.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+        Ok(())
+    }
+
+    /// The code that what was started ended with, or nothing while it runs. Afterwards there is nothing left to stop.
+    pub fn ended(&self) -> Option<i32> {
+        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let code = match child.as_mut()?.try_wait() {
+            Ok(None) => return None,
+            Ok(Some(how)) => how.code().unwrap_or(-1),
+            Err(_) => -1,
+        };
+        *child = None;
+        Some(code)
+    }
+
+    /// For a program that doesn't listen when it is asked nicely.
+    pub fn force(&self) {
+        #[cfg(unix)]
+        if let Some(group) = self.child.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|c| rustix::process::Pid::from_raw(c.id() as i32)) {
+            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        }
+        #[cfg(not(unix))]
+        self.stop();
+    }
+
     pub fn stop(&self) {
         self.asked.store(true, Ordering::SeqCst);
         if let Some(child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {

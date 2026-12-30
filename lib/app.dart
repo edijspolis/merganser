@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart' hide Ink;
 
 import 'look/dusk.dart';
 import 'look/ink.dart';
+import 'look/menu.dart';
 import 'look/motion.dart';
 import 'look/zoom.dart';
 import 'model/shell.dart';
@@ -17,6 +18,7 @@ class MerganserApp extends StatelessWidget {
 
   Widget _app(BuildContext context) => MaterialApp(
     title: 'Merganser',
+    navigatorKey: paperStage,
     debugShowCheckedModeBanner: false,
     // for the little menu to copy and paste
     theme: ThemeData(

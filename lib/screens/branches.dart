@@ -8,8 +8,10 @@ import '../look/menu.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
 import '../model/desk.dart';
+import '../model/own.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'own.dart';
 import 'been.dart';
 import 'big.dart';
 import 'commit_sheet.dart';
@@ -116,6 +118,7 @@ List<MenuEntry> branchMenu(BuildContext context, Shell shell, Desk desk, BranchI
             : 'Everything in it is in $here already',
         onTap: () => shell.askDelete(b),
       ),
+    ...ownEntries(shell, Spot.branch, branch: b.name, commit: b.id),
   ];
 }
 

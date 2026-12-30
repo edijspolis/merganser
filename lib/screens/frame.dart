@@ -27,6 +27,7 @@ import 'header.dart';
 import 'history.dart';
 import 'keys.dart';
 import 'merge.dart';
+import 'own.dart';
 import 'repositories.dart';
 import 'requests.dart';
 import 'settings.dart';
@@ -97,6 +98,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       ..ask = ((q) => showQuestion(context, q))
       ..compare = ((from, to) => showCompare(context, shell, from: from, to: to))
       ..reviewTree = ((tree) => showReview(context, shell, tree))
+      ..showRun = ((run) => showRun(context, shell, run))
       ..filterForm = () {
         final desk = shell.desk;
         if (desk == null || desk.count == 0) return;
@@ -260,8 +262,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         shell.goTo(Place.merge);
       case LogicalKeyboardKey.digit0:
         shell.showLibrary();
-      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _screen == Screen.merge && desk?.writing != null:
-        desk!.doneWriting();
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _screen == Screen.merge:
+        desk!.goOn();
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when _screen == Screen.changes:
         // what is ticked and the message are next to the details
         _large ? shell.enlarge(false) : desk!.commit(push: keys.isShiftPressed && desk.canPushAlong);

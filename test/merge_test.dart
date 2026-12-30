@@ -394,4 +394,67 @@ void main() {
     await lab.shot('repositories-tiny');
     await lab.close();
   });
+
+  testWidgets('settles everything with the keys', (t) async {
+    final lab = await clash(t), desk = lab.desk;
+    Future<void> press(LogicalKeyboardKey key, {bool ctrl = false}) async {
+      if (ctrl) await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(key);
+      if (ctrl) await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await lab.rest();
+    }
+
+    // nothing is picked, so there is nowhere to go on to
+    await press(LogicalKeyboardKey.enter);
+    expect((desk.spot, desk.undecided), (0, 2));
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(desk.decision!.side, Side.ours);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect((desk.decision!.side, desk.undecided), (Side.theirs, 1));
+    await lab.shot('merge-keys');
+    // around the ends
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(desk.spot, 1);
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(desk.spot, 0);
+    await press(LogicalKeyboardKey.arrowLeft);
+    expect(desk.spot, 1);
+    await press(LogicalKeyboardKey.arrowLeft);
+    await press(LogicalKeyboardKey.enter);
+    expect((desk.spot, desk.undecided), (1, 1));
+
+    // while you write, the keys are for the text
+    await press(LogicalKeyboardKey.keyE);
+    expect(desk.writing, isNotNull);
+    for (final k in [LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.arrowDown, LogicalKeyboardKey.keyB, LogicalKeyboardKey.arrowLeft]) {
+      await press(k);
+      expect((desk.writing != null, desk.spot, desk.decision!.side), (true, 1, null));
+    }
+    await t.enterText(paper(), '    mine: true,');
+    await press(LogicalKeyboardKey.enter, ctrl: true);
+    expect((desk.writing, desk.undecided), (null, 0));
+    await press(LogicalKeyboardKey.keyB);
+    expect(desk.decision!.side, Side.both);
+    // behind a window, they do nothing
+    await press(LogicalKeyboardKey.f1);
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(desk.decision!.side, Side.both);
+    await press(LogicalKeyboardKey.escape);
+
+    // a button that you went to with Tab is what Enter presses
+    await press(LogicalKeyboardKey.tab);
+    await press(LogicalKeyboardKey.enter);
+    expect((desk.merging, lab.shell.screen), (true, Screen.repositories));
+    // the keys are gone with the screen, and come back with it
+    await press(LogicalKeyboardKey.arrowUp);
+    expect(desk.decision!.side, Side.both);
+    lab.shell.goTo(Place.merge);
+    await lab.rest();
+    await press(LogicalKeyboardKey.enter);
+    expect((desk.merging, lab.shell.screen), (false, Screen.history));
+    expect(lab.read(path), allOf(contains('settings.lead ?? 30'), contains('sound: SOUNDS.storm'), contains('unit: settings.depthUnit')));
+    await lab.tap('Undo');
+    expect(await lab.git(['log', '-1', '--format=%s']), 'Warn crews 40 minutes before the tide turns');
+    await lab.close();
+  });
 }

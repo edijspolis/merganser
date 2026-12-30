@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -7,7 +8,7 @@ use flutter_rust_bridge::frb;
 
 use super::types::{DiffLine, Identity, Problem, ProblemKind, RepoPeek};
 use crate::far::link;
-use crate::git::{cli::Stop, conflict, keys, library, ops, repo::Repo, sample};
+use crate::git::{cli::Stop, conflict, errand, keys, library, ops, repo::Repo, sample};
 
 /// Finds the repositories in a folder and a few levels below it.
 pub fn find_repositories(folder: String, deep: u32) -> Vec<String> {
@@ -159,6 +160,48 @@ impl Running {
             Ok(Some(how)) => Some(how.code().unwrap_or(-1)),
             Err(_) => Some(-1),
         }
+    }
+}
+
+/// A command of the person's own, which runs while the app goes on. What it prints is kept for them.
+#[frb(opaque)]
+pub struct Errand(errand::Errand);
+
+impl Errand {
+    /// Starts a program with exactly these words. No shell reads them, so that a name can't turn into a command.
+    /// `names` are there for a shell that the command itself starts.
+    pub fn start(command: Vec<String>, folder: String, names: HashMap<String, String>) -> Result<Errand, Problem> {
+        errand::Errand::start(&command, Path::new(&folder), names).map(Errand).map_err(|e| unstarted(&command, &e))
+    }
+
+    /// How often it printed something.
+    #[frb(sync)]
+    pub fn turn(&self) -> u32 {
+        self.0.turn()
+    }
+
+    /// What it printed, or the last part of it when that is a lot.
+    #[frb(sync)]
+    pub fn said(&self) -> String {
+        self.0.said()
+    }
+
+    /// Whether [`Self::said`] leaves out the beginning.
+    #[frb(sync)]
+    pub fn cut(&self) -> bool {
+        self.0.cut()
+    }
+
+    /// The code it ended with, or nothing while it runs.
+    #[frb(sync)]
+    pub fn ended(&self) -> Option<i32> {
+        self.0.ended()
+    }
+
+    /// Asks it to stop, and makes it stop the second time.
+    #[frb(sync)]
+    pub fn stop(&self) {
+        self.0.stop();
     }
 }
 

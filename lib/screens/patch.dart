@@ -11,10 +11,10 @@ import 'commit_sheet.dart';
 
 /// Asks for a patch file, and shows what is in it before anything happens.
 Future<void> choosePatch(BuildContext context, Shell shell) async {
+  final from = await shell.askFile();
+  if (from == null || shell.desk == null || paperStage.currentContext == null) return;
   // what asked may be gone by the time you chose one
-  final here = Navigator.of(context), from = await shell.askFile();
-  if (from == null || !here.mounted || shell.desk == null) return;
-  await showPaper(here.context, label: 'Apply a patch', width: 680, builder: (_) => _Patch(shell, shell.desk!, from));
+  await showPaper(paperStage.currentContext!, label: 'Apply a patch', width: 680, builder: (_) => _Patch(shell, shell.desk!, from));
 }
 
 class _Patch extends StatefulWidget {

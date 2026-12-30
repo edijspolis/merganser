@@ -15,8 +15,10 @@ import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
 import '../model/desk.dart';
+import '../model/own.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
+import 'own.dart';
 import 'commit_sheet.dart';
 import 'partners.dart';
 import 'parts.dart';
@@ -343,6 +345,7 @@ class _More extends StatelessWidget {
               : MenuEntry('Compact rows', note: 'One line for each file', onTap: () => shell.showCompact(true)),
         MenuEntry('Apply a patch', note: 'From a file that someone sent you', onTap: () => choosePatch(context, shell)),
         if (free) MenuEntry('Add a submodule', note: 'Another repository inside this one', onTap: shell.askAddPart),
+        ...ownEntries(shell, Spot.repository),
       ]);
     },
     label: 'More',
@@ -454,6 +457,7 @@ class _FileRow extends StatelessWidget {
             shell.say(Message('Copied ${f.path}'));
           },
         ),
+        ...ownEntries(shell, Spot.file, file: f.path),
       ]);
     }
 

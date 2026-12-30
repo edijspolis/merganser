@@ -12,6 +12,7 @@ import 'package:merganser/engine/api/library.dart';
 import 'package:merganser/engine/frb_generated.dart';
 import 'package:merganser/look/motion.dart';
 import 'package:merganser/model/desk.dart';
+import 'package:merganser/model/opener.dart';
 import 'package:merganser/model/settings.dart';
 import 'package:merganser/model/shell.dart';
 import 'package:merganser/screens/history.dart';
@@ -38,6 +39,10 @@ class Lab {
   final Shell shell;
   final Motion motion;
 
+  /// Runs a program for real, which only a test may do that brings a harmless one.
+  late final reallyRun = Opener(shell.settings).run;
+  late final reallyErrand = Opener(shell.settings).errand;
+
   /// The programs that would have been started, and where.
   final started = <(List<String>, String)>[];
 
@@ -59,6 +64,15 @@ class Lab {
     final lab = Lab(t, folder, shell, motion);
     // nothing may open on the screen of whoever runs the tests
     shell.opener.start = (command, at) async => lab.started.add((command, at));
+    shell.opener.run = (command, at) async {
+      lab.started.add((command, at));
+      return 0;
+    };
+    // something harmless in its place
+    shell.opener.errand = (command, at, names) {
+      lab.started.add((command, at));
+      return Errand.start(command: ['true'], folder: at, names: const {});
+    };
     addTearDown(() => folder.deleteSync(recursive: true));
     addTearDown(t.view.reset);
     // folder dialogs are the desktop's; here, everyone who asks for one changes their mind
