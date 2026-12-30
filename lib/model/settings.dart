@@ -42,6 +42,10 @@ class Settings {
   /// The changed files take one line each.
   bool compact = false;
 
+  /// How large everything in the window is, in percent.
+  int textSize = 100;
+  static const textSizes = [90, 100, 110, 125, 150];
+
   /// The share of the window you gave the details of a commit, or nothing for the usual one.
   double? details;
 
@@ -88,6 +92,7 @@ class Settings {
       ignoreSpaces = all['ignoreSpaces'] == true;
       stillWater = all['stillWater'] == true;
       compact = all['compact'] == true;
+      if (all['textSize'] case final int n when textSizes.contains(n)) textSize = n;
       if (all['details'] case final num n when n > 0 && n < 1) details = n.toDouble();
       if (all['fetchEvery'] case final int n when fetchChoices.contains(n)) fetchEvery = n;
       servers.addAll((all['servers'] as Map? ?? {}).cast<String, bool>());
@@ -129,6 +134,7 @@ class Settings {
     'ignoreSpaces': ignoreSpaces,
     'stillWater': stillWater,
     'compact': compact,
+    'textSize': textSize,
     'details': details,
     'fetchEvery': fetchEvery,
     'servers': servers,

@@ -37,7 +37,7 @@ use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 flutter_rust_bridge::frb_generated_boilerplate!(default_stream_sink_codec = SseCodec, default_rust_opaque = RustOpaqueMoi, default_rust_auto_opaque = RustAutoOpaqueMoi,);
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -678610247;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -739719264;
 
 // Section: executor
 
@@ -311,7 +311,7 @@ fn wire__crate__api__session__Look_search_impl(
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Look>>>::sse_decode(&mut deserializer);
-            let api_text = <String>::sse_decode(&mut deserializer);
+            let api_sought = <crate::api::types::Sought>::sse_decode(&mut deserializer);
             let api_finder = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -325,7 +325,7 @@ fn wire__crate__api__session__Look_search_impl(
                         }
                     }
                     let api_that_guard = api_that_guard.unwrap();
-                    let output_ok = crate::api::session::Look::search(&*api_that_guard, api_text, api_finder)?;
+                    let output_ok = crate::api::session::Look::search(&*api_that_guard, api_sought, api_finder)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -5176,6 +5176,27 @@ fn wire__crate__api__library__sign_out_impl(
         },
     )
 }
+fn wire__crate__api__types__sought_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo { debug_name: "sought_default", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal },
+        move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::types::Sought::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__library__start_repository_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -7094,6 +7115,18 @@ impl SseDecode for crate::api::types::SignState {
     }
 }
 
+impl SseDecode for crate::api::types::Sought {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_words = <Vec<String>>::sse_decode(deserializer);
+        let mut var_author = <String>::sse_decode(deserializer);
+        let mut var_since = <Option<i64>>::sse_decode(deserializer);
+        let mut var_until = <Option<i64>>::sse_decode(deserializer);
+        let mut var_file = <String>::sse_decode(deserializer);
+        return crate::api::types::Sought { words: var_words, author: var_author, since: var_since, until: var_until, file: var_file };
+    }
+}
+
 impl SseDecode for crate::api::types::SpanInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7424,8 +7457,9 @@ fn pde_ffi_dispatcher_primary_impl(
         158 => wire__crate__api__library__reach_server_impl(port, ptr, rust_vec_len, data_len),
         159 => wire__crate__api__library__server_of_impl(port, ptr, rust_vec_len, data_len),
         160 => wire__crate__api__library__set_git_identity_impl(port, ptr, rust_vec_len, data_len),
-        163 => wire__crate__api__library__start_repository_impl(port, ptr, rust_vec_len, data_len),
-        164 => wire__crate__api__library__trust_folder_impl(port, ptr, rust_vec_len, data_len),
+        163 => wire__crate__api__types__sought_default_impl(port, ptr, rust_vec_len, data_len),
+        164 => wire__crate__api__library__start_repository_impl(port, ptr, rust_vec_len, data_len),
+        165 => wire__crate__api__library__trust_folder_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7458,7 +7492,7 @@ fn pde_ffi_dispatcher_sync_impl(
         151 => wire__crate__api__library__colour_lines_impl(ptr, rust_vec_len, data_len),
         161 => wire__crate__api__library__sign_in_impl(ptr, rust_vec_len, data_len),
         162 => wire__crate__api__library__sign_out_impl(ptr, rust_vec_len, data_len),
-        165 => wire__crate__api__library__use_server_impl(ptr, rust_vec_len, data_len),
+        166 => wire__crate__api__library__use_server_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -8764,6 +8798,25 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::SignState {
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::SignState {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::types::SignState> for crate::api::types::SignState {
     fn into_into_dart(self) -> crate::api::types::SignState {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::Sought {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.words.into_into_dart().into_dart(),
+            self.author.into_into_dart().into_dart(),
+            self.since.into_into_dart().into_dart(),
+            self.until.into_into_dart().into_dart(),
+            self.file.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::Sought {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::Sought> for crate::api::types::Sought {
+    fn into_into_dart(self) -> crate::api::types::Sought {
         self
     }
 }
@@ -10592,6 +10645,17 @@ impl SseEncode for crate::api::types::SignState {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::types::Sought {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.words, serializer);
+        <String>::sse_encode(self.author, serializer);
+        <Option<i64>>::sse_encode(self.since, serializer);
+        <Option<i64>>::sse_encode(self.until, serializer);
+        <String>::sse_encode(self.file, serializer);
     }
 }
 

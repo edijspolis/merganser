@@ -106,6 +106,9 @@ Click a line to open it.
   of a branch or tag, under More on every commit, and in Ctrl+K. Or select a commit and click another one while holding Ctrl.
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
   Open it from a file in History or Changes, or find any file with Ctrl+K.
+- **Filter the commits** (Ctrl+F) by words, author, date and file, such as `author:mara since:2026-12-01 file:src/alerts`. The button in the
+  field writes that for you. Days can also be `today`, `yesterday`, `7d` or `2026-12`, and a star in a path stands for anything. A merge
+  only counts for a file that it changed itself.
 - **Search the code of all commits** (Ctrl+Shift+F): type a piece of code, and see every commit that added or removed it, newest
   first, with the place marked, while it still looks through the rest. On all branches or only the current one. As in `git log -S`, a commit counts
   when the code is there more or less often after it, so one that only moves it within a file doesn't, and neither does a merge.
@@ -237,7 +240,7 @@ Click a line to open it.
 - **New versions**: an installed Merganser asks GitHub at the start and once a day whether there is a newer one, and says so at the edge
   of the window. It shows what is new and downloads the package, but you install it. On Linux, Merganser offers
   to restart once that is done. Settings switches the asking off.
-- **Settings** (Ctrl+,): how often to fetch, how changes look, the moving water, your name and email, and where clones go.
+- **Settings** (Ctrl+,): how often to fetch, how changes look, the size of the text, the moving water, your name and email, and where clones go.
 
 </details>
 
@@ -261,6 +264,7 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+O | Open a folder |
 | Ctrl+, | Settings |
 | Ctrl+R | Pull requests and issues |
+| Ctrl+Plus, Ctrl+Minus | Larger or smaller text, and everything around it |
 | Ctrl+E | Open the details large, over the whole window, Esc goes back |
 | Drag the left edge of a commit's details | Make them wider, up to half of the window. A double click sets them back |
 | Ctrl+Shift+Enter | Commit and push |

@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 use gix::bstr::ByteSlice;
 use gix::ObjectId;
@@ -168,6 +169,11 @@ const MOST_ASKED: usize = 300;
 
 /// What goes on in the other folders, the latest first, and after them this one. Nothing when there is only one.
 pub fn at_work(repo: &Repo) -> Outcome<Vec<Work>> {
+    at_work_when(repo, SLOW)
+}
+
+/// The same, with another idea of what is slow.
+pub fn at_work_when(repo: &Repo, slow: Duration) -> Outcome<Vec<Work>> {
     if places(repo).is_empty() {
         return Ok(Vec::new());
     }
@@ -178,7 +184,7 @@ pub fn at_work(repo: &Repo) -> Outcome<Vec<Work>> {
     // a few at a time, as each one reads a whole folder
     for some in others.chunks(4) {
         busy.extend(std::thread::scope(|s| {
-            let asked: Vec<_> = some.iter().map(|t| s.spawn(move || work(repo, t, head))).collect();
+            let asked: Vec<_> = some.iter().map(|t| s.spawn(move || work(repo, t, head, slow))).collect();
             // one that can't be read doesn't hide the rest
             asked.into_iter().filter_map(|a| a.join().ok()?.ok()).collect::<Vec<_>>()
         }));
@@ -188,9 +194,41 @@ pub fn at_work(repo: &Repo) -> Outcome<Vec<Work>> {
     Ok(busy)
 }
 
-fn work(repo: &Repo, tree: &Tree, head: Option<ObjectId>) -> Outcome<Work> {
+/// Looking into a folder took long, when its index was like this.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Looked {
+    index: SystemTime,
+    /// Git had its chance to write down what it found out.
+    told: bool,
+}
+
+/// Longer than this is worth doing something about.
+const SLOW: Duration = Duration::from_millis(150);
+/// Someone who wrote the index a moment ago may be about to do it again.
+const QUIET: Duration = Duration::from_secs(5);
+
+/// The changed files of another folder. Right after git filled a folder it can't tell by the times of the files that they
+/// are unchanged, so it reads them, each time, until it may write that down. That takes a lock for a moment, which could
+/// be in the way of whoever works there. So it is done only where it helps, when nobody is at it, and once for each index.
+fn changed(repo: &Repo, there: &Repo, slow: Duration) -> Outcome<Vec<String>> {
+    let index = || there.git_dir.join("index").metadata().and_then(|m| m.modified()).ok();
+    let known = || repo.looks.lock().unwrap().get(&there.root).copied();
+    let before = index();
+    let tell = before.is_some_and(|at| known() == Some(Looked { index: at, told: false }) && at.elapsed().is_ok_and(|t| t >= QUIET));
+    let start = Instant::now();
+    let files = status::each_name_in(if tell { git(&there.root) } else { look(&there.root) })?;
+    if let Some(at) = if tell { index() } else { before } {
+        // it may be a big folder, where nothing helps
+        if tell || start.elapsed() >= slow && known().is_none_or(|k| k.index != at) {
+            repo.looks.lock().unwrap().insert(there.root.clone(), Looked { index: at, told: tell });
+        }
+    }
+    Ok(files)
+}
+
+fn work(repo: &Repo, tree: &Tree, head: Option<ObjectId>, slow: Duration) -> Outcome<Work> {
     let there = Repo::open(Path::new(&tree.path))?;
-    let files = status::each_name(&there)?;
+    let files = changed(repo, &there, slow)?;
     let stamp = |f: &String| Some(there.root.join(f).symlink_metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64);
     let mut time = files.iter().take(MOST_ASKED).filter_map(stamp).max().unwrap_or(0);
     let mut commits = 0;

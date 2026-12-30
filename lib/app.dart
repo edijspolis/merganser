@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart' hide Ink;
 import 'look/dusk.dart';
 import 'look/ink.dart';
 import 'look/motion.dart';
+import 'look/zoom.dart';
 import 'model/shell.dart';
 import 'screens/frame.dart';
 
@@ -24,15 +25,17 @@ class MerganserApp extends StatelessWidget {
       splashFactory: NoSplash.splashFactory,
       textSelectionTheme: const TextSelectionThemeData(selectionColor: Color(0x6627c2ae), cursorColor: Ink.ringOnWater, selectionHandleColor: Ink.accent),
     ),
-    builder: (context, child) => MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.2,
-      child: MotionScope(
-        motion: motion,
-        child: Material(
-          color: Ink.deep,
-          child: DefaultTextStyle(
-            style: Type.ui(color: Ink.foam),
-            child: child!,
+    builder: (context, child) => Zoomed(
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.2,
+        child: MotionScope(
+          motion: motion,
+          child: Material(
+            color: Ink.deep,
+            child: DefaultTextStyle(
+              style: Type.ui(color: Ink.foam),
+              child: child!,
+            ),
           ),
         ),
       ),

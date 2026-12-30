@@ -61,6 +61,8 @@ void main() {
         ];
         final ctrl = dice.nextBool(), k = ctrl ? held[dice.nextInt(held.length)] : plain[dice.nextInt(plain.length)];
         did.add('key ${ctrl ? 'Ctrl+' : ''}${k.keyLabel}');
+        // Flutter's own checks don't allow Escape for a window that was never drawn
+        await t.pump();
         if (ctrl) await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await t.sendKeyEvent(k);
         if (ctrl) await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);

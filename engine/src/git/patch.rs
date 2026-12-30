@@ -50,7 +50,11 @@ pub fn since(repo: &Repo, base: &str, files: &[FileSum]) -> Outcome<Vec<u8>> {
     let dir = ops::scratch(repo)?;
     let index = dir.0.join("index");
     if repo.git_dir.join("index").exists() {
-        std::fs::copy(repo.git_dir.join("index"), &index)?;
+        let real = repo.git_dir.join("index");
+        let written = real.metadata()?.modified()?;
+        std::fs::copy(real, &index)?;
+        // git compares files with this time to know which ones may have changed right after it looked
+        std::fs::File::options().write(true).open(&index)?.set_modified(written)?;
     }
     let list = |names: Vec<&str>| names.iter().flat_map(|n| n.bytes().chain([0])).collect::<Vec<u8>>();
     let new = list(files.iter().filter(|f| f.kind == ChangeKind::New).map(|f| f.path.as_str()).collect());

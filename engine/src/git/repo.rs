@@ -13,7 +13,7 @@ use super::cli::{self, look};
 use super::fault::unreadable;
 use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
 use super::history::{History, Known, Mark, MarkKind};
-use super::{away, remotes};
+use super::{away, remotes, trees};
 use super::stashes::{self, Stash};
 use super::{Fault, FaultKind, Outcome};
 
@@ -31,6 +31,8 @@ pub struct Repo {
     known: Known,
     /// Someone has asked for the changed files.
     asked: AtomicBool,
+    /// What it was like to look into the other folders of this repository.
+    pub(super) looks: Mutex<HashMap<PathBuf, trees::Looked>>,
 }
 
 /// What is checked out. No `id` means the first commit is still to come, no `branch` means a bare commit is checked out.
@@ -136,12 +138,12 @@ impl Repo {
         let mut next = || lines.next().ok_or_else(|| Fault::other("Git gave an answer that makes no sense.").detail(text.clone()));
         let (root, git_dir, common) = (next()?, next()?, next()?);
         let common_dir = if common.is_absolute() { common } else { path.join(common) };
-        Ok(Repo { root, git_dir, common_dir, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), asked: AtomicBool::new(false) })
+        Ok(Repo { root, git_dir, common_dir, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), asked: AtomicBool::new(false), looks: Mutex::default() })
     }
 
     /// A repository on another computer, of which there is no more than the name here.
     pub fn elsewhere(root: PathBuf) -> Repo {
-        Repo { git_dir: root.join(".git"), common_dir: root.join(".git"), root, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), asked: AtomicBool::new(false) }
+        Repo { git_dir: root.join(".git"), common_dir: root.join(".git"), root, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), asked: AtomicBool::new(false), looks: Mutex::default() }
     }
 
     /// True for the first one who asks.

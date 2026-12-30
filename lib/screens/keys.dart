@@ -25,6 +25,7 @@ const allKeys = {
     ('Ctrl+R', 'Pull requests and issues'),
     ('Ctrl+F', 'Filter the commits, or the files in Changes'),
     ('Ctrl+Shift+F', 'Search the code of all commits'),
+    ('Ctrl+Plus, Ctrl+Minus', 'Larger or smaller text'),
     ('Ctrl+E', 'Open the details large, Esc goes back'),
     ('Ctrl+L', 'The git commands that Merganser ran'),
     ('F5', 'Look again'),

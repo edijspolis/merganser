@@ -1,9 +1,11 @@
 //! A finished look at history. It never changes; a newer look replaces it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use gix::bstr::ByteSlice;
+use gix::bstr::{BStr, BString, ByteSlice};
+use gix::objs::TreeRefIter;
 use gix::ObjectId;
 use serde::{Deserialize, Serialize};
 
@@ -183,47 +185,186 @@ impl History {
 
     /// Rows whose message, author or hash contains every word.
     pub fn search(&self, text: &str) -> Outcome<Vec<u32>> {
-        self.search_while(text, || true)
+        self.search_while(&Sought { words: text.split_whitespace().map(String::from).collect(), ..Sought::default() }, || true)
     }
 
-    /// The same, for as long as someone still wants to know.
-    pub fn search_while(&self, text: &str, wanted: impl Fn() -> bool + Sync) -> Outcome<Vec<u32>> {
-        let words: Vec<String> = text.split_whitespace().map(str::to_lowercase).collect();
-        let Some(disk) = self.disk.as_ref().filter(|_| !words.is_empty() && !self.graph.is_empty()) else { return Ok(Vec::new()) };
+    /// The rows of the commits that someone is after, for as long as that one still wants to know.
+    pub fn search_while(&self, sought: &Sought, wanted: impl Fn() -> bool + Sync) -> Outcome<Vec<u32>> {
+        let Some(disk) = self.disk.as_ref().filter(|_| *sought != Sought::default() && !self.graph.is_empty()) else { return Ok(Vec::new()) };
+        let small = |all: &[String]| all.iter().map(|w| w.to_lowercase()).collect::<Vec<_>>();
+        let (words, author) = (small(&sought.words), sought.author.to_lowercase());
+        let author: Vec<&str> = author.split_whitespace().collect();
+        let place = (!sought.file.trim().is_empty()).then(|| Place::new(&sought.file));
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
-        let chunk = self.graph.len().div_ceil(threads);
-        let found = std::thread::scope(|s| {
-            let parts: Vec<_> = self
-                .graph
-                .ids
-                .chunks(chunk)
-                .enumerate()
-                .map(|(part, ids)| {
-                    let (words, shared, wanted) = (&words, &disk.shared, &wanted);
-                    s.spawn(move || -> Outcome<Vec<u32>> {
-                        let repo = shared.to_thread_local();
-                        let mut out = Vec::new();
-                        for (i, id) in ids.iter().enumerate() {
-                            if i % 64 == 0 && !wanted() {
-                                return Err(Fault::new(FaultKind::Stopped, "Stopped."));
+        // a few at a time for whoever is free, as some take much longer than others
+        const BLOCK: usize = 256;
+        let next = AtomicUsize::new(0);
+        let mut found = std::thread::scope(|s| {
+            let parts: Vec<_> = (0..threads)
+                .map(|_| {
+                    s.spawn(|| -> Outcome<Vec<u32>> {
+                        let mut repo = disk.shared.to_thread_local();
+                        if place.is_some() {
+                            // one commit's folders are nearly those of the next
+                            repo.object_cache_size_if_unset(16 * 1024 * 1024);
+                        }
+                        let (mut out, mut state) = (Vec::new(), gix::diff::tree::State::default());
+                        loop {
+                            let from = next.fetch_add(BLOCK, Ordering::Relaxed);
+                            for row in from..(from + BLOCK).min(self.graph.len()) {
+                                if row % 64 == 0 && !wanted() {
+                                    return Err(Fault::new(FaultKind::Stopped, "Stopped."));
+                                }
+                                let time = self.graph.times[row];
+                                if sought.since.is_some_and(|t| time < t) || sought.until.is_some_and(|t| time >= t) {
+                                    continue;
+                                }
+                                let id = self.graph.ids[row];
+                                if (!words.is_empty() || !author.is_empty()) && !self.says(&repo.find_commit(id).map_err(unreadable)?, &words, &author) {
+                                    continue;
+                                }
+                                if place.as_ref().is_none_or(|p| p.changed_in(&repo, id, &mut state)) {
+                                    out.push(row as u32);
+                                }
                             }
-                            let commit = repo.find_commit(*id).map_err(unreadable)?;
-                            let author = commit.author().map(|a| format!("{} {}", a.name, a.email)).unwrap_or_default();
-                            let hash = id.to_string();
-                            let you = if self.is_you(author.rsplit(' ').next().unwrap_or_default()) { "you" } else { "" };
-                            let all = format!("{}\n{author}\n{you}", commit.message_raw_sloppy().to_str_lossy()).to_lowercase();
-                            // a hash only matches from its start, or every short word of digits would find something
-                            if words.iter().all(|w| all.contains(w.as_str()) || w.len() >= 4 && hash.starts_with(w.as_str())) {
-                                out.push((part * chunk + i) as u32);
+                            if from + BLOCK >= self.graph.len() {
+                                return Ok(out);
                             }
                         }
-                        Ok(out)
                     })
                 })
                 .collect();
             parts.into_iter().map(|p| p.join().expect("search thread")).collect::<Outcome<Vec<_>>>()
-        })?;
-        Ok(found.concat())
+        })?
+        .concat();
+        found.sort_unstable();
+        Ok(found)
+    }
+
+    /// Whether these words are in the message, the name or the hash of a commit, and these in who wrote it.
+    fn says(&self, commit: &gix::Commit, words: &[String], author: &[&str]) -> bool {
+        let who = commit.author().map(|a| format!("{} {}", a.name, a.email)).unwrap_or_default();
+        let you = if self.is_you(who.rsplit(' ').next().unwrap_or_default()) { "you" } else { "" };
+        let who = format!("{}\n{you}", who.to_lowercase());
+        if !author.iter().all(|w| who.contains(w)) {
+            return false;
+        }
+        if words.is_empty() {
+            return true;
+        }
+        let (all, hash) = (format!("{}\n{who}", commit.message_raw_sloppy().to_str_lossy().to_lowercase()), commit.id.to_string());
+        // a hash only matches from its start, or every short word of digits would find something
+        words.iter().all(|w| all.contains(w.as_str()) || w.len() >= 4 && hash.starts_with(w.as_str()))
+    }
+}
+
+/// What someone is after. All of it has to be so.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sought {
+    /// In the message, the author or the start of the hash.
+    pub words: Vec<String>,
+    /// In the name or the email of who wrote it. `you` is you.
+    pub author: String,
+    /// From this second on.
+    pub since: Option<i64>,
+    /// Before this second.
+    pub until: Option<i64>,
+    /// In the path of a file it changed. A star stands for anything.
+    pub file: String,
+}
+
+/// A part of a path, or several with anything in between.
+struct Place(Vec<String>);
+
+impl Place {
+    fn new(text: &str) -> Self {
+        Place(text.trim().replace('\\', "/").to_lowercase().split('*').filter(|p| !p.is_empty()).map(String::from).collect())
+    }
+
+    fn fits(&self, path: &BStr) -> bool {
+        let path = path.to_str_lossy().to_lowercase();
+        let mut rest = path.as_str();
+        self.0.iter().all(|p| rest.find(p.as_str()).map(|at| rest = &rest[at + p.len()..]).is_some())
+    }
+
+    /// Whether a commit changed such a file. A merge only did when the file isn't as it was on any side.
+    fn changed_in(&self, repo: &gix::Repository, id: ObjectId, state: &mut gix::diff::tree::State) -> bool {
+        let mut look = || -> Option<bool> {
+            let commit = repo.find_commit(id).ok()?;
+            let now = commit.tree().ok()?;
+            let parents: Vec<_> = commit.parent_ids().map(|p| p.detach()).collect();
+            let mut left: Option<HashSet<BString>> = None;
+            for parent in parents.iter().map(Some).chain(parents.is_empty().then_some(None)) {
+                // in a clone without the older part, nobody knows what the last one changed
+                let before = match parent {
+                    Some(p) => repo.find_commit(*p).ok()?.tree().ok()?,
+                    None => repo.empty_tree(),
+                };
+                let mut seen = Changed { place: self, among: left.as_ref(), first: parents.len() < 2, found: HashSet::new(), path: BString::default(), waiting: VecDeque::new() };
+                match gix::diff::tree(TreeRefIter::from_bytes(&before.data, id.kind()), TreeRefIter::from_bytes(&now.data, id.kind()), &mut *state, &repo.objects, &mut seen) {
+                    Ok(()) | Err(gix::diff::tree::Error::Cancelled) => {}
+                    Err(_) => return None,
+                }
+                if seen.found.is_empty() {
+                    return Some(false);
+                }
+                left = Some(seen.found);
+            }
+            Some(true)
+        };
+        look().unwrap_or(false)
+    }
+}
+
+/// Collects the changed files that fit.
+struct Changed<'a> {
+    place: &'a Place,
+    /// Only these count, if given.
+    among: Option<&'a HashSet<BString>>,
+    /// One is enough.
+    first: bool,
+    found: HashSet<BString>,
+    path: BString,
+    waiting: VecDeque<BString>,
+}
+
+impl gix::diff::tree::Visit for Changed<'_> {
+    fn pop_front_tracked_path_and_set_current(&mut self) {
+        self.path = self.waiting.pop_front().unwrap_or_default();
+    }
+
+    fn push_back_tracked_path_component(&mut self, part: &BStr) {
+        self.push_path_component(part);
+        self.waiting.push_back(self.path.clone());
+    }
+
+    fn push_path_component(&mut self, part: &BStr) {
+        if !part.is_empty() {
+            if !self.path.is_empty() {
+                self.path.push(b'/');
+            }
+            self.path.extend_from_slice(part);
+        }
+    }
+
+    fn pop_path_component(&mut self) {
+        let end = self.path.rfind_byte(b'/').unwrap_or(0);
+        self.path.truncate(end);
+    }
+
+    fn visit(&mut self, change: gix::diff::tree::visit::Change) -> gix::diff::tree::visit::Action {
+        use gix::diff::tree::visit::Change::*;
+        let folder = match change {
+            Addition { entry_mode, .. } | Deletion { entry_mode, .. } => entry_mode.is_tree(),
+            Modification { previous_entry_mode, entry_mode, .. } => entry_mode.is_tree() && previous_entry_mode.is_tree(),
+        };
+        if !folder && self.among.is_none_or(|a| a.contains(&self.path)) && self.place.fits(self.path.as_bstr()) {
+            self.found.insert(self.path.clone());
+            if self.first {
+                return std::ops::ControlFlow::Break(());
+            }
+        }
+        std::ops::ControlFlow::Continue(())
     }
 }
 

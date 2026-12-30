@@ -185,6 +185,11 @@ class _SettingsState extends State<_Settings> {
                         Choices(const {Light.day: 'Light', Light.night: 'Dark', Light.system: 'Like the system'}, value: set.light, onPick: shell.setLight),
                       ),
                       _Line(
+                        'Text size',
+                        'Everything grows with it, as far as there is room.',
+                        Choices({for (final n in Settings.textSizes) n: '$n%'}, value: set.textSize, onPick: shell.showTextSize, padding: 12),
+                      ),
+                      _Line(
                         'Changes',
                         'Old and new lines below each other, or in two columns.',
                         Choices(

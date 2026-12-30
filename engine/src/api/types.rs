@@ -1268,6 +1268,27 @@ pub struct MessageStart {
     pub checks: bool,
 }
 
+/// The commits you are after. All of it has to be so.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sought {
+    /// In the message, the author or the start of the hash.
+    pub words: Vec<String>,
+    /// In the name or the email of who wrote it. `you` is you.
+    pub author: String,
+    /// From this second on.
+    pub since: Option<i64>,
+    /// Before this second.
+    pub until: Option<i64>,
+    /// In the path of a file it changed. A star stands for anything.
+    pub file: String,
+}
+
+impl From<Sought> for history::Sought {
+    fn from(s: Sought) -> Self {
+        history::Sought { words: s.words, author: s.author, since: s.since, until: s.until, file: s.file }
+    }
+}
+
 /// Someone who writes commits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {

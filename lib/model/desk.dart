@@ -1,3 +1,5 @@
+import 'filter.dart';
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -833,7 +835,9 @@ class Desk extends ChangeNotifier {
 
   Future<void> search(String text) async {
     filter = text;
-    if (text.trim().isEmpty) {
+    final what = CommitFilter.parse(text);
+    // half a day would show everything, or the wrong commits
+    if (what.isEmpty || what.unclear) {
       hits = null;
       hitsFor = '';
       return _tell();
@@ -841,7 +845,7 @@ class Desk extends ChangeNotifier {
     _searches++;
     _tell();
     try {
-      final found = await _look.search(text: text, finder: false);
+      final found = await _look.search(sought: what.sought, finder: false);
       if (_gone || filter != text) return;
       hits = found;
       hitsFor = text;
@@ -857,7 +861,11 @@ class Desk extends ChangeNotifier {
 
   /// Commits for the finder, newest first. The next search stops this one.
   Future<List<CommitRow>> find(String text, int most) async {
-    final look = _look, found = await look.search(text: text, finder: true);
+    final look = _look,
+        found = await look.search(
+          sought: Sought(words: text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList(), author: '', file: ''),
+          finder: true,
+        );
     // a newer look came in while searching
     if (!identical(look, _look)) return find(text, most);
     final rows = await [for (final r in found.take(most)) look.readRows(start: r, count: 1)].wait;

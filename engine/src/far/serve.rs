@@ -94,8 +94,8 @@ impl Desk {
                 pack(&words.into_iter().filter_map(|(id, w)| Some((<[u8; 20]>::try_from(id.as_bytes()).ok()?, w))).collect::<Vec<_>>())
             }
             "search" => {
-                let (look, text, finder) = unpack(args)?;
-                pack(&self.known(look).ok_or_else(gone)?.search(text, finder)?)
+                let (look, sought, finder) = unpack(args)?;
+                pack(&self.known(look).ok_or_else(gone)?.search(sought, finder)?)
             }
             "pulse" => pack(&self.session.pulse()),
             "set_identity" => {

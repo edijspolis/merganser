@@ -7,6 +7,7 @@ import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
 import '../model/desk.dart';
+import '../model/filter.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 
@@ -173,7 +174,7 @@ class Header extends StatelessWidget {
 
 /// Finds commits in the history as you type.
 class FilterField extends StatelessWidget {
-  const FilterField({super.key, required this.desk, required this.controller, required this.focus, required this.onNext, required this.onCode, this.height = 48});
+  const FilterField({super.key, required this.desk, required this.controller, required this.focus, required this.onNext, required this.onCode, required this.onForm, this.height = 48});
   final Desk desk;
   final TextEditingController controller;
   final FocusNode focus;
@@ -185,19 +186,33 @@ class FilterField extends StatelessWidget {
   final VoidCallback onCode;
   final double height;
 
+  /// Opens the form that writes a filter for you.
+  final VoidCallback onForm;
+
   @override
   Widget build(BuildContext context) {
-    final hits = desk.hits;
+    final hits = desk.hits, what = CommitFilter.parse(desk.filter);
     return FieldFrame(
       height: height,
       radius: 99,
       fill: null,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      padding: const EdgeInsets.only(left: 6, right: 14),
       child: LayoutBuilder(
         builder: (context, box) => Row(
           children: [
-            const MarkIcon(Mark.search, width: 2, color: Ink.haze),
-            const SizedBox(width: 8),
+            Tap(
+              onTap: onForm,
+              label: 'Filter by author, date or file',
+              tip: 'Filter by author, date or file',
+              radius: 99,
+              height: 34,
+              color: what.onlyWords ? null : Ink.pill,
+              child: SizedBox(
+                width: 34,
+                child: Center(child: MarkIcon(Mark.funnel, width: 2, color: what.onlyWords ? Ink.haze : Ink.foam)),
+              ),
+            ),
+            const SizedBox(width: 4),
             Expanded(
               child: Field(
                 controller: controller,
@@ -214,9 +229,25 @@ class FilterField extends StatelessWidget {
             if (desk.searching) ...[
               const SizedBox(width: 8),
               const Dots(color: Ink.haze),
+            ] else if (what.unclear) ...[
+              const SizedBox(width: 8),
+              Tap(
+                onTap: onForm,
+                label: 'Which day? Write it like 2026-12-31',
+                tip: 'Write a day like 2026-12-31, yesterday or 7d',
+                color: Ink.pill,
+                radius: 99,
+                height: 30,
+                center: true,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  'Which day?',
+                  style: Type.ui(size: 14, weight: FontWeight.w600, color: Ink.foam),
+                ),
+              ),
             ] else if (hits != null) ...[
               const SizedBox(width: 8),
-              if (hits.isEmpty)
+              if (hits.isEmpty && what.onlyWords)
                 Tap(
                   onTap: onCode,
                   label: 'None. Search the code instead',
@@ -234,7 +265,7 @@ class FilterField extends StatelessWidget {
               else
                 Semantics(
                   liveRegion: true,
-                  child: Text('${grouped(hits.length)} found', style: Type.ui(size: 14, color: Ink.haze)),
+                  child: Text('${hits.isEmpty ? 'None' : grouped(hits.length)} found', style: Type.ui(size: 14, color: Ink.haze)),
                 ),
             ],
           ],

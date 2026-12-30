@@ -267,8 +267,13 @@ class _FindState extends State<_Find> {
       if (words.isNotEmpty) _Item('Clone one of yours from GitHub or GitLab', 'Action', () => showOnline(context, shell), also: 'online repositories sign in list'),
       if (words.isNotEmpty && (shell.large || shell.canEnlarge))
         _Item(shell.large ? 'Make the details small again' : 'Open the details large', 'Action', () => shell.enlarge(!shell.large), also: 'branch commit info bigger full window expand'),
+      if (words.isNotEmpty) ...[
+        if (shell.settings.textSize < Settings.textSizes.last) _Item('Larger text', 'Action', () => shell.stepText(1), also: 'font size zoom in bigger'),
+        if (shell.settings.textSize > Settings.textSizes.first) _Item('Smaller text', 'Action', () => shell.stepText(-1), also: 'font size zoom out'),
+      ],
       if (d != null && words.isNotEmpty) ...[
         _Item(shell.settings.sideBySide ? 'Show changes unified' : 'Show changes side by side', 'Action', () => shell.showDiffs(sideBySide: !shell.settings.sideBySide), also: 'diff split view'),
+        _Item('Filter commits by author, date or file', 'Action', () => shell.filterForm?.call(), also: 'search history who when path person'),
         _Item(
           shell.settings.compact ? 'Give changed files more room' : 'Show changed files in compact rows',
           'Action',

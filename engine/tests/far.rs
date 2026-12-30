@@ -131,7 +131,12 @@ fn shows_the_same_as_here() {
     assert!(look.rows(0, 5).iter().all(|r| r.known), "the first screen comes with its texts");
     let id = look.rows(3, 1)[0].id.clone();
     assert_eq!(look.row_of(id.clone()), Some(3));
-    assert_eq!(look.search("tide".into(), false).unwrap(), near_look.search("tide".into(), false).unwrap());
+    let sought = Sought { words: vec!["tide".into()], ..Sought::default() };
+    assert_eq!(look.search(sought.clone(), false).unwrap(), near_look.search(sought, false).unwrap());
+    let sought = Sought { author: "priya".into(), file: "src/".into(), ..Sought::default() };
+    let found = look.search(sought.clone(), false).unwrap();
+    assert!(!found.is_empty());
+    assert_eq!(found, near_look.search(sought, false).unwrap());
     let info = s.commit_info(&look, id.clone()).unwrap();
     assert_eq!(format!("{info:?}"), format!("{:?}", near.commit_info(&near_look, id.clone()).unwrap()));
     let path = info.files[0].path.clone();

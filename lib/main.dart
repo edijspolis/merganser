@@ -7,14 +7,16 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show
 import 'app.dart';
 import 'engine/frb_generated.dart';
 import 'look/motion.dart';
+import 'look/zoom.dart';
 import 'model/settings.dart';
 import 'model/shell.dart';
 
 /// Opens the repository given on the command line, or the one that was open last.
 Future<void> main(List<String> args) async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final zoom = ZoomBinding.ensure();
   await RustLib.init(externalLibrary: _engine());
   final settings = Settings(Settings.usualFolder())..load();
+  zoom.wanted = settings.textSize / 100;
   final motion = Motion()..still = settings.stillWater || WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
   final shell = Shell(settings);
   runApp(MerganserApp(shell: shell, motion: motion));

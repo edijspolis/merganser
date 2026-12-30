@@ -172,7 +172,12 @@ fn fresh(repo: &Repo, places: &[&str]) -> Outcome<Vec<String>> {
 
 /// Every changed file by its name, also those in new folders.
 pub fn each_name(repo: &Repo) -> Outcome<Vec<String>> {
-    let ran = cli::done(look(&repo.root).args(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]), None)?;
+    each_name_in(look(&repo.root))
+}
+
+/// The same, with a git that may write down which files only looked changed.
+pub(super) fn each_name_in(mut asking: Command) -> Outcome<Vec<String>> {
+    let ran = cli::done(asking.args(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]), None)?;
     Ok(cli::fields(&ran.out).filter_map(|f| Some(f.get(3..)?.to_str_lossy().into_owned())).filter(|n| !n.ends_with('/')).collect())
 }
 

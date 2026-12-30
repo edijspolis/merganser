@@ -7,6 +7,8 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 - When a program such as Claude Code works in another folder of the repository (a worktree), the history says so by itself.
 - Review everything that was changed in such a folder, committed or not, without going there.
 - Bring that work here: merge its commits, or copy all of it into your files without a commit. Then remove the folder.
+- Filter the commits by author, date and file. The button in the filter field helps you with it.
+- Larger or smaller text, in Settings or with Ctrl+Plus and Ctrl+Minus. Everything around it grows along.
 
 ## 1.9.0
 

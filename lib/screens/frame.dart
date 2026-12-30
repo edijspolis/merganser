@@ -12,6 +12,7 @@ import '../look/tap.dart';
 import '../look/water.dart';
 import '../look/working.dart';
 import '../model/desk.dart';
+import '../model/filter.dart';
 import '../model/shell.dart';
 import 'branches.dart';
 import 'change_sheet.dart';
@@ -33,6 +34,7 @@ import 'several.dart';
 import 'tabs.dart';
 import 'tags.dart';
 import 'steps.dart';
+import 'sieve.dart';
 import 'told.dart';
 import 'updates.dart';
 
@@ -95,6 +97,13 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       ..ask = ((q) => showQuestion(context, q))
       ..compare = ((from, to) => showCompare(context, shell, from: from, to: to))
       ..reviewTree = ((tree) => showReview(context, shell, tree))
+      ..filterForm = () {
+        final desk = shell.desk;
+        if (desk == null || desk.count == 0) return;
+        if (_large) shell.enlarge(false);
+        shell.goTo(Place.history);
+        showSieve(context, desk, _filter);
+      }
       ..forges.onChecks = ((id) => showChecks(context, shell, id))
       ..showCommit = (id) {
         shell.goTo(Place.history);
@@ -221,6 +230,10 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         showRequests(context, shell);
       case LogicalKeyboardKey.keyE when _large || shell.canEnlarge:
         shell.enlarge(!_large);
+      case LogicalKeyboardKey.equal || LogicalKeyboardKey.add || LogicalKeyboardKey.numpadAdd:
+        shell.stepText(1);
+      case LogicalKeyboardKey.minus || LogicalKeyboardKey.numpadSubtract:
+        shell.stepText(-1);
       case LogicalKeyboardKey.comma:
         showSettings(context, shell);
       case LogicalKeyboardKey.keyO:
@@ -277,7 +290,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
           controller: _filter,
           focus: _filterFocus,
           onNext: () => _list.currentState?.nextHit(),
-          onCode: () => showDig(context, shell, text: _filter.text),
+          onCode: () => showDig(context, shell, text: CommitFilter.parse(_filter.text).words.join(' ')),
+          onForm: () => showSieve(context, desk, _filter),
           height: narrow ? 44 : 48,
         );
       }

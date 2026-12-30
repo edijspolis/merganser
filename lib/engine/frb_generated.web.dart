@@ -173,6 +173,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SignKind dco_decode_box_autoadd_sign_kind(dynamic raw);
 
   @protected
+  Sought dco_decode_box_autoadd_sought(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -566,6 +569,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SignState dco_decode_sign_state(dynamic raw);
 
   @protected
+  Sought dco_decode_sought(dynamic raw);
+
+  @protected
   SpanInfo dco_decode_span_info(dynamic raw);
 
   @protected
@@ -747,6 +753,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SignKind sse_decode_box_autoadd_sign_kind(SseDeserializer deserializer);
+
+  @protected
+  Sought sse_decode_box_autoadd_sought(SseDeserializer deserializer);
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
@@ -1150,6 +1159,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SignState sse_decode_sign_state(SseDeserializer deserializer);
 
   @protected
+  Sought sse_decode_sought(SseDeserializer deserializer);
+
+  @protected
   SpanInfo sse_decode_span_info(SseDeserializer deserializer);
 
   @protected
@@ -1361,6 +1373,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     SignKind self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_box_autoadd_sought(Sought self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
@@ -1856,6 +1871,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_sign_state(SignState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sought(Sought self, SseSerializer serializer);
 
   @protected
   void sse_encode_span_info(SpanInfo self, SseSerializer serializer);

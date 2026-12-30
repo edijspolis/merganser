@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use merganser_engine::git::{diff, repo::Repo, status};
+use merganser_engine::git::{diff, history::Sought, repo::Repo, status};
 
 fn main() {
     let path = std::env::args().nth(1).expect("give the path of a repository");
@@ -30,6 +30,9 @@ fn main() {
     let t = Instant::now();
     let found = all.history.search("fix scroll").unwrap().len();
     time(&format!("search, {found} found"), t);
+    let t = Instant::now();
+    let found = all.history.search_while(&Sought { file: "scroll_view".into(), ..Sought::default() }, || true).unwrap().len();
+    time(&format!("a file, {found} found"), t);
     let git = repo.gix().unwrap();
     let t = Instant::now();
     let d = diff::detail(&git, None, g.ids[0]).unwrap();

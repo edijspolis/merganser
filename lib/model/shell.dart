@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../engine/api/library.dart';
 import '../engine/api/types.dart';
+import '../look/zoom.dart';
 import 'desk.dart';
 import 'forge.dart';
 import 'forges.dart';
@@ -116,6 +117,21 @@ class Shell extends ChangeNotifier {
       ..light = light
       ..save();
     _tell();
+  }
+
+  /// Makes everything in the window larger or smaller, in percent.
+  void showTextSize(int percent) {
+    settings
+      ..textSize = percent
+      ..save();
+    ZoomBinding.it?.wanted = percent / 100;
+    _tell();
+  }
+
+  /// The next larger or smaller size.
+  void stepText(int by) {
+    const all = Settings.textSizes;
+    showTextSize(all[(all.indexOf(settings.textSize) + by).clamp(0, all.length - 1)]);
   }
 
   /// Gives each changed file one line, or two.
@@ -292,6 +308,9 @@ class Shell extends ChangeNotifier {
 
   /// Shows everything another folder has that isn't here; set by the window.
   void Function(TreeInfo tree)? reviewTree;
+
+  /// Opens the form that filters the history.
+  VoidCallback? filterForm;
 
   /// Shows a dialog; set by the window.
   void Function(Question)? ask;

@@ -33,10 +33,10 @@ abstract class Look implements RustOpaqueInterface {
   /// yet are missing.
   List<CommitRow> rows({required int start, required int count});
 
-  /// Rows whose message, author or hash contains every word of `text`.
+  /// The rows of the commits you are after.
   /// Each new search ends the one before it, as only the last thing typed matters. The filter and the finder don't
   /// get in each other's way.
-  Future<Uint32List> search({required String text, required bool finder});
+  Future<Uint32List> search({required Sought sought, required bool finder});
 
   RepoState state();
 }

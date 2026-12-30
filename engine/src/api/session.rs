@@ -128,16 +128,16 @@ impl Look {
         all[from..to].iter().filter(|id| !mine || self.history.contains(id)).map(|id| id.to_string()).collect()
     }
 
-    /// Rows whose message, author or hash contains every word of `text`.
+    /// The rows of the commits you are after.
     /// Each new search ends the one before it, as only the last thing typed matters. The filter and the finder don't
     /// get in each other's way.
-    pub fn search(&self, text: String, finder: bool) -> Result<Vec<u32>, Problem> {
+    pub fn search(&self, sought: Sought, finder: bool) -> Result<Vec<u32>, Problem> {
         if let From::Server(seen) = &self.from {
-            return seen.search(text, finder);
+            return seen.search(sought, finder);
         }
         let count = &self.searches[finder as usize];
         let turn = count.fetch_add(1, Ordering::Relaxed) + 1;
-        Ok(self.history.search_while(&text, || count.load(Ordering::Relaxed) == turn)?)
+        Ok(self.history.search_while(&sought.into(), || count.load(Ordering::Relaxed) == turn)?)
     }
 
     pub(crate) fn history(&self) -> &History {

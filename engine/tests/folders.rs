@@ -9,7 +9,7 @@ use merganser_engine::git::branches::{self, Doomed};
 use merganser_engine::git::cli::Stop;
 use merganser_engine::git::repo::Repo;
 use merganser_engine::git::diff::{ChangeKind, LineKind};
-use merganser_engine::git::trees::{add, at_work, between, bring, elsewhere, list, remove, review, review_file, stake, tidy, Start};
+use merganser_engine::git::trees::{add, at_work, at_work_when, between, bring, elsewhere, list, remove, review, review_file, stake, tidy, Start};
 use merganser_engine::git::{ops, status, FaultKind};
 
 fn open(path: &str) -> Bench {
@@ -305,4 +305,46 @@ fn does_not_copy_over_your_own_changes() {
     b.git(&["checkout", "-q", "README.md"]);
     b.git(&["bisect", "start"]);
     assert!(bring(&b.repo, &path).is_err());
+}
+
+#[test]
+fn lets_git_remember_what_it_read_in_another_folder() {
+    use std::time::{Duration, SystemTime};
+    let lab = Lab::new();
+    let b = lab.sample();
+    let path = add(&b.repo, Start::New("x"), "../x").unwrap();
+    let there = open(&path);
+    there.write("mine.txt", "mine\n");
+    let index = there.repo.git_dir.join("index");
+    let written = || index.metadata().unwrap().modified().unwrap();
+    // git writes the index again when a file only looks changed
+    let touch = |ago: u64| {
+        let at = SystemTime::now() - Duration::from_secs(ago);
+        std::fs::File::options().write(true).open(there.repo.root.join("README.md")).unwrap().set_modified(at - Duration::from_secs(60)).unwrap();
+        std::fs::File::options().write(true).open(&index).unwrap().set_modified(at).unwrap();
+        written()
+    };
+    let look = |slow: u64| {
+        let all = at_work_when(&b.repo, Duration::from_millis(slow)).unwrap();
+        assert_eq!(all[0].changed, 1);
+        written()
+    };
+    // a quick look never writes
+    let was = touch(100);
+    assert_eq!((look(60_000), look(60_000)), (was, was));
+    // someone was busy there just now
+    let was = touch(1);
+    assert_eq!((look(0), look(0)), (was, was));
+    // it takes one slow look to know, and one to write; after that it is left alone
+    let was = touch(100);
+    assert_eq!(look(0), was);
+    let then = look(0);
+    assert!(then > was);
+    assert_eq!((look(0), look(0)), (then, then));
+    assert!(!there.repo.git_dir.join("index.lock").exists());
+    // a git that holds the lock is not disturbed, and the answer comes all the same
+    let was = touch(100);
+    std::fs::write(there.repo.git_dir.join("index.lock"), "").unwrap();
+    assert_eq!((look(0), look(0)), (was, was));
+    assert!(there.repo.git_dir.join("index.lock").exists());
 }

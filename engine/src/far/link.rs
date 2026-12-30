@@ -13,7 +13,7 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use super::mount::{self, Spot};
 use super::wire::{pack, receive, send, unpack, version, LookPack, Nudge, Opened, Reply, Say};
-use crate::api::types::{DeletedInfo, Problem, ProblemKind, RepoState, TreeInfo};
+use crate::api::types::{DeletedInfo, Problem, ProblemKind, RepoState, Sought, TreeInfo};
 use crate::git::history::{History, Known};
 use crate::git::{ops, trees, Fault, FaultKind};
 
@@ -550,8 +550,8 @@ impl Seen {
         }
     }
 
-    pub fn search(&self, text: String, finder: bool) -> Result<Vec<u32>, Problem> {
-        self.link.ask(self.session, "search", &(self.number, text, finder))
+    pub fn search(&self, sought: Sought, finder: bool) -> Result<Vec<u32>, Problem> {
+        self.link.ask(self.session, "search", &(self.number, sought, finder))
     }
 }
 

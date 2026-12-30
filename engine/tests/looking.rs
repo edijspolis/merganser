@@ -5,7 +5,7 @@ mod lab;
 use lab::{run, try_run, Lab};
 use merganser_engine::git::diff::{self, ChangeKind, LineKind};
 use merganser_engine::git::graph::{Graph, MISSING, OWN};
-use merganser_engine::git::history::MarkKind;
+use merganser_engine::git::history::{MarkKind, Sought};
 use merganser_engine::git::repo::{Doing, Repo};
 use merganser_engine::git::{library, status, FaultKind};
 
@@ -116,6 +116,74 @@ fn searches_messages_people_and_hashes() {
     assert_eq!(h.search(&h.graph.ids[4].to_string()[..8]).unwrap(), [4]);
     assert_eq!(h.search("  ").unwrap(), []);
     assert_eq!(h.search("you tables").unwrap().len(), 0);
+}
+
+#[test]
+fn finds_commits_by_author_time_and_file() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let h = b.look().history;
+    let find = |s: Sought| h.search_while(&s, || true).unwrap();
+    let none = Sought::default;
+    let all = h.read(0, 999);
+    let rows = |f: &dyn Fn(usize) -> bool| (0..all.len()).filter(|r| f(*r)).map(|r| r as u32).collect::<Vec<_>>();
+    let mara = find(Sought { author: "MARA lind".into(), ..none() });
+    assert_eq!(mara, rows(&|r| all[r].author == "Mara Lindqvist"));
+    assert!(!mara.is_empty());
+    assert_eq!(find(Sought { author: "you".into(), ..none() }), rows(&|r| all[r].you));
+    // a name in a message isn't who wrote it
+    b.write("a.txt", "a");
+    b.save("Thank Mara");
+    let h2 = b.look().history;
+    assert_eq!(h2.search_while(&Sought { author: "mara".into(), ..none() }, || true).unwrap().len(), mara.len());
+    let (new, old) = (all[3].time, all[8].time);
+    assert_eq!(find(Sought { since: Some(old), until: Some(new), ..none() }), rows(&|r| all[r].time >= old && all[r].time < new));
+
+    // the same as git says, for every file there ever was
+    let git = |args: &[&str]| b.git(args).lines().map(String::from).collect::<Vec<_>>();
+    let mut files = git(&["log", "--all", "--format=", "--name-only"]);
+    files.sort();
+    files.dedup();
+    files.retain(|f| !f.is_empty());
+    assert!(files.len() > 5);
+    let h = b.look().history;
+    for f in &files {
+        let mut theirs: Vec<u32> = git(&["log", "--branches", "--remotes", "--full-history", "-c", "--name-only", "--no-renames", "--format=%x01%H"]).join("\n").split('\u{1}').filter(|c| c.lines().skip(1).any(|l| l == f)).filter_map(|c| h.graph.row(&gix::ObjectId::from_hex(c.lines().next()?.as_bytes()).ok()?)).collect();
+        theirs.sort_unstable();
+        let ours: Vec<u32> = h.search_while(&Sought { file: f.clone(), ..none() }, || true).unwrap();
+        // others may have this in their path, too
+        if files.iter().filter(|o| o.to_lowercase().contains(&f.to_lowercase())).count() == 1 {
+            assert_eq!(ours, theirs, "{f}");
+        }
+    }
+    let count = |file: &str| h.search_while(&Sought { file: file.into(), ..none() }, || true).unwrap().len();
+    assert!(count("src/") >= count("src/alerts/") && count("src/alerts/") > 0);
+    assert_eq!((count("SRC\\Alerts\\"), count("src*sched*.ts"), count("sched*src")), (count("src/alerts/"), count("schedule"), 0));
+    let both = h.search_while(&Sought { file: "schedule".into(), author: "you".into(), words: vec!["warn".into()], ..none() }, || true).unwrap();
+    assert_eq!(both.len(), 1);
+}
+
+#[test]
+fn counts_a_file_of_a_merge_only_when_the_merge_changed_it() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    b.git(&["stash", "-u", "-q"]);
+    b.git(&["switch", "-q", "-c", "side"]);
+    b.write("deep/er/side.txt", "side\n");
+    b.save("Side");
+    b.git(&["switch", "-q", "-"]);
+    b.write("mine.txt", "mine\n");
+    b.save("Mine");
+    b.git(&["merge", "-q", "--no-commit", "--no-ff", "side"]);
+    b.write("mine.txt", "mended\n");
+    b.save("Merge side");
+    b.git(&["rm", "-rq", "deep"]);
+    b.save("Gone again");
+    let h = b.look().history;
+    let find = |file: &str| h.search_while(&Sought { file: file.into(), ..Sought::default() }, || true).unwrap().into_iter().map(|r| h.read(r, 1)[0].summary.clone()).collect::<Vec<_>>();
+    assert_eq!(find("side.txt"), ["Gone again", "Side"]);
+    assert_eq!(find("deep/er"), ["Gone again", "Side"]);
+    assert_eq!(find("mine.txt"), ["Merge side", "Mine"]);
 }
 
 #[test]
@@ -434,8 +502,9 @@ fn a_search_ends_when_nobody_waits_for_it() {
     let lab = Lab::new();
     let b = lab.sample();
     let h = b.look().history;
-    assert_eq!(h.search_while("moon", || false).unwrap_err().kind, merganser_engine::git::FaultKind::Stopped);
-    assert_eq!(h.search_while("moon", || true).unwrap().len(), 3);
+    let moon = Sought { words: vec!["moon".into()], ..Sought::default() };
+    assert_eq!(h.search_while(&moon, || false).unwrap_err().kind, merganser_engine::git::FaultKind::Stopped);
+    assert_eq!(h.search_while(&moon, || true).unwrap().len(), 3);
 }
 
 #[test]

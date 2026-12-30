@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -678610247;
+  int get rustContentHash => -739719264;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -119,7 +119,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<Uint32List> crateApiSessionLookSearch({
     required Look that,
-    required String text,
+    required Sought sought,
     required bool finder,
   });
 
@@ -884,6 +884,8 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiLibrarySignOut({required String server});
 
+  Future<Sought> crateApiTypesSoughtDefault();
+
   Future<void> crateApiLibraryStartRepository({required String path});
 
   Future<void> crateApiLibraryTrustFolder({required String path});
@@ -1207,7 +1209,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @override
   Future<Uint32List> crateApiSessionLookSearch({
     required Look that,
-    required String text,
+    required Sought sought,
     required bool finder,
   }) {
     return handler.executeNormal(
@@ -1218,7 +1220,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          sse_encode_String(text, serializer);
+          sse_encode_box_autoadd_sought(sought, serializer);
           sse_encode_bool(finder, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -1232,7 +1234,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_problem,
         ),
         constMeta: kCrateApiSessionLookSearchConstMeta,
-        argValues: [that, text, finder],
+        argValues: [that, sought, finder],
         apiImpl: this,
       ),
     );
@@ -1240,7 +1242,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiSessionLookSearchConstMeta => const TaskConstMeta(
     debugName: "Look_search",
-    argNames: ["that", "text", "finder"],
+    argNames: ["that", "sought", "finder"],
   );
 
   @override
@@ -6923,6 +6925,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "sign_out", argNames: ["server"]);
 
   @override
+  Future<Sought> crateApiTypesSoughtDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 163,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_sought,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiTypesSoughtDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTypesSoughtDefaultConstMeta =>
+      const TaskConstMeta(debugName: "sought_default", argNames: []);
+
+  @override
   Future<void> crateApiLibraryStartRepository({required String path}) {
     return handler.executeNormal(
       NormalTask(
@@ -6932,7 +6961,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 163,
+            funcId: 164,
             port: port_,
           );
         },
@@ -6960,7 +6989,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 164,
+            funcId: 165,
             port: port_,
           );
         },
@@ -6989,7 +7018,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 165,
+            funcId: 166,
           )!;
         },
         codec: SseCodec(
@@ -7333,6 +7362,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SignKind dco_decode_box_autoadd_sign_kind(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_sign_kind(raw);
+  }
+
+  @protected
+  Sought dco_decode_box_autoadd_sought(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_sought(raw);
   }
 
   @protected
@@ -8598,6 +8633,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Sought dco_decode_sought(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return Sought(
+      words: dco_decode_list_String(arr[0]),
+      author: dco_decode_String(arr[1]),
+      since: dco_decode_opt_box_autoadd_i_64(arr[2]),
+      until: dco_decode_opt_box_autoadd_i_64(arr[3]),
+      file: dco_decode_String(arr[4]),
+    );
+  }
+
+  @protected
   SpanInfo dco_decode_span_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -9125,6 +9175,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SignKind sse_decode_box_autoadd_sign_kind(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_sign_kind(deserializer));
+  }
+
+  @protected
+  Sought sse_decode_box_autoadd_sought(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_sought(deserializer));
   }
 
   @protected
@@ -10774,6 +10830,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Sought sse_decode_sought(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_words = sse_decode_list_String(deserializer);
+    var var_author = sse_decode_String(deserializer);
+    var var_since = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_until = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_file = sse_decode_String(deserializer);
+    return Sought(
+      words: var_words,
+      author: var_author,
+      since: var_since,
+      until: var_until,
+      file: var_file,
+    );
+  }
+
+  @protected
   SpanInfo sse_decode_span_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_leaves = sse_decode_u_32(deserializer);
@@ -11292,6 +11365,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_sign_kind(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_sought(Sought self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_sought(self, serializer);
   }
 
   @protected
@@ -12626,6 +12705,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_sought(Sought self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_String(self.words, serializer);
+    sse_encode_String(self.author, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.since, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.until, serializer);
+    sse_encode_String(self.file, serializer);
+  }
+
+  @protected
   void sse_encode_span_info(SpanInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.leaves, serializer);
@@ -12854,13 +12943,13 @@ class LookImpl extends RustOpaque implements Look {
       .api
       .crateApiSessionLookRows(that: this, start: start, count: count);
 
-  /// Rows whose message, author or hash contains every word of `text`.
+  /// The rows of the commits you are after.
   /// Each new search ends the one before it, as only the last thing typed matters. The filter and the finder don't
   /// get in each other's way.
-  Future<Uint32List> search({required String text, required bool finder}) =>
+  Future<Uint32List> search({required Sought sought, required bool finder}) =>
       RustLib.instance.api.crateApiSessionLookSearch(
         that: this,
-        text: text,
+        sought: sought,
         finder: finder,
       );
 
