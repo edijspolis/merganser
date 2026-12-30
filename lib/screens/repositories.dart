@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../engine/api/types.dart';
@@ -9,6 +10,7 @@ import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/motion.dart';
 import '../look/river.dart';
+import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
 import '../model/settings.dart';
@@ -17,21 +19,113 @@ import '../model/words.dart';
 import 'online.dart';
 
 /// Every repository the app knows, each with a sketch of its river.
-class RepositoriesScreen extends StatelessWidget {
-  const RepositoriesScreen({super.key, required this.shell});
+class RepositoriesScreen extends StatefulWidget {
+  const RepositoriesScreen({super.key, required this.shell, required this.filterFocus});
   final Shell shell;
+  final FocusNode filterFocus;
+
+  /// With fewer, all of them are easy to see.
+  static const filterFrom = 6;
+
+  @override
+  State<RepositoriesScreen> createState() => _RepositoriesScreenState();
+}
+
+class _RepositoriesScreenState extends State<RepositoriesScreen> {
+  final _filter = TextEditingController();
+
+  Shell get shell => widget.shell;
+
+  @override
+  void dispose() {
+    _filter.dispose();
+    super.dispose();
+  }
+
+  /// Those with all the words in their name, their folder or the name of the branch they are on.
+  List<Known> _fitting(List<Known> all) {
+    final words = _filter.text.toLowerCase().split(' ').where((w) => w.isNotEmpty);
+    if (words.isEmpty || all.length < RepositoriesScreen.filterFrom) return all;
+    return [
+      for (final r in all)
+        if ('${r.path} ${shell.peeks[r.path]?.branch ?? ''}'.toLowerCase() case final it when words.every(it.contains)) r,
+    ];
+  }
+
+  void _clear() {
+    setState(_filter.clear);
+    widget.filterFocus.unfocus();
+  }
+
+  Widget _field(List<Known> found) => Padding(
+    padding: const EdgeInsets.fromLTRB(32, 0, 32, 20),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: FieldFrame(
+          height: 48,
+          padding: const EdgeInsets.only(left: 16, right: 6),
+          child: Row(
+            spacing: 10,
+            children: [
+              const MarkIcon(Mark.funnel, size: 16, color: Ink.calm),
+              Expanded(
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: (_, e) {
+                    if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
+                    _clear();
+                    return KeyEventResult.handled;
+                  },
+                  child: Field(
+                    controller: _filter,
+                    focus: widget.filterFocus,
+                    label: 'Filter repositories',
+                    hint: 'Filter repositories',
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _filter.text.trim().isEmpty || found.isEmpty ? null : shell.open(found.first.path),
+                  ),
+                ),
+              ),
+              if (_filter.text.isNotEmpty)
+                Tap(
+                  onTap: _clear,
+                  label: 'Show all repositories',
+                  radius: 99,
+                  height: 36,
+                  child: const SizedBox(
+                    width: 36,
+                    child: Center(child: MarkIcon(Mark.close, size: 12, color: Ink.calm)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final all = shell.settings.repositories;
+    final all = shell.settings.repositories, found = _fitting(all);
     return LayoutBuilder(
       builder: (context, box) => CustomScrollView(
         slivers: [
           SliverToBoxAdapter(child: _top(context, box.maxWidth, all.length)),
+          if (all.length >= RepositoriesScreen.filterFrom) SliverToBoxAdapter(child: _field(found)),
           SliverList.builder(
-            itemCount: all.length,
-            itemBuilder: (_, i) => _Repository(shell: shell, known: all[i]),
+            itemCount: found.length,
+            itemBuilder: (_, i) => _Repository(shell: shell, known: found[i]),
           ),
+          if (all.isNotEmpty && found.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(32, 8, 32, 0),
+                child: Text('No repository here is called that.', style: Type.ui(size: 18, color: Ink.calm)),
+              ),
+            ),
           if (all.isEmpty)
             SliverToBoxAdapter(
               child: Container(

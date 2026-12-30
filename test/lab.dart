@@ -46,6 +46,9 @@ class Lab {
   /// The programs that would have been started, and where.
   final started = <(List<String>, String)>[];
 
+  /// The pages that would have opened in the browser.
+  final pages = <String>[];
+
   static final _edge = GlobalKey();
 
   Desk get desk => shell.desk!;
@@ -72,6 +75,10 @@ class Lab {
     shell.opener.errand = (command, at, names) {
       lab.started.add((command, at));
       return Errand.start(command: ['true'], folder: at, names: const {});
+    };
+    shell.toBrowser = (url) async {
+      lab.pages.add(url);
+      return true;
     };
     addTearDown(() => folder.deleteSync(recursive: true));
     addTearDown(t.view.reset);

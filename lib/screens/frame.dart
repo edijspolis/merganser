@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -53,7 +54,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
   late final _slide = AnimationController(vsync: this, value: 1);
   late final AppLifecycleListener _life;
   final _list = GlobalKey<RiverListState>();
-  final _filter = TextEditingController(), _filterFocus = FocusNode(), _filesFocus = FocusNode();
+  final _filter = TextEditingController(), _filterFocus = FocusNode(), _filesFocus = FocusNode(), _reposFocus = FocusNode();
   final _mergeKeys = MergeKeys();
 
   Shell get shell => widget.shell;
@@ -112,7 +113,11 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         shell.desk!.select(id);
         _list.currentState?.reveal(id);
       };
-    _life = AppLifecycleListener(onResume: () => shell.focus(true), onInactive: () => shell.focus(false));
+    _life = AppLifecycleListener(
+      onResume: () => shell.focus(true),
+      onInactive: () => shell.focus(false),
+      onExitRequested: () async => await shell.mayLeave() ? AppExitResponse.exit : AppExitResponse.cancel,
+    );
     HardwareKeyboard.instance.addHandler(_key);
     _changed();
   }
@@ -126,6 +131,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     _filter.dispose();
     _filterFocus.dispose();
     _filesFocus.dispose();
+    _reposFocus.dispose();
     super.dispose();
   }
 
@@ -222,6 +228,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       case LogicalKeyboardKey.keyF when _screen == Screen.changes && !_large && (desk?.changes?.isNotEmpty ?? false):
         desk!.startFiltering();
         _filesFocus.requestFocus();
+      case LogicalKeyboardKey.keyF when _screen == Screen.repositories && shell.settings.repositories.length >= RepositoriesScreen.filterFrom:
+        _reposFocus.requestFocus();
       case LogicalKeyboardKey.keyF:
         _screen == Screen.history && !_large && desk!.count > 0 ? _filterFocus.requestFocus() : showFind(context, shell, _list);
       case LogicalKeyboardKey.keyB when desk != null && desk.state.branches.isNotEmpty:
@@ -336,7 +344,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
                           Screen.repositories => Rise(
                             key: const ValueKey('repositories'),
                             ms: 250,
-                            child: RepositoriesScreen(shell: shell),
+                            child: RepositoriesScreen(shell: shell, filterFocus: _reposFocus),
                           ),
                           Screen.history => const SizedBox(),
                         },

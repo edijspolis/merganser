@@ -23,7 +23,7 @@ const allKeys = {
     ('Ctrl+B', 'All branches'),
     ('Ctrl+T', 'All tags'),
     ('Ctrl+R', 'Pull requests and issues'),
-    ('Ctrl+F', 'Filter the commits, or the files in Changes'),
+    ('Ctrl+F', 'Filter the commits, the files in Changes, or the repositories'),
     ('Ctrl+Shift+F', 'Search the code of all commits'),
     ('Ctrl+Plus, Ctrl+Minus', 'Larger or smaller text'),
     ('Ctrl+E', 'Open the details large, Esc goes back'),

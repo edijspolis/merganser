@@ -213,11 +213,50 @@ class Shell extends ChangeNotifier {
   Future<void> restart() async {
     final open = {?desk, for (final t in tabs) ?t.desk};
     if (open.where((d) => d.busy != null).firstOrNull case final d?) return say(Message('Wait until ${d.name} is done with this: ${d.busy}'));
+    if (!await mayLeave(restart: true)) return;
     try {
       await updates.restart();
     } on ProcessException catch (e) {
       say(Message('It didn\'t start. ${e.message}', trouble: true));
     }
+  }
+
+  bool _leaving = false;
+
+  /// Asks before the app closes when that would lose something. A second try while the question is open changes nothing.
+  Future<bool> mayLeave({bool restart = false}) async {
+    if (_leaving) return false;
+    final wrote = [
+      for (final d in {?desk, for (final t in tabs) ?t.desk})
+        if (d.wrote) d.name,
+    ];
+    final going = [
+      for (final r in runs)
+        if (r.running) r.name,
+    ];
+    if ((wrote.isEmpty && going.isEmpty) || ask == null) return true;
+    _leaving = true;
+    var sure = false;
+    try {
+      await ask!(
+        Question(
+          title: restart ? 'Restart Merganser?' : 'Close Merganser?',
+          note: [
+            if (wrote.isNotEmpty) 'You wrote lines in the merge of ${listed(wrote)}. They are lost if you leave before you finish it.',
+            if (going.isNotEmpty) '${listed(going)} ${going.length == 1 ? 'is' : 'are'} still running, and may stop halfway.',
+          ].join('\n\n'),
+          fields: const [],
+          button: restart ? 'Restart anyway' : 'Close anyway',
+          onDone: (_, _) async {
+            sure = true;
+            return null;
+          },
+        ),
+      );
+    } finally {
+      _leaving = false;
+    }
+    return sure && !_gone;
   }
 
   // ---- fetching by itself ----
@@ -317,7 +356,7 @@ class Shell extends ChangeNotifier {
   VoidCallback? filterForm;
 
   /// Shows a dialog; set by the window.
-  void Function(Question)? ask;
+  Future<void> Function(Question)? ask;
 
   /// Asks for a name and an email address, then goes on with what needed them.
   void askWho(VoidCallback again) => ask?.call(
@@ -764,8 +803,11 @@ class Shell extends ChangeNotifier {
     ),
   );
 
+  /// Opens a page in the browser. The tests put something harmless here.
+  Future<bool> Function(String url) toBrowser = openPage;
+
   Future<void> browse(String url) async {
-    if (!await openPage(url)) say(Message('No browser opened for this address', detail: url, trouble: true));
+    if (!await toBrowser(url)) say(Message('No browser opened for this address', detail: url, trouble: true));
   }
 
   /// Deals with a server that wants to know who you are. False when a username and password can't help.
@@ -1570,11 +1612,12 @@ class Shell extends ChangeNotifier {
     unawaited(showTab(tabs[at < 0 ? 0 : (at + by) % tabs.length]));
   }
 
-  void closeTab(RepoTab t) {
+  void closeTab(RepoTab t, {bool sure = false}) {
     final d = t.desk, at = tabs.indexOf(t);
     if (at < 0 || opening == t.path) return;
     // git goes on, but nobody would hear how it went
     if (d?.busy case final busy?) return say(Message('${t.name} is still busy: $busy'));
+    if (!sure && (d?.wrote ?? false)) return _askLines(t, 'Close', () => closeTab(t, sure: true));
     tabs.removeAt(at);
     _keepTabs();
     if (d != null) {
@@ -1604,13 +1647,32 @@ class Shell extends ChangeNotifier {
     _tell();
   }
 
+  /// Asks before the lines go that you wrote in the merge of a repository.
+  void _askLines(RepoTab t, String word, VoidCallback then) => unawaited(
+    ask?.call(
+      Question(
+        title: '$word ${t.name}?',
+        note: 'You wrote lines in its merge. They are lost if you leave before you finish it.',
+        fields: const [],
+        button: '$word anyway',
+        onDone: (_, _) async {
+          then();
+          return null;
+        },
+      ),
+    ),
+  );
+
   Future<void> closeOthers(RepoTab t) async {
     // closing the one on screen would open the next, only to close it too
     await showTab(t);
     if (_gone || !tabs.contains(t)) return;
+    final stay = <String>[];
     for (final o in [...tabs]) {
-      if (!identical(o, t)) closeTab(o);
+      if (identical(o, t)) continue;
+      (o.desk?.wrote ?? false) ? stay.add(o.name) : closeTab(o);
     }
+    if (stay.isNotEmpty) say(Message('${listed(stay)} stayed open, as you wrote lines in the merge there'));
   }
 
   /// Says something about a repository, with its name when another one is on screen.
@@ -1734,8 +1796,11 @@ class Shell extends ChangeNotifier {
     await peekAll();
   }
 
-  void forget(String path) {
-    if (_tabOf(path) case final t?) closeTab(t);
+  void forget(String path, {bool sure = false}) {
+    if (_tabOf(path) case final t?) {
+      if (!sure && (t.desk?.wrote ?? false)) return _askLines(t, 'Forget', () => forget(path, sure: true));
+      closeTab(t, sure: sure);
+    }
     settings.forget(path);
     peeks.remove(path);
     lost.remove(path);

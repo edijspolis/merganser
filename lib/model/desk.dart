@@ -2577,6 +2577,9 @@ class Desk extends ChangeNotifier {
     );
   }
 
+  /// You wrote lines in a merge that isn't finished, and they are nowhere but here.
+  bool get wrote => _written.isNotEmpty || (writing != null && writing!.text.text != writing!.start);
+
   /// Everything you wrote into these files, or nothing if that is so.
   String? _allWritten(Iterable<(String, int)> keys) {
     final w = writing;

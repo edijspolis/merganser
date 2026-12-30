@@ -11,6 +11,10 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 - Larger or smaller text, in Settings or with Ctrl+Plus and Ctrl+Minus. Everything around it grows along.
 - Settle conflicts without the mouse: ↑ or ↓ takes a side, B keeps both, E lets you write, ← and → go from one to the next, and Enter goes on.
 - Your own commands in the menus of commits, branches and files, such as running the tests or a deploy script. Add them in Settings, and see what they print.
+- Merganser asks before it closes when lines that you wrote in a merge would be lost, or when one of your commands still runs.
+- Right-click a file of a commit: its history, blame, all of it as it was then, save a copy, open it, copy its path.
+- Links in commit messages can be clicked, and so can numbers of issues and pull requests such as #12.
+- Filter the list of repositories (Ctrl+F) once you have six or more.
 - What you pick in a menu now also works when another program switched the branch while the menu was open.
 
 ## 1.9.0

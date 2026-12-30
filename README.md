@@ -105,7 +105,8 @@ Click a line to open it.
 - **Compare** any two branches, tags or commits: which commits only one of them has, and which files differ. It is in the menu
   of a branch or tag, under More on every commit, and in Ctrl+K. Or select a commit and click another one while holding Ctrl.
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
-  Open it from a file in History or Changes, or find any file with Ctrl+K.
+  Open it from a file in History or Changes, or find any file with Ctrl+K. Right-click a file of a commit for this, and to save it as it was.
+- **Links** in commit messages open in your browser, and so do numbers such as `#12` when the repository is on GitHub or GitLab.
 - **Filter the commits** (Ctrl+F) by words, author, date and file, such as `author:mara since:2026-12-01 file:src/alerts`. The button in the
   field writes that for you. Days can also be `today`, `yesterday`, `7d` or `2026-12`, and a star in a path stands for anything. A merge
   only counts for a file that it changed itself.
@@ -232,7 +233,8 @@ Click a line to open it.
 <details>
 <summary><b>The app itself</b></summary>
 
-- **Repositories**: all of them with a small sketch of their recent history, and a field to clone more.
+- **Repositories**: all of them with a small sketch of their recent history, and a field to clone more. From six on, filter them by
+  name, folder or branch (Ctrl+F).
   Big ones can come with only their recent history (the last 50 commits of each branch), and you get older commits when you need them.
 - **Tabs**: every repository you open stays open. With two or more, they are along the top of the window, each as you left it, and
   they are there again next time.
@@ -258,7 +260,7 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+K | Find a commit, a branch, a tag, a file or something to do |
 | Ctrl+B | All branches |
 | Ctrl+T | All tags |
-| Ctrl+F | Filter the commits, Enter goes to the next one. In Changes, filter the files |
+| Ctrl+F | Filter the commits, Enter goes to the next one. In Changes, filter the files, and in Repositories, the list |
 | Ctrl+Shift+F | Search the code of all commits |
 | Ctrl+1, 2, 3 | History, Changes, Merge |
 | Ctrl+0 | Repositories |

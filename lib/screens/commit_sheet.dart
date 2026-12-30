@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Ink;
 
 import '../engine/api/types.dart';
@@ -17,7 +18,9 @@ import 'checks.dart';
 import 'commit_menu.dart';
 import 'parts.dart';
 import 'file_sheet.dart';
+import 'linked.dart';
 import 'pictures.dart';
+import 'shelf.dart';
 import 'signature.dart';
 import 'tags.dart';
 
@@ -85,7 +88,14 @@ class _CommitSheetState extends State<CommitSheet> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(40, 26, 40, 0),
               sliver: SliverToBoxAdapter(
-                child: FileTabs(files: files, open: desk.openingFile ?? diff?.path, all: _allFiles, onOpen: _openFile, onAll: () => setState(() => _allFiles = !_allFiles)),
+                child: FileTabs(
+                  files: files,
+                  open: desk.openingFile ?? diff?.path,
+                  all: _allFiles,
+                  onOpen: _openFile,
+                  onMenu: (f, at) => _fileMenu(info, f, at),
+                  onAll: () => setState(() => _allFiles = !_allFiles),
+                ),
               ),
             ),
             if (_allFiles)
@@ -94,7 +104,7 @@ class _CommitSheetState extends State<CommitSheet> {
                 sliver: SliverFixedExtentList.builder(
                   itemExtent: 40,
                   itemCount: files.length,
-                  itemBuilder: (_, i) => FileLine(files[i], on: files[i].path == diff?.path, onTap: () => _openFile(files[i].path)),
+                  itemBuilder: (_, i) => FileLine(files[i], on: files[i].path == diff?.path, onTap: () => _openFile(files[i].path), onRightTap: (at) => _fileMenu(info, files[i], at)),
                 ),
               )
             else ...[
@@ -146,6 +156,44 @@ class _CommitSheetState extends State<CommitSheet> {
     setState(() => _allFiles = false);
     _sideways.to(0);
     widget.desk.openFile(path);
+  }
+
+  /// What can be done with a file of the commit, for a click with the right button.
+  void _fileMenu(CommitInfo info, FileInfo f, Offset at) {
+    final shell = widget.shell, desk = widget.desk, until = info.id == desk.state.head ? null : info.id;
+    final there = f.state != FileState.deleted, plain = there && f.state != FileState.submodule;
+    showPaperMenu(context, at: at, width: 300, [
+      MenuEntry(
+        'History',
+        note: 'The commits that changed this file',
+        onTap: () => showFile(context, shell, f.path, at: until),
+      ),
+      if (plain) ...[
+        MenuEntry(
+          'Blame',
+          note: 'Who last changed each line',
+          onTap: () => showFile(context, shell, f.path, at: until, blame: true),
+        ),
+        MenuEntry(
+          'Look at all of it',
+          note: 'As it was in this commit',
+          onTap: () => showShelf(context, shell, info.id, info.title, open: f.path),
+        ),
+        MenuEntry(
+          'Save a copy',
+          note: 'As it was in this commit',
+          onTap: () => shell.saveOld(desk, info.id, f.path, (text, {trouble = false}) => shell.say(Message(text, trouble: trouble))),
+        ),
+        MenuEntry('Open in your editor', note: 'As it is now', onTap: () => shell.edit(f.path)),
+      ],
+      MenuEntry(
+        'Copy the path',
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: f.path));
+          shell.say(Message('Copied ${f.path}'));
+        },
+      ),
+    ]);
   }
 
   /// Where the open file is, and the ways into its story.
@@ -207,7 +255,12 @@ class _CommitSheetState extends State<CommitSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(info.title.isEmpty ? 'No message' : info.title, style: Type.display(headingSize(context), color: Ink.ink)),
+        LinkedText(
+          info.title.isEmpty ? 'No message' : info.title,
+          home: widget.shell.forges.home,
+          onOpen: widget.shell.browse,
+          style: Type.display(headingSize(context), color: Ink.ink),
+        ),
         const SizedBox(height: 20),
         Row(
           children: [
@@ -284,8 +337,10 @@ class _CommitSheetState extends State<CommitSheet> {
         ],
         if (body.isNotEmpty) ...[
           const SizedBox(height: 18),
-          Text(
+          LinkedText(
             body,
+            home: widget.shell.forges.home,
+            onOpen: widget.shell.browse,
             maxLines: long && !_wholeBody ? 6 : null,
             overflow: long && !_wholeBody ? TextOverflow.ellipsis : null,
             style: Type.ui(size: 15, color: Ink.ink, height: 1.5),
@@ -343,7 +398,7 @@ class _CommitSheetState extends State<CommitSheet> {
 
 /// The files as tabs. When there are many, the first few and a way to see all of them.
 class FileTabs extends StatelessWidget {
-  const FileTabs({super.key, required this.files, required this.open, required this.all, required this.onOpen, required this.onAll});
+  const FileTabs({super.key, required this.files, required this.open, required this.all, required this.onOpen, this.onMenu, required this.onAll});
   final List<FileInfo> files;
 
   /// The path of the file whose lines are shown.
@@ -352,6 +407,9 @@ class FileTabs extends StatelessWidget {
   /// All files are shown in place of the lines.
   final bool all;
   final ValueChanged<String> onOpen;
+
+  /// A click with the right button, and where.
+  final void Function(FileInfo f, Offset at)? onMenu;
   final VoidCallback onAll;
 
   @override
@@ -373,6 +431,7 @@ class FileTabs extends StatelessWidget {
               on: f.path == open && !all,
               tip: f.oldPath != null && f.oldPath != f.path ? '${f.path}, before ${f.oldPath}' : f.path,
               onTap: () => onOpen(f.path),
+              onRightTap: onMenu == null ? null : (at) => onMenu!(f, at),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 8,
@@ -391,15 +450,17 @@ class FileTabs extends StatelessWidget {
 
 /// A file in the list of all of them.
 class FileLine extends StatelessWidget {
-  const FileLine(this.file, {super.key, required this.on, required this.onTap});
+  const FileLine(this.file, {super.key, required this.on, required this.onTap, this.onRightTap});
   final FileInfo file;
   final bool on;
   final VoidCallback onTap;
+  final void Function(Offset at)? onRightTap;
 
   @override
   Widget build(BuildContext context) => SelectionOff(
     child: Tap(
       onTap: onTap,
+      onRightTap: onRightTap,
       color: on ? Ink.soft : null,
       hover: Ink.soft,
       radius: 12,
@@ -448,15 +509,17 @@ List<Widget> counts(FileInfo f, {required double size, bool onWater = false, Fon
 }
 
 class _Tab extends StatelessWidget {
-  const _Tab({required this.on, required this.onTap, this.tip, required this.child});
+  const _Tab({required this.on, required this.onTap, this.onRightTap, this.tip, required this.child});
   final bool on;
   final VoidCallback onTap;
+  final void Function(Offset at)? onRightTap;
   final String? tip;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Tap(
     onTap: onTap,
+    onRightTap: onRightTap,
     selected: on,
     tip: tip,
     radius: 6,

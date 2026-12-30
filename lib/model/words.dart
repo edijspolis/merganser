@@ -9,6 +9,9 @@ String plural(int n, String word) {
   return '${grouped(n)} $many';
 }
 
+/// "one", "one and two", "one, two and three".
+String listed(List<String> all) => all.length < 2 ? all.join() : '${all.take(all.length - 1).join(', ')} and ${all.last}';
+
 /// How often something is there.
 String times(int n) => n == 1 ? 'once' : (n == 2 ? 'twice' : '${grouped(n)} times');
 
