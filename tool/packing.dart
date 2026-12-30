@@ -116,11 +116,30 @@ Merganser contains these parts made by others:
 /// What Flutter and CocoaPods write into the project whenever they build for macOS.
 const _written = ['macos/Podfile', 'macos/Podfile.lock', 'macos/Runner.xcodeproj/', 'macos/Runner.xcworkspace/', 'macos/Flutter/'];
 
+/// Flutter writes these anew with every build, too, and on Windows with line endings of its own.
+final _generated = RegExp(r'^(linux|windows)/flutter/generated_[^/]+$');
+
+/// Only the line endings of this file differ from the commit. Anything else, such as another plugin, is a change.
+bool _sameLines(String path) {
+  String plain(String text) => text.replaceAll('\r\n', '\n');
+  final file = File(path);
+  return file.existsSync() && plain(utf8.decode(file.readAsBytesSync(), allowMalformed: true)) == plain(_run('git', ['show', 'HEAD:$path']));
+}
+
 /// The files that aren't as they are in the commit.
-List<String> _changed() => [
-  for (final line in const LineSplitter().convert(_run('git', ['status', '--porcelain', '--untracked-files=all', '--no-renames'])))
-    if (line.length > 3 && !_written.any((w) => w.endsWith('/') ? line.substring(3).startsWith(w) : line.substring(3) == w)) line,
-];
+List<String> _changed() {
+  bool counts(String line) {
+    final path = line.substring(3);
+    if (_written.any((w) => w.endsWith('/') ? path.startsWith(w) : path == w)) return false;
+    // a new file has nothing to be compared with
+    return line.startsWith('??') || line.startsWith('A') || !_generated.hasMatch(path) || !_sameLines(path);
+  }
+
+  return [
+    for (final line in const LineSplitter().convert(_run('git', ['status', '--porcelain', '--untracked-files=all', '--no-renames'])))
+      if (line.length > 3 && counts(line)) line,
+  ];
+}
 
 File _note(File package) => File('${package.path}.origin');
 String _commit() => _run('git', ['rev-parse', 'HEAD']).trim();
