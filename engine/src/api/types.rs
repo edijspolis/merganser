@@ -1116,6 +1116,48 @@ pub struct TreeInfo {
     pub gone: bool,
 }
 
+impl From<crate::git::trees::Tree> for TreeInfo {
+    fn from(t: crate::git::trees::Tree) -> Self {
+        TreeInfo { near: Some(t.path.clone()), path: t.path, branch: t.branch, id: t.id.map(|id| id.to_string()), main: t.main, here: t.here, locked: t.locked.is_some(), gone: t.gone }
+    }
+}
+
+/// What someone did in another folder of the repository that isn't here yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeWork {
+    pub tree: TreeInfo,
+    /// Files that aren't committed.
+    pub changed: u32,
+    /// Commits that the branch here lacks.
+    pub commits: u32,
+    pub time: i64,
+    /// All of it is here as well, committed or not.
+    pub same: bool,
+}
+
+/// What was copied from another folder.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BroughtInfo {
+    pub files: u32,
+    /// Give this to `undo` to take it back.
+    pub undo: u32,
+}
+
+/// Everything a folder has that the branch here lacks, committed or not.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TreeReview {
+    /// The commit it is compared with.
+    pub since: Option<String>,
+    /// The newest of the commits that only it has, and how many there are.
+    pub commits: Vec<BareCommit>,
+    pub count: u32,
+    pub files: Vec<FileInfo>,
+    /// How many of them aren't committed, at least in part.
+    pub open: u32,
+    /// How many of them are different here.
+    pub missing: u32,
+}
+
 /// What goes when a folder goes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TreeStake {

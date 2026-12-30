@@ -3,11 +3,13 @@
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
+use gix::bstr::ByteSlice;
 use gix::ObjectId;
 
 use super::cli::{self, git, look};
 use super::repo::{doing, Repo};
-use super::{branches, fault::unreadable, ops, remotes, status, Fault, FaultKind, Outcome};
+use super::diff::{ChangeKind, FileDiff, FileSum, Versions};
+use super::{branches, compare, fault::unreadable, ops, patch, remotes, status, Fault, FaultKind, Outcome};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tree {
@@ -138,6 +140,199 @@ fn at_stake(repo: &Repo, tree: &Tree) -> Outcome<Stake> {
         stake.nested = std::fs::read_dir(there.git_dir.join("modules")).is_ok_and(|mut d| d.next().is_some());
     }
     Ok(stake)
+}
+
+/// Where the other folders of this repository are, as they wrote it down themselves. Asks nobody, so it costs nothing.
+pub fn places(repo: &Repo) -> Vec<PathBuf> {
+    let all = std::fs::read_dir(repo.common_dir.join("worktrees")).into_iter().flatten().flatten();
+    // this is the path of the .git file in the folder
+    all.filter_map(|e| Some(Path::new(std::fs::read_to_string(e.path().join("gitdir")).ok()?.trim_end()).parent()?.to_path_buf())).collect()
+}
+
+/// What someone did in a folder that isn't here yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Work {
+    pub tree: Tree,
+    /// Files that aren't committed.
+    pub changed: u32,
+    /// Commits that the branch here lacks.
+    pub commits: u32,
+    /// When that was, as far as the files and commits tell.
+    pub time: i64,
+    /// All of it is here as well, committed or not.
+    pub same: bool,
+}
+
+/// More changed files than this don't make the time any better.
+const MOST_ASKED: usize = 300;
+
+/// What goes on in the other folders, the latest first, and after them this one. Nothing when there is only one.
+pub fn at_work(repo: &Repo) -> Outcome<Vec<Work>> {
+    if places(repo).is_empty() {
+        return Ok(Vec::new());
+    }
+    let all = list(repo)?;
+    let head = all.iter().find(|t| t.here).and_then(|t| t.id);
+    let (here, others): (Vec<_>, Vec<_>) = all.into_iter().filter(|t| !t.gone).partition(|t| t.here);
+    let mut busy = Vec::new();
+    // a few at a time, as each one reads a whole folder
+    for some in others.chunks(4) {
+        busy.extend(std::thread::scope(|s| {
+            let asked: Vec<_> = some.iter().map(|t| s.spawn(move || work(repo, t, head))).collect();
+            // one that can't be read doesn't hide the rest
+            asked.into_iter().filter_map(|a| a.join().ok()?.ok()).collect::<Vec<_>>()
+        }));
+    }
+    busy.sort_by_key(|w| std::cmp::Reverse(w.time));
+    busy.extend(here.into_iter().map(|tree| Work { tree, changed: 0, commits: 0, time: 0, same: true }));
+    Ok(busy)
+}
+
+fn work(repo: &Repo, tree: &Tree, head: Option<ObjectId>) -> Outcome<Work> {
+    let there = Repo::open(Path::new(&tree.path))?;
+    let files = status::each_name(&there)?;
+    let stamp = |f: &String| Some(there.root.join(f).symlink_metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64);
+    let mut time = files.iter().take(MOST_ASKED).filter_map(stamp).max().unwrap_or(0);
+    let mut commits = 0;
+    // the folder they all came from goes on by itself, so only what isn't committed is news there
+    if let (Some(id), false) = (tree.id.filter(|id| Some(*id) != head), tree.main) {
+        let mut c = look(&repo.root);
+        c.args(["rev-list", "--count", &id.to_string()]).args(head.map(|h| format!("^{h}")));
+        commits = cli::done(&mut c, None)?.text().trim().parse().map_err(unreadable)?;
+        if commits > 0 {
+            let ran = cli::done(look(&repo.root).args(["log", "-1", "--no-show-signature", "--format=%ct", &id.to_string()]), None)?;
+            time = time.max(ran.text().trim().parse().unwrap_or(0));
+        }
+    }
+    // while someone works there, one of these files differs, and the rest needn't be asked
+    let mut same = files.len() <= MOST_ASKED && files.iter().all(|f| alike(repo, &there, f));
+    if let (true, true, Some(here), Some(id)) = (same, commits > 0, head, tree.id) {
+        let since = compare::base(repo, here, id)?.unwrap_or(here);
+        let ran = cli::done(look(&there.root).args(["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", &since.to_string(), "--"]), None)?;
+        same = cli::fields(&ran.out).all(|f| alike(repo, &there, &f.to_str_lossy()));
+    }
+    Ok(Work { tree: tree.clone(), changed: files.len() as u32, commits, time, same })
+}
+
+/// Whether a file is the same in two folders, or in neither of them.
+fn alike(one: &Repo, other: &Repo, path: &str) -> bool {
+    let (one, other) = (one.root.join(path), other.root.join(path));
+    let (Ok(a), Ok(b)) = (one.symlink_metadata(), other.symlink_metadata()) else {
+        return one.symlink_metadata().is_err() && other.symlink_metadata().is_err();
+    };
+    // a submodule is a folder, and what is in it can't be told that easily
+    if a.is_dir() || b.is_dir() || a.is_symlink() != b.is_symlink() || a.len() != b.len() || runs(&a) != runs(&b) {
+        return false;
+    }
+    if a.is_symlink() {
+        return std::fs::read_link(&one).ok() == std::fs::read_link(&other).ok();
+    }
+    same_bytes(&one, &other).unwrap_or(false)
+}
+
+#[cfg(unix)]
+fn runs(m: &std::fs::Metadata) -> bool {
+    std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o100 != 0
+}
+
+#[cfg(not(unix))]
+fn runs(_: &std::fs::Metadata) -> bool {
+    false
+}
+
+/// Compares piece by piece, as files can be big.
+fn same_bytes(one: &Path, other: &Path) -> std::io::Result<bool> {
+    use std::io::BufRead;
+    let mut a = std::io::BufReader::with_capacity(1 << 16, std::fs::File::open(one)?);
+    let mut b = std::io::BufReader::with_capacity(1 << 16, std::fs::File::open(other)?);
+    loop {
+        let (x, y) = (a.fill_buf()?, b.fill_buf()?);
+        let n = x.len().min(y.len());
+        if n == 0 {
+            return Ok(x.len() == y.len());
+        }
+        if x[..n] != y[..n] {
+            return Ok(false);
+        }
+        a.consume(n);
+        b.consume(n);
+    }
+}
+
+/// Everything a folder has that the branch here lacks, committed or not.
+#[derive(Clone, Debug)]
+pub struct Review {
+    pub tree: Tree,
+    /// The commit it is compared with: the last one that both have.
+    pub since: Option<ObjectId>,
+    pub commits: compare::Only,
+    pub files: Vec<FileSum>,
+    /// How many of them aren't committed, at least in part.
+    pub open: u32,
+    /// How many of them are different here.
+    pub missing: u32,
+}
+
+pub fn review(repo: &Repo, path: &str) -> Outcome<Review> {
+    let tree = find(repo, path)?;
+    let there = open(&tree)?;
+    let head = repo.head(&repo.gix()?)?.id;
+    let (since, commits) = match (head, tree.id) {
+        (Some(here), Some(id)) => {
+            let met = compare::meet(repo, here, id)?;
+            // without a commit in common, all that differs is what there is to say
+            (met.base.or(Some(here)), met.right)
+        }
+        (_, id) => (id, compare::Only::default()),
+    };
+    let (files, open) = std::thread::scope(|s| {
+        let open = s.spawn(|| status::each_name(&there));
+        (status::since(&there, since), open.join().expect("status thread"))
+    });
+    let files = files?;
+    let missing = files.iter().filter(|f| !is_here(repo, &there, f)).count() as u32;
+    Ok(Review { tree, since, commits, files, open: open?.len() as u32, missing })
+}
+
+fn is_here(repo: &Repo, there: &Repo, file: &FileSum) -> bool {
+    alike(repo, there, &file.path) && file.old_path.as_ref().is_none_or(|old| alike(repo, there, old))
+}
+
+/// Changes the files here the way a folder changed them, all of them or none, and commits nothing. The folder stays as
+/// it is. Says how many files that were, and how to take it back.
+pub fn bring(repo: &Repo, path: &str) -> Outcome<(u32, ops::Undo)> {
+    repo.nothing_under_way()?;
+    let r = review(repo, path)?;
+    let there = open(&r.tree)?;
+    let files: Vec<FileSum> = r.files.into_iter().filter(|f| !is_here(repo, &there, f)).collect();
+    if files.is_empty() {
+        return Err(Fault::other("All of that is here already."));
+    }
+    if let Some(f) = files.iter().find(|f| f.kind == ChangeKind::Submodule) {
+        return Err(Fault::other(format!("{} is a submodule, and those can't be copied. Commit it there, and merge the branch.", f.path)));
+    }
+    let text = patch::since(&there, &status::named(r.since), &files)?;
+    let undo = patch::apply(repo, &text).map_err(|f| match f.kind {
+        FaultKind::Stale => Fault::other(format!("Nothing was copied, as it doesn't fit here. {}", f.detail)).detail("If you copied from that folder before, undo that first. Otherwise commit what is there, and merge the branch: then you can decide line by line."),
+        _ => f,
+    })?;
+    Ok((files.len() as u32, undo))
+}
+
+fn open(tree: &Tree) -> Outcome<Repo> {
+    if tree.gone {
+        return Err(Fault::new(FaultKind::Stale, "This folder isn't there any more."));
+    }
+    Repo::open(Path::new(&tree.path))
+}
+
+/// One file of a review.
+pub fn review_file(repo: &Repo, path: &str, since: Option<ObjectId>, sum: &FileSum, all: bool, loose: bool) -> Outcome<FileDiff> {
+    status::file_since(&open(&find(repo, path)?)?, sum, since, all, loose)
+}
+
+pub fn review_versions(repo: &Repo, path: &str, since: Option<ObjectId>, sum: &FileSum) -> Outcome<Versions> {
+    status::versions_since(&open(&find(repo, path)?)?, sum, since)
 }
 
 /// What to put into a new folder.

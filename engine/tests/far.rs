@@ -441,6 +441,16 @@ fn has_several_folders_there() {
     std::fs::write(far.there("tidewatch-other/new.txt"), "x").unwrap();
     let path = all[1].path.clone();
     assert_eq!(s.tree_stake(path.clone()).unwrap().changed, ["new.txt"]);
+    // what goes on there can be seen from here
+    let busy = s.busy_trees().unwrap();
+    assert_eq!(busy.iter().map(|w| (w.tree.near.clone().unwrap(), w.changed)).collect::<Vec<_>>(), [(made.clone(), 1)]);
+    let look = s.look(0).unwrap();
+    let r = s.tree_review(&look, path.clone()).unwrap();
+    let new = r.files.iter().find(|f| f.path == "new.txt").unwrap().clone();
+    assert_eq!((r.open, r.count > 0, r.since.is_some()), (1, true, true));
+    assert_eq!(s.tree_diff(path.clone(), r.since.clone(), new.clone(), false, false).unwrap().lines.len(), 1);
+    assert!(s.tree_pictures(path.clone(), r.since, new).is_ok());
+    assert!(!busy[0].same);
     assert_eq!(s.peek_request("origin".into(), "refs/heads/x".into(), "main".into(), String::new()).unwrap_err().message, "That isn't a pull request.");
     assert!(s.remove_tree(path, true, false).unwrap());
     assert!(!far.there("tidewatch-other").exists());

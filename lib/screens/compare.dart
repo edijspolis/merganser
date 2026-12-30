@@ -156,8 +156,8 @@ class _CompareState extends State<_Compare> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 14,
               children: [
-                if (met.rightCount > 0) _Commits(key: ValueKey(('to', to.id, from.id)), 'Only in ${to.name}', met.right, met.rightCount, desk: desk, onShow: _show),
-                if (every && met.leftCount > 0) _Commits(key: ValueKey(('from', from.id, to.id)), 'Only in ${from.name}', met.left, met.leftCount, desk: desk, onShow: _show),
+                if (met.rightCount > 0) SideCommits(key: ValueKey(('to', to.id, from.id)), 'Only in ${to.name}', met.right, met.rightCount, desk: desk, onShow: _show),
+                if (every && met.leftCount > 0) SideCommits(key: ValueKey(('from', from.id, to.id)), 'Only in ${from.name}', met.left, met.leftCount, desk: desk, onShow: _show),
               ],
             ),
       nothing: _trouble != null ? '' : 'All files are the same in both.',
@@ -202,8 +202,8 @@ class _CompareState extends State<_Compare> {
 }
 
 /// The commits that only one side has.
-class _Commits extends StatefulWidget {
-  const _Commits(this.title, this.commits, this.count, {super.key, required this.desk, required this.onShow});
+class SideCommits extends StatefulWidget {
+  const SideCommits(this.title, this.commits, this.count, {super.key, required this.desk, required this.onShow});
   final String title;
   final List<BareCommit> commits;
   final int count;
@@ -211,10 +211,10 @@ class _Commits extends StatefulWidget {
   final ValueChanged<String> onShow;
 
   @override
-  State<_Commits> createState() => _CommitsState();
+  State<SideCommits> createState() => _SideCommitsState();
 }
 
-class _CommitsState extends State<_Commits> {
+class _SideCommitsState extends State<SideCommits> {
   static const _few = 4;
   bool _all = false;
 

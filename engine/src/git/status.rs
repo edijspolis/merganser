@@ -11,7 +11,7 @@ use super::cli::{self, git, look};
 use super::diff::{self, ChangeKind, FileDiff, FileSum, Hunk, LineKind, RawLine, HUGE};
 use super::fault::unreadable;
 use super::repo::Repo;
-use super::{big, parts, Outcome};
+use super::{big, parts, trees, Outcome};
 
 /// The tree with nothing in it, to compare with before the first commit.
 pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -130,7 +130,7 @@ fn read_in(repo: &Repo, mut counting: Command, paths: &[String]) -> Outcome<Stat
             half.push(out.changes.len());
         }
         let (added, removed) = lines.copied().flatten().unwrap_or_default();
-        let older = kind == ChangeKind::Submodule && x == b'.' && parts::between(&repo.root, &path, gitlink(repo, &path)?, parts::at(repo, &path)).is_none_or(|m| m.came.is_empty());
+        let older = kind == ChangeKind::Submodule && x == b'.' && parts::between(&repo.root, &path, gitlink(repo, &path, head(repo)?)?, parts::at(repo, &path)).is_none_or(|m| m.came.is_empty());
         out.changes.push(Change { older, sum: FileSum { path, old_path, kind, added, removed, binary: lines == Some(&None) }, staged: x != b'.', left_out: Vec::new(), stamp: 0, announced: x == b'.' && y == b'A' });
     }
     for i in half {
@@ -145,14 +145,82 @@ fn read_in(repo: &Repo, mut counting: Command, paths: &[String]) -> Outcome<Stat
 
 /// How many files changed, without looking into them.
 pub fn count(repo: &Repo) -> Outcome<u32> {
-    let ran = cli::done(look(&repo.root).args(["status", "--porcelain=v2", "-z", "--untracked-files=normal", "--no-renames"]), None)?;
-    Ok(cli::fields(&ran.out).count() as u32)
+    Ok(names(repo)?.len() as u32)
 }
 
 /// The names of the changed files. A new folder counts as one.
 pub fn names(repo: &Repo) -> Outcome<Vec<String>> {
     let ran = cli::done(look(&repo.root).args(["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--no-renames"]), None)?;
-    Ok(cli::fields(&ran.out).filter_map(|f| Some(f.get(3..)?.to_str_lossy().into_owned())).collect())
+    let others = trees::places(repo);
+    let mut all = Vec::new();
+    for field in cli::fields(&ran.out) {
+        let Some(name) = field.get(3..).map(|n| n.to_str_lossy().into_owned()) else { continue };
+        // another folder of this repository may be in here, and that is no change
+        let holds = field.starts_with(b"??") && name.ends_with('/') && others.iter().any(|o| o.starts_with(repo.root.join(&name)));
+        if !holds || !fresh(repo, &[&name])?.is_empty() {
+            all.push(name);
+        }
+    }
+    Ok(all)
+}
+
+/// The new files, all of them or those in some places. A folder that is another repository belongs to itself.
+fn fresh(repo: &Repo, places: &[&str]) -> Outcome<Vec<String>> {
+    let ran = cli::done(look(&repo.root).args(["ls-files", "--others", "--exclude-standard", "-z", "--"]).args(places), None)?;
+    Ok(cli::fields(&ran.out).filter(|f| !f.ends_with(b"/")).map(|f| f.to_str_lossy().into_owned()).collect())
+}
+
+/// Every changed file by its name, also those in new folders.
+pub fn each_name(repo: &Repo) -> Outcome<Vec<String>> {
+    let ran = cli::done(look(&repo.root).args(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]), None)?;
+    Ok(cli::fields(&ran.out).filter_map(|f| Some(f.get(3..)?.to_str_lossy().into_owned())).filter(|n| !n.ends_with('/')).collect())
+}
+
+/// What to compare with: a commit, or nothing at all.
+pub(super) fn named(since: Option<ObjectId>) -> String {
+    since.map_or_else(|| EMPTY_TREE.to_string(), |id| id.to_string())
+}
+
+/// The files that aren't as they were in a commit, whether that was committed since or not.
+pub fn since(repo: &Repo, from: Option<ObjectId>) -> Outcome<Vec<FileSum>> {
+    let base = named(from);
+    let ask = |how: &str| cli::done(look(&repo.root).args(["diff", how, "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv", "-M", &base, "--"]), None);
+    let (raw, sums, new) = std::thread::scope(|s| {
+        let (raw, sums) = (s.spawn(|| ask("--raw")), s.spawn(|| ask("--numstat")));
+        let new = fresh(repo, &[]);
+        (raw.join().expect("raw thread"), sums.join().expect("numstat thread"), new)
+    });
+    let (raw, sums, new) = (raw?, line_counts(&sums?.out), new?);
+    let mut all: Vec<FileSum> = Vec::new();
+    let mut fields = raw.out.split(|b| *b == 0).map(|f| f.to_str_lossy());
+    while let Some(head) = fields.next().filter(|h| h.starts_with(':')) {
+        // :100644 100644 id id R086
+        let about: Vec<&str> = head.split(' ').collect();
+        let (Some(how), Some(first)) = (about.get(4), fields.next()) else { break };
+        let (path, old_path) = match how.as_bytes().first() {
+            Some(b'R' | b'C') => (fields.next().unwrap_or_default().into_owned(), Some(first.into_owned())),
+            _ => (first.into_owned(), None),
+        };
+        // one with conflicts is there twice
+        if all.iter().any(|f| f.path == path) {
+            continue;
+        }
+        let part = [about[0], about[1]].iter().any(|m| m.ends_with("160000"));
+        let (kind, old_path) = match how.as_bytes().first() {
+            Some(b'D') => (ChangeKind::Deleted, None),
+            _ if part => (ChangeKind::Submodule, None),
+            Some(b'A' | b'C') => (ChangeKind::New, None),
+            Some(b'R') => (ChangeKind::Renamed, old_path),
+            _ => (ChangeKind::Edited, None),
+        };
+        let lines = sums.get(&path);
+        let (added, removed) = lines.copied().flatten().unwrap_or_default();
+        all.push(FileSum { path, old_path, kind, added, removed, binary: lines == Some(&None) });
+    }
+    let new = new.into_iter().filter(|p| !all.iter().any(|f| f.path == *p)).collect();
+    all.extend(count_new(&repo.root, new).into_iter().map(|c| c.sum));
+    all.sort_by_cached_key(|f| (f.path.to_lowercase(), f.path.clone()));
+    Ok(all)
 }
 
 /// What to compare the working files with.
@@ -223,12 +291,20 @@ pub struct Seen {
 }
 
 pub fn seen(repo: &Repo, sum: &FileSum) -> Outcome<Seen> {
+    seen_since(repo, sum, head(repo)?)
+}
+
+fn head(repo: &Repo) -> Outcome<Option<ObjectId>> {
+    Ok(repo.head(&repo.gix()?)?.id)
+}
+
+fn seen_since(repo: &Repo, sum: &FileSum, since: Option<ObjectId>) -> Outcome<Seen> {
     let file = repo.root.join(&sum.path);
     let only = |note: String| Ok(Seen { hunks: Vec::new(), old: None, new: None, note: Some(note), picture: None });
     if sum.kind == ChangeKind::Submodule {
-        return only(diff::part_note(gitlink(repo, &sum.path)?, parts::at(repo, &sum.path)));
+        return only(diff::part_note(gitlink(repo, &sum.path, since)?, parts::at(repo, &sum.path)));
     }
-    let old = if sum.kind == ChangeKind::New { None } else { committed(repo, sum.old_path.as_deref().unwrap_or(&sum.path))? };
+    let old = if sum.kind == ChangeKind::New { None } else { committed(repo, sum.old_path.as_deref().unwrap_or(&sum.path), since)? };
     if old.as_deref().is_some_and(|b| big::pointer(b).is_some()) || big::kept(repo, &sum.path) {
         let there = (sum.kind != ChangeKind::Deleted).then_some(file.as_path());
         let (note, picture) = big::told_now(repo, old.as_deref(), there)?;
@@ -251,7 +327,7 @@ pub fn seen(repo: &Repo, sum: &FileSum) -> Outcome<Seen> {
     let hunks = match (&old, &new) {
         (Some(_), Some(_)) => {
             let mut c = look(&repo.root);
-            c.args(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-algorithm=histogram", "-U3", "--inter-hunk-context=2", "-M", base(repo)?, "--"]).args(&sum.old_path).arg(&sum.path);
+            c.args(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-algorithm=histogram", "-U3", "--inter-hunk-context=2", "-M", &named(since), "--"]).args(&sum.old_path).arg(&sum.path);
             let mut hunks = read_patch(&cli::done(&mut c, None)?.out);
             diff::polish(&mut hunks, old.as_deref().unwrap_or_default());
             hunks
@@ -266,18 +342,18 @@ pub fn seen(repo: &Repo, sum: &FileSum) -> Outcome<Seen> {
     Ok(Seen { hunks, old, new, note, picture: None })
 }
 
-/// The commit of a submodule that belongs to the last commit.
-fn gitlink(repo: &Repo, path: &str) -> Outcome<Option<ObjectId>> {
+/// The commit of a submodule that belongs to a commit.
+fn gitlink(repo: &Repo, path: &str, of: Option<ObjectId>) -> Outcome<Option<ObjectId>> {
     let git = repo.gix()?;
-    let Some(id) = repo.head(&git)?.id else { return Ok(None) };
+    let Some(id) = of else { return Ok(None) };
     let tree = git.find_commit(id).and_then(|c| c.tree()).map_err(unreadable)?;
     Ok(tree.lookup_entry_by_path(path).map_err(unreadable)?.filter(|e| e.mode().is_commit()).map(|e| e.object_id()))
 }
 
-/// A file as the last commit has it.
-fn committed(repo: &Repo, path: &str) -> Outcome<Option<Vec<u8>>> {
+/// A file as a commit has it.
+fn committed(repo: &Repo, path: &str, of: Option<ObjectId>) -> Outcome<Option<Vec<u8>>> {
     let git = repo.gix()?;
-    let Some(id) = repo.head(&git)?.id else { return Ok(None) };
+    let Some(id) = of else { return Ok(None) };
     let tree = git.find_commit(id).and_then(|c| c.tree()).map_err(unreadable)?;
     let Some(entry) = tree.lookup_entry_by_path(path).map_err(unreadable)? else { return Ok(None) };
     let blob = entry.object().map_err(unreadable)?.detach();
@@ -285,19 +361,28 @@ fn committed(repo: &Repo, path: &str) -> Outcome<Option<Vec<u8>>> {
 }
 
 pub fn file(repo: &Repo, sum: &FileSum, all: bool, loose: bool) -> Outcome<FileDiff> {
-    let mut s = seen(repo, sum)?;
+    file_since(repo, sum, head(repo)?, all, loose)
+}
+
+/// One file of [`since`].
+pub fn file_since(repo: &Repo, sum: &FileSum, since: Option<ObjectId>, all: bool, loose: bool) -> Outcome<FileDiff> {
+    let mut s = seen_since(repo, sum, since)?;
     if loose && s.note.is_none() && s.old.is_some() && s.new.is_some() {
         s.hunks = diff::compare_loose(s.old.as_deref().unwrap_or_default(), s.new.as_deref().unwrap_or_default());
         s.note = s.hunks.is_empty().then(|| diff::ONLY_SPACES.into());
     }
     let (lines, hidden, widest) = diff::lines_of(&sum.path, &s.hunks, s.old.as_deref(), s.new.as_deref(), all, loose);
-    let part = if sum.kind == ChangeKind::Submodule { parts::between(&repo.root, &sum.path, gitlink(repo, &sum.path)?, parts::at(repo, &sum.path)) } else { None };
+    let part = if sum.kind == ChangeKind::Submodule { parts::between(&repo.root, &sum.path, gitlink(repo, &sum.path, since)?, parts::at(repo, &sum.path)) } else { None };
     Ok(FileDiff { part, path: sum.path.clone(), old_path: sum.old_path.clone(), kind: sum.kind, lines, hidden, widest, note: s.note, picture: s.picture.is_some(), stamp: s.picture.unwrap_or_else(|| diff::stamp(&s.hunks)) })
 }
 
 /// A changed file as the last commit has it and as it is now.
 pub fn versions(repo: &Repo, sum: &FileSum) -> Outcome<diff::Versions> {
-    let s = seen(repo, sum)?;
+    versions_since(repo, sum, head(repo)?)
+}
+
+pub fn versions_since(repo: &Repo, sum: &FileSum, since: Option<ObjectId>) -> Outcome<diff::Versions> {
+    let s = seen_since(repo, sum, since)?;
     Ok((s.old, s.new))
 }
 

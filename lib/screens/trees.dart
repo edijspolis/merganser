@@ -80,6 +80,7 @@ class _TreesState extends State<_Trees> {
   void _menu(BuildContext context, TreeInfo t, {Offset? at}) {
     final near = t.near, name = baseName(t.path), hidden = near == null ? 'It isn\'t in a folder that is mounted here' : '';
     showPaperMenu(context, at: at, [
+      if (!t.here && !t.gone) MenuEntry('Review $name', note: 'Everything it has that isn\'t here, committed or not', onTap: () => _close(() => shell.reviewTree?.call(t))),
       if (!t.here && !t.gone && near != null) MenuEntry('Open $name', note: 'In this window', onTap: () => _close(() => unawaited(shell.open(near)))),
       MenuEntry(
         'Copy the path',

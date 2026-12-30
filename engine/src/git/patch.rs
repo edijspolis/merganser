@@ -10,6 +10,7 @@ use super::commit::{self, Pick};
 use super::fault::unreadable;
 use super::ops::{self, Joined, Undo};
 use super::repo::Repo;
+use super::diff::{ChangeKind, FileSum};
 use super::{status, Fault, FaultKind, Outcome};
 
 /// Whatever the settings say, others have to be able to read it.
@@ -41,6 +42,27 @@ pub fn of_changes(repo: &Repo, picks: &[Pick]) -> Outcome<Vec<u8>> {
         return Err(Fault::other("There are no changes in this that a patch could hold."));
     }
     Ok(out)
+}
+
+/// These files as they are now, against how they were in a commit. New ones are in it, too.
+pub fn since(repo: &Repo, base: &str, files: &[FileSum]) -> Outcome<Vec<u8>> {
+    // git only compares new files that it was told about, which must not happen in the index of someone who works here
+    let dir = ops::scratch(repo)?;
+    let index = dir.0.join("index");
+    if repo.git_dir.join("index").exists() {
+        std::fs::copy(repo.git_dir.join("index"), &index)?;
+    }
+    let list = |names: Vec<&str>| names.iter().flat_map(|n| n.bytes().chain([0])).collect::<Vec<u8>>();
+    let new = list(files.iter().filter(|f| f.kind == ChangeKind::New).map(|f| f.path.as_str()).collect());
+    if !new.is_empty() {
+        let mut c = git(&repo.root);
+        c.env("GIT_INDEX_FILE", &index).args(["--literal-pathspecs", "add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"]);
+        cli::done(&mut c, Some(&new))?;
+    }
+    let mut c = look(&repo.root);
+    c.env("GIT_INDEX_FILE", &index).args(["--literal-pathspecs", "diff"]).args(PLAIN).args(["-M", base, "--"]);
+    c.args(files.iter().flat_map(|f| f.old_path.iter().chain([&f.path])));
+    Ok(cli::done(&mut c, None)?.out)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,7 +180,7 @@ pub fn apply(repo: &Repo, bytes: &[u8]) -> Outcome<Undo> {
     repo.nothing_under_way()?;
     let text = plain(bytes);
     if let Some(why) = check(repo, &text, false)? {
-        return Err(Fault::other(format!("The patch doesn't fit here. {why}")));
+        return Err(Fault::new(FaultKind::Stale, format!("The patch doesn't fit here. {why}")).detail(why));
     }
     let kept = repo.gix()?.write_blob(&text).map_err(unreadable)?.detach();
     cli::done(git(&repo.root).args(["apply", "--whitespace=nowarn"]), Some(&text))?;

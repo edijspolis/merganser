@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -237,6 +238,8 @@ class Desk extends ChangeNotifier {
       // asking for the pulse has tried to connect again already
       if (cut) return;
       if (pulse != _pulse) return unawaited(refresh());
+      // nothing here tells that a file was changed in another folder
+      if (DateTime.now().difference(_treesAt).inMilliseconds > max(8000, _treesCost * 25)) unawaited(readTrees());
       // looking for changed files costs more, so big repositories are asked less often
       final wait = max(place == Place.changes ? 4000 : 12000, _cost * 25);
       if (DateTime.now().difference(_lookedAt).inMilliseconds > wait) unawaited(refreshChanges());
@@ -431,10 +434,79 @@ class Desk extends ChangeNotifier {
       } else if (clash != null) {
         _forgetClash();
       }
+      // this may take longer in big folders, and nothing waits for it
+      unawaited(readTrees());
     } finally {
       _tell();
     }
   }
+
+  // ---- what goes on in other folders ----
+
+  /// The other folders of this repository with something that isn't here, the latest first.
+  List<TreeWork> trees = const [];
+  DateTime _treesAt = DateTime(0);
+  int _treesCost = 0;
+  bool _readingTrees = false;
+
+  /// Those you don't want to hear about until you open the repository again.
+  final _leftTrees = <String>{};
+
+  /// Those whose work you brought here. They stay on the list, as all that is left is to remove them.
+  final _brought = <String>{};
+
+  List<TreeWork> get treesDue => [
+    for (final w in trees)
+      if (!_leftTrees.contains(w.tree.path)) w,
+  ];
+
+  void leaveTree(TreeWork w) {
+    _leftTrees.add(w.tree.path);
+    _tell();
+  }
+
+  Future<void> readTrees() async {
+    if (_readingTrees) return;
+    _readingTrees = true;
+    final clock = Stopwatch()..start();
+    try {
+      final now = [
+        for (final w in await session.busyTrees())
+          if (w.changed > 0 || w.commits > 0 || _brought.contains(w.tree.path)) w,
+      ];
+      if (_gone || listEquals(now, trees)) return;
+      trees = now;
+      _tell();
+    } on Problem catch (_) {
+      // it is only an offer, and the list of folders says what is wrong
+    } finally {
+      _treesCost = clock.elapsedMilliseconds;
+      _treesAt = DateTime.now();
+      _readingTrees = false;
+    }
+  }
+
+  /// Merges what was committed in another folder. The rest stays there.
+  Future<void> mergeTree(TreeInfo t, BranchInfo b) {
+    _brought.add(t.path);
+    return merge(b);
+  }
+
+  /// Changes your files the way another folder changed them, without a commit.
+  Future<void> copyTree(TreeInfo t) async {
+    if (_stuck()) return;
+    final name = t.branch ?? baseName(t.path);
+    await _run('Copying from $name', () async {
+      final brought = await session.bringTree(path: t.path);
+      _brought.add(t.path);
+      await refresh();
+      place = Place.changes;
+      final what = 'Copied ${plural(brought.files, 'file')} from $name';
+      say(_done('$what. Nothing is committed yet', () => undo(brought.undo), needs: Needs.nothing, what: what));
+    });
+  }
+
+  Future<TreeReview> reviewTree(String path) => session.treeReview(look: _look, path: path);
 
   Future<void> _report(Problem p) async {
     final about = await _about(p);
@@ -1384,6 +1456,7 @@ class Desk extends ChangeNotifier {
   /// Removes a folder. What was changed there is stashed, or lost with [lose].
   Future<bool> removeTree(TreeInfo t, {bool stash = false, bool lose = false}) => _run('Removing ${baseName(t.path)}', () async {
     final stashed = await session.removeTree(path: t.path, stash: stash, lose: lose);
+    _brought.remove(t.path);
     await refresh();
     final name = baseName(t.path);
     say(Message(t.gone ? 'Took $name off the list' : (stashed ? 'Removed $name. What was changed there is stashed' : 'Removed $name')));

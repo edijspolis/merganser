@@ -92,6 +92,10 @@ calls! {
         lock_big(path: String) -> ();
         unlock_big(id: String, force: bool) -> ();
         trees() -> Vec<TreeInfo>;
+        busy_trees() -> Vec<TreeWork>;
+        bring_tree(path: String) -> BroughtInfo;
+        tree_diff(path: String, since: Option<String>, file: FileInfo, all: bool, loose: bool) -> DiffInfo;
+        tree_pictures(path: String, since: Option<String>, file: FileInfo) -> Pictures;
         tree_stake(path: String) -> TreeStake;
         add_tree(branch: String, remote_only: bool, fresh: bool, path: String) -> String;
         remove_tree(path: String, stash: bool, lose: bool) -> bool;
@@ -154,6 +158,7 @@ calls! {
         blame(path: String, at: Option<String>, all: bool) -> BlameInfo;
         search_code(ids: Vec<String>, text: String, exact: bool) -> Vec<CodeFind>;
         compare(left: String, right: String) -> Meeting;
+        tree_review(path: String) -> TreeReview;
         gone(deep: bool) -> Vec<GoneLine>;
         been(branch: Option<String>, most: u32) -> BeenInfo;
         hunt() -> Option<HuntInfo>;

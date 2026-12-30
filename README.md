@@ -209,6 +209,11 @@ Click a line to open it.
 
 - **Several folders** (worktrees): open a branch in a folder of its own, next to what you're working on, and remove the folder
   again. What was changed there can be stashed first.
+- **Work in other folders**: programs that write code, such as Claude Code, often do it in a folder (worktree) of their own.
+  When there is something in one that you don't have, the history says so. Review shows all of it in one, committed or not,
+  against the last commit that both have. You don't have to go there, and looking changes nothing. From there, merge the branch,
+  or copy everything into your own files without a commit: all of it or nothing, and Undo takes it back. Once everything is
+  here, Merganser offers to remove the other folder.
 - **Submodules**: add and remove them (the dots at the top of Changes, or Ctrl+K), download them or bring them to the commit that belongs here, one or all. Merganser offers that after a clone,
   a switch or a pull, and never does it by itself. A changed submodule lists its commits, and commits of yours that are on no
   branch get one before anything moves.

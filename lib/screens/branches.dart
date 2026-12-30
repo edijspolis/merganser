@@ -45,9 +45,10 @@ List<MenuEntry> branchMenu(BuildContext context, Shell shell, Desk desk, BranchI
       last = stay.removeLast();
   return [
     if (!b.here) ...[
-      if (b.elsewhere case final folder?)
-        MenuEntry('Go to its folder', note: folder, onTap: () => desk.goToFolderOf(b))
-      else ...[
+      if (b.elsewhere case final folder?) ...[
+        MenuEntry('Go to its folder', note: folder, onTap: () => desk.goToFolderOf(b)),
+        MenuEntry('Review its folder', note: 'Everything changed there, committed or not', onTap: () => shell.reviewAt(folder)),
+      ] else ...[
         MenuEntry('Switch to $name', note: b.remoteOnly ? 'Makes your own copy of ${b.name}' : 'Your files change to match it', onTap: () => desk.switchTo(b)),
         MenuEntry('Open in its own folder', note: 'Next to this one, which stays as it is', onTap: () => shell.askTree(b)),
       ],

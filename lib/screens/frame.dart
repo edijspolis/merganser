@@ -18,6 +18,7 @@ import 'change_sheet.dart';
 import 'changes.dart';
 import 'checks.dart';
 import 'compare.dart';
+import 'review.dart';
 import 'commit_sheet.dart';
 import 'dig.dart';
 import 'find.dart';
@@ -93,6 +94,7 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       ..addListener(_changed)
       ..ask = ((q) => showQuestion(context, q))
       ..compare = ((from, to) => showCompare(context, shell, from: from, to: to))
+      ..reviewTree = ((tree) => showReview(context, shell, tree))
       ..forges.onChecks = ((id) => showChecks(context, shell, id))
       ..showCommit = (id) {
         shell.goTo(Place.history);

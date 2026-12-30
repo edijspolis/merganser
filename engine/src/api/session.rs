@@ -858,17 +858,58 @@ impl Session {
         if let Some(far) = &self.far {
             return far.trees().map(|all| far.nearer(all));
         }
-        let all = trees::list(&self.repo)?.into_iter().map(|t| TreeInfo {
-            near: Some(t.path.clone()),
-            path: t.path,
-            branch: t.branch,
-            id: t.id.map(|id| id.to_string()),
-            main: t.main,
-            here: t.here,
-            locked: t.locked.is_some(),
-            gone: t.gone,
-        });
-        Ok(all.collect())
+        Ok(trees::list(&self.repo)?.into_iter().map(Into::into).collect())
+    }
+
+    /// What goes on in the other folders, the latest first.
+    pub fn busy_trees(&self) -> Result<Vec<TreeWork>, Problem> {
+        let mut all = if let Some(far) = &self.far {
+            let mut all = far.busy_trees()?;
+            let near = far.nearer(all.iter().map(|w| w.tree.clone()).collect());
+            all.iter_mut().zip(near).for_each(|(w, tree)| w.tree = tree);
+            all
+        } else {
+            trees::at_work(&self.repo)?.into_iter().map(|w| TreeWork { tree: w.tree.into(), changed: w.changed, commits: w.commits, time: w.time, same: w.same }).collect()
+        };
+        // over there, the one that is open is needed to find out where the others are here
+        if self.tell.is_none() {
+            all.retain(|w| !w.tree.here);
+        }
+        Ok(all)
+    }
+
+    /// Everything a folder has that the branch here lacks.
+    pub fn tree_review(&self, look: &Look, path: String) -> Result<TreeReview, Problem> {
+        if let Some(far) = &self.far {
+            return far.tree_review(look, path);
+        }
+        let r = trees::review(&self.repo, &path)?;
+        let bare = |c: &compare::Commit| BareCommit { id: c.id.to_string(), title: c.title.clone(), author: c.author.clone(), you: look.history.is_you(&c.email), time: c.time };
+        Ok(TreeReview { since: r.since.map(|id| id.to_string()), commits: r.commits.commits.iter().map(bare).collect(), count: r.commits.count, files: r.files.into_iter().map(Into::into).collect(), open: r.open, missing: r.missing })
+    }
+
+    pub fn tree_diff(&self, path: String, since: Option<String>, file: FileInfo, all: bool, loose: bool) -> Result<DiffInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.tree_diff(path, since, file, all, loose);
+        }
+        Ok(trees::review_file(&self.repo, &path, since.as_deref().map(id_of).transpose()?, &file.into(), all, loose)?.into())
+    }
+
+    pub fn tree_pictures(&self, path: String, since: Option<String>, file: FileInfo) -> Result<Pictures, Problem> {
+        if let Some(far) = &self.far {
+            return far.tree_pictures(path, since, file);
+        }
+        Ok(trees::review_versions(&self.repo, &path, since.as_deref().map(id_of).transpose()?, &file.into())?.into())
+    }
+
+    /// Changes the files here the way a folder changed them, without a commit. That folder stays as it is.
+    pub fn bring_tree(&self, path: String) -> Result<BroughtInfo, Problem> {
+        if let Some(far) = &self.far {
+            return far.bring_tree(path);
+        }
+        let _turn = self.turn();
+        let (files, undo) = trees::bring(&self.repo, &path)?;
+        Ok(BroughtInfo { files, undo: self.remember(undo) })
     }
 
     /// Finds out what would be lost with a folder.

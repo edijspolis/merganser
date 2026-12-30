@@ -183,6 +183,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BranchInfo dco_decode_branch_info(dynamic raw);
 
   @protected
+  BroughtInfo dco_decode_brought_info(dynamic raw);
+
+  @protected
   ChangeInfo dco_decode_change_info(dynamic raw);
 
   @protected
@@ -429,6 +432,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TreeInfo> dco_decode_list_tree_info(dynamic raw);
 
   @protected
+  List<TreeWork> dco_decode_list_tree_work(dynamic raw);
+
+  @protected
   List<Written> dco_decode_list_written(dynamic raw);
 
   @protected
@@ -579,7 +585,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TreeInfo dco_decode_tree_info(dynamic raw);
 
   @protected
+  TreeReview dco_decode_tree_review(dynamic raw);
+
+  @protected
   TreeStake dco_decode_tree_stake(dynamic raw);
+
+  @protected
+  TreeWork dco_decode_tree_work(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -745,6 +757,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BranchInfo sse_decode_branch_info(SseDeserializer deserializer);
+
+  @protected
+  BroughtInfo sse_decode_brought_info(SseDeserializer deserializer);
 
   @protected
   ChangeInfo sse_decode_change_info(SseDeserializer deserializer);
@@ -997,6 +1012,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TreeInfo> sse_decode_list_tree_info(SseDeserializer deserializer);
 
   @protected
+  List<TreeWork> sse_decode_list_tree_work(SseDeserializer deserializer);
+
+  @protected
   List<Written> sse_decode_list_written(SseDeserializer deserializer);
 
   @protected
@@ -1151,7 +1169,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TreeInfo sse_decode_tree_info(SseDeserializer deserializer);
 
   @protected
+  TreeReview sse_decode_tree_review(SseDeserializer deserializer);
+
+  @protected
   TreeStake sse_decode_tree_stake(SseDeserializer deserializer);
+
+  @protected
+  TreeWork sse_decode_tree_work(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -1347,6 +1371,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_branch_info(BranchInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_brought_info(BroughtInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_change_info(ChangeInfo self, SseSerializer serializer);
@@ -1667,6 +1694,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_tree_info(List<TreeInfo> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_tree_work(List<TreeWork> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_written(List<Written> self, SseSerializer serializer);
 
   @protected
@@ -1847,7 +1877,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_tree_info(TreeInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_tree_review(TreeReview self, SseSerializer serializer);
+
+  @protected
   void sse_encode_tree_stake(TreeStake self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tree_work(TreeWork self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

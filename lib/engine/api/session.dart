@@ -112,6 +112,12 @@ abstract class Session implements RustOpaqueInterface {
   /// Downloads the big files a commit needs before you go there.
   Future<void> bringBig({required String rev});
 
+  /// Changes the files here the way a folder changed them, without a commit. That folder stays as it is.
+  Future<BroughtInfo> bringTree({required String path});
+
+  /// What goes on in the other folders, the latest first.
+  Future<List<TreeWork>> busyTrees();
+
   /// Puts everything back the way it was before the merge.
   Future<void> cancel();
 
@@ -556,6 +562,23 @@ abstract class Session implements RustOpaqueInterface {
 
   /// Keeps files of a kind in LFS from now on.
   Future<void> trackBig({required String pattern});
+
+  Future<DiffInfo> treeDiff({
+    required String path,
+    String? since,
+    required FileInfo file,
+    required bool all,
+    required bool loose,
+  });
+
+  Future<Pictures> treePictures({
+    required String path,
+    String? since,
+    required FileInfo file,
+  });
+
+  /// Everything a folder has that the branch here lacks.
+  Future<TreeReview> treeReview({required Look look, required String path});
 
   /// Finds out what would be lost with a folder.
   Future<TreeStake> treeStake({required String path});

@@ -290,6 +290,9 @@ class Shell extends ChangeNotifier {
   /// Shows two versions next to each other, and asks for the first one if there is none; set by the window.
   void Function(Version? from, Version to)? compare;
 
+  /// Shows everything another folder has that isn't here; set by the window.
+  void Function(TreeInfo tree)? reviewTree;
+
   /// Shows a dialog; set by the window.
   void Function(Question)? ask;
 
@@ -765,6 +768,18 @@ class Shell extends ChangeNotifier {
     );
   }
 
+  /// Shows what is new in the folder at a path, as git calls it.
+  Future<void> reviewAt(String path) async {
+    final d = desk!;
+    try {
+      final tree = (await d.session.trees()).where((t) => t.path == path).firstOrNull;
+      if (_gone || desk != d) return;
+      tree == null ? say(const Message('This folder isn\'t on the list any more', trouble: true)) : reviewTree?.call(tree);
+    } on Problem catch (p) {
+      say(Message(p.message, detail: p.detail, trouble: true));
+    }
+  }
+
   /// Asks where a branch should get a folder of its own. Without one, also for which branch.
   void askTree([BranchInfo? b]) {
     final d = desk!, slash = d.path.contains(r'\') ? r'\' : '/', at = d.path.lastIndexOf(slash);
@@ -795,13 +810,17 @@ class Shell extends ChangeNotifier {
   Future<void> askRemoveTree(TreeInfo t) async {
     final d = desk!, name = baseName(t.path);
     final TreeStake s;
+    final TreeWork? work;
     try {
       s = await _wait('Looking for changes in $name', d.session.treeStake(path: t.path));
+      // what is here as well needs no stash
+      work = t.gone ? null : (await d.session.busyTrees()).where((w) => w.tree.path == t.path).firstOrNull;
     } on Problem catch (p) {
       return say(Message(p.message, detail: p.detail, trouble: true));
     }
     if (_gone || desk != d) return;
-    final n = s.changed.length, one = n == 1, grave = s.doing || s.loose > 0 || s.nested;
+    final n = s.changed.length, one = n == 1, grave = s.doing || s.loose > 0 || s.nested, same = work?.same ?? false;
+    final fresh = work != null && work.time > 0 && DateTime.now().millisecondsSinceEpoch ~/ 1000 - work.time < 600;
     ask?.call(
       Question(
         title: t.gone ? 'Take $name off the list?' : 'Remove $name?',
@@ -810,7 +829,8 @@ class Shell extends ChangeNotifier {
               ? 'The folder isn\'t there any more. If it is on a drive that isn\'t connected, leave it on the list.'
               : 'This deletes the folder ${t.near ?? t.path}, with the files that git ignores.',
           if (t.branch != null) '${t.branch} stays, with all its commits.',
-          if (n > 0) 'You haven\'t committed ${s.changed.take(3).join(', ')}${n > 3 ? ' and ${n - 3} more' : ''}.',
+          if (n > 0 && same) 'What isn\'t committed there is in this folder, too.' else if (n > 0) 'You haven\'t committed ${s.changed.take(3).join(', ')}${n > 3 ? ' and ${n - 3} more' : ''}.',
+          if (fresh) 'The last change there was ${ago(work.time)}, so make sure that no program is still working in it.',
           if (s.loose > 0)
             '${plural(s.loose, 'commit')} there ${s.loose == 1 ? 'is' : 'are'} on no branch and would be lost. To keep ${s.loose == 1 ? 'it' : 'them'}, open the folder and start a branch first.',
           if (s.doing) 'Something there isn\'t finished, and would be lost.',
@@ -822,7 +842,7 @@ class Shell extends ChangeNotifier {
             : n > 0
             ? 'Stash ${one ? 'that change' : 'those changes'} first'
             : null,
-        checked: !grave,
+        checked: !grave && !same,
         button: t.gone ? 'Take it off' : 'Remove it',
         onDone: (_, ticked) async {
           if (grave && !ticked) return 'Tick the box if you want that.';

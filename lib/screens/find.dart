@@ -40,6 +40,7 @@ import 'tags.dart';
 import 'updates.dart';
 import 'tidy.dart';
 import 'told.dart';
+import 'review.dart';
 import 'trees.dart';
 
 /// Finds commits, branches and things to do.
@@ -176,6 +177,7 @@ class _FindState extends State<_Find> {
         if (words.isNotEmpty) _Item('Find lost commits', 'Action', () => showRecover(context, shell), also: 'recover restore undo deleted branch stash back missing'),
         if (words.isNotEmpty && d.state.head != null) _Item('Look at where you\'ve been', 'Action', () => showBeen(context, shell), also: 'reflog steps back history of head'),
         if (words.isNotEmpty && d.state.head != null) _Item('Look at the folders of this repository', 'Action', () => showTrees(context, shell), also: 'worktree worktrees list branch folder'),
+        for (final w in d.trees) _Item('Review what is new in ${treeName(w.tree)}', 'Folder', () => shell.reviewTree?.call(w.tree), also: 'worktree claude agent changes folder'),
         if (words.isNotEmpty)
           for (final b in others)
             if (b.elsewhere == null) _Item('Open ${shortName(b)} in its own folder', b.remoteOnly ? b.name : 'Branch', () => shell.askTree(b), also: 'worktree new folder'),

@@ -23,6 +23,7 @@ import 'checks.dart';
 import 'commit_menu.dart';
 import 'hunt.dart';
 import 'parts.dart';
+import 'review.dart';
 import 'signature.dart';
 
 /// The history of a repository as a river, with your duck on it.
@@ -52,6 +53,7 @@ class HistoryScreen extends StatelessWidget {
           ),
         if (desk.partsDue.isNotEmpty && !desk.settling) PartsBar(shell: shell, desk: desk),
         if (desk.bigDue.isNotEmpty && !desk.settling) BigBar(shell: shell, desk: desk),
+        if (desk.treesDue.isNotEmpty && !desk.settling) TreesBar(shell: shell, desk: desk),
         // the newest commits are there at once, and the rest of the river follows
         FlowLine(on: !desk.state.complete, height: 3),
         Expanded(
