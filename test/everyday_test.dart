@@ -259,6 +259,8 @@ void main() {
     await wait('100%OS%/.git/HEAD');
     expect((there('hurt'), there('taken')), (false, false));
     await expectLater(start(['nothing-like-it'], at.path), throwsA(isA<ProcessException>()));
+    final broken = File('${at.path}/broken.exe')..writeAsStringSync('not a program');
+    await expectLater(start([broken.path], at.path), throwsA(isA<ProcessException>().having((e) => e.message, 'why', isNotEmpty)));
     // what was started may hold on to the folder for a moment
     await Future<void>.delayed(const Duration(seconds: 1));
     at.deleteSync(recursive: true);

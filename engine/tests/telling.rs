@@ -103,8 +103,9 @@ fn runs_other_programs() {
     assert_eq!(ask_program(words(&["nothing-like-it"])), None);
     let r = Running::start(words(&["sh", "-c", "sleep .2; exit 3"]), folder.clone()).unwrap();
     assert_eq!(r.ended(), None);
-    std::thread::sleep(std::time::Duration::from_millis(600));
-    assert_eq!((r.ended(), r.ended()), (Some(3), Some(3)));
+    // on Windows it gets a window first, which takes a while
+    let code = (0..500).find_map(|_| r.ended().or_else(|| { std::thread::sleep(std::time::Duration::from_millis(10)); None }));
+    assert_eq!((code, r.ended()), (Some(3), Some(3)));
     assert!(Running::start(words(&["nothing-like-it"]), folder).is_err());
 }
 

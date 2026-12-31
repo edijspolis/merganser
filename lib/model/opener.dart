@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../engine/api/library.dart';
+import '../engine/api/types.dart';
 import 'settings.dart';
 
 /// A program on this computer that opens files or folders.
@@ -33,7 +34,11 @@ class Opener {
     if (program == null) throw ProcessException(name, rest, 'It isn\'t on this computer.');
     if (Platform.isWindows) {
       // the engine gives it a window if it works in a console, and hands names to a script so that none turns into a command
-      await Running.start(command: [program, ...rest], folder: folder);
+      try {
+        await Running.start(command: [program, ...rest], folder: folder);
+      } on Problem catch (p) {
+        throw ProcessException(name, rest, p.detail);
+      }
       return;
     }
     await Process.start(program, rest, workingDirectory: folder, mode: ProcessStartMode.detached);
