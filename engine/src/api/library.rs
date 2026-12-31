@@ -116,13 +116,11 @@ pub fn leave_server(host: String) -> Result<(), Problem> {
     link::leave(&host)
 }
 
-/// On Windows, some programs are scripts, which only its shell can start.
-fn program(command: &[String]) -> Command {
+/// On Windows, some programs are scripts, which have to be found first. Its shell must not do that: it would take a part
+/// of a name such as `a&b` for a command, and a script in the repository for the program.
+fn program(command: &[String], folder: &Path) -> Command {
     let (first, rest) = command.split_first().map_or(("", &[][..]), |(f, r)| (f.as_str(), r));
-    let mut c = Command::new(if cfg!(windows) { "cmd" } else { first });
-    if cfg!(windows) {
-        c.args(["/C", first]);
-    }
+    let mut c = if cfg!(windows) { Command::new(errand::whereabouts(first, folder)) } else { Command::new(first) };
     c.args(rest);
     c
 }
@@ -137,7 +135,10 @@ fn unstarted(command: &[String], e: &std::io::Error) -> Problem {
 /// The app must not wait for programs itself: while it does, Dart collects every process that ends, those of git too, and
 /// git's work here then looks as if it had failed.
 pub fn ask_program(command: Vec<String>) -> Option<String> {
-    let out = program(&command).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let mut c = program(&command, Path::new(""));
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no console window
+    let out = c.stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
@@ -148,7 +149,7 @@ pub struct Running(Mutex<Child>);
 impl Running {
     /// What it prints goes where the app's own words go.
     pub fn start(command: Vec<String>, folder: String) -> Result<Running, Problem> {
-        let child = program(&command).current_dir(folder).stdin(Stdio::null()).spawn();
+        let child = program(&command, Path::new(&folder)).current_dir(&folder).stdin(Stdio::null()).spawn();
         Ok(Running(Mutex::new(child.map_err(|e| unstarted(&command, &e))?)))
     }
 

@@ -114,15 +114,15 @@ impl Errand {
     }
 }
 
-/// Where a program is. One with a folder in its name is looked for from the repository.
-fn whereabouts(name: &str, folder: &Path) -> PathBuf {
+/// Where a program is. One with a folder in its name is looked for from the repository, and any other never is.
+pub fn whereabouts(name: &str, folder: &Path) -> PathBuf {
     let path = Path::new(name);
     let full = if path.components().count() > 1 || name.starts_with("./") { folder.join(path) } else { path.to_path_buf() };
     if !cfg!(windows) || path.extension().is_some() {
         return full;
     }
     // Windows only finds `.exe` by itself, and much of what is typed there is a script
-    let places = if full.is_absolute() { vec![PathBuf::new()] } else { std::env::var_os("PATH").map_or_else(Vec::new, |p| std::env::split_paths(&p).collect()) };
+    let places = if full.is_absolute() { vec![PathBuf::new()] } else { std::env::var_os("PATH").map_or_else(Vec::new, |p| std::env::split_paths(&p).filter(|p| p.is_absolute()).collect()) };
     let there = places.iter().flat_map(|p| ["exe", "cmd", "bat", "com"].map(|end| p.join(&full).with_extension(end)));
     there.into_iter().find(|p| p.is_file()).unwrap_or(full)
 }

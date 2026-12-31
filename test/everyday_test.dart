@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:merganser/engine/api/types.dart';
 import 'package:merganser/model/desk.dart';
 import 'package:merganser/model/opener.dart';
+import 'package:merganser/model/settings.dart';
 import 'package:merganser/model/words.dart';
 import 'package:merganser/screens/partners.dart';
 import 'package:merganser/screens/several.dart';
@@ -227,4 +229,38 @@ void main() {
     expect(Opener.shows('/work/project', 'macos'), ['open', '/work/project']);
     expect(Opener.shows('/work/project', 'linux'), ['xdg-open', '/work/project']);
   });
+
+  test('starts terminals in a folder with any name', () {
+    List<String> words(List<String> command, {bool takes = false}) => Opener.terminalWords(Program('x', command, takesFolder: takes), r'C:\a;calc');
+    expect(words(['wt', '-d'], takes: true), ['wt', '-d', '.']);
+    expect(words(['cmd', '/c', 'start', 'cmd']).last, isNot('cmd'));
+    expect(words(['open', '-a', 'Terminal'], takes: true), ['open', '-a', 'Terminal', r'C:\a;calc']);
+    expect(words(['kitty']), ['kitty']);
+  });
+
+  test('takes no name for a command on Windows', () async {
+    final at = Directory.systemTemp.createTempSync('merganser'), start = Opener(Settings(at.path)).start;
+    bool there(String name) => FileSystemEntity.typeSync('${at.path}/$name') != FileSystemEntityType.notFound;
+    Future<void> wait(String name) async {
+      for (var i = 0; i < 500 && !there(name); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(there(name), true, reason: name);
+    }
+
+    // a script in the repository that is called like a program, and names that go on with a command
+    File('${at.path}/git.cmd').writeAsStringSync('@md taken\r\n');
+    await start(['git', 'init', '-q', 'a&md,hurt'], at.path);
+    await wait('a&md,hurt/.git/HEAD');
+    final script = File('${at.path}/tool.cmd')..writeAsStringSync('@git.exe init -q %*\r\n');
+    await start([script.path, 'b&md,hurt'], at.path);
+    await wait('b&md,hurt/.git/HEAD');
+    await start([script.path, '100%OS%'], at.path);
+    await wait('100%OS%/.git/HEAD');
+    expect((there('hurt'), there('taken')), (false, false));
+    await expectLater(start(['nothing-like-it'], at.path), throwsA(isA<ProcessException>()));
+    // what was started may hold on to the folder for a moment
+    await Future<void>.delayed(const Duration(seconds: 1));
+    at.deleteSync(recursive: true);
+  }, skip: !Platform.isWindows);
 }

@@ -108,6 +108,25 @@ fn runs_other_programs() {
     assert!(Running::start(words(&["nothing-like-it"]), folder).is_err());
 }
 
+/// Names can come from anyone, and so can a script that is called like a program.
+#[cfg(windows)]
+#[test]
+fn takes_no_name_for_a_command() {
+    let lab = Lab::new();
+    let script = lab.path("say.cmd");
+    std::fs::write(&script, "@git rev-parse --sq-quote %*\r\n").unwrap();
+    let words = |all: &[&str]| all.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+    for name in ["a&ver", "R&D/a b&ver", "100%OS%", "a^b", "(x),y;z=1"] {
+        let said = Some(format!("'{name}'"));
+        assert_eq!(ask_program(words(&["git", "rev-parse", "--sq-quote", name])), said);
+        assert_eq!(ask_program(words(&[script.to_str().unwrap(), name])), said);
+    }
+    std::fs::write(lab.path("git.cmd"), "@exit 7\r\n").unwrap();
+    let r = Running::start(words(&["git", "--version"]), lab.path("").to_string_lossy().into_owned()).unwrap();
+    let code = (0..500).find_map(|_| r.ended().or_else(|| { std::thread::sleep(std::time::Duration::from_millis(10)); None }));
+    assert_eq!(code, Some(0));
+}
+
 /// Waits for the end of an errand.
 fn over(e: &Errand) -> i32 {
     for _ in 0..500 {

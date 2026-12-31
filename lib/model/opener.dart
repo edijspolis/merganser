@@ -28,9 +28,38 @@ class Opener {
   Future<void> Function(List<String> command, String folder) start = _start;
 
   static Future<void> _start(List<String> command, String folder) async {
-    // on Windows, some of these are scripts
-    await Process.start(command.first, command.sublist(1), workingDirectory: folder, mode: ProcessStartMode.detached, runInShell: Platform.isWindows);
+    final [name, ...rest] = command;
+    final program = Platform.isWindows ? await _whereabouts(name, folder) : name;
+    if (program == null) throw ProcessException(name, rest, 'It isn\'t on this computer.');
+    if (Platform.isWindows && RegExp(r'\.(cmd|bat)$', caseSensitive: false).hasMatch(program)) {
+      // the engine knows how to hand names to a script so that none of them turns into a command
+      await Errand.start(command: [program, ...rest], folder: folder, names: const {});
+      return;
+    }
+    await Process.start(program, rest, workingDirectory: folder, mode: ProcessStartMode.detached);
   }
+
+  /// Where a program is on Windows. Its shell must not look for it, nor start it: it would take a part of a name such
+  /// as `a&b` for a command, and a script in the repository for the program.
+  static Future<String?> _whereabouts(String name, String folder) async {
+    final named = name.contains(RegExp(r'[/\\]')), absolute = RegExp(r'^([a-zA-Z]:)?[/\\]').hasMatch(name);
+    final paths = [if (named) absolute ? name : '$folder\\$name' else for (final place in _places()) '$place\\$name'];
+    for (final path in paths) {
+      for (final end in [if (name.split(RegExp(r'[/\\]')).last.contains('.')) '', '.exe', '.cmd', '.bat', '.com']) {
+        if (await _isThere('$path$end')) return '$path$end';
+      }
+    }
+    return null;
+  }
+
+  /// Programs from the Microsoft Store, such as Windows Terminal, are links that nothing can follow but Windows itself.
+  static Future<bool> _isThere(String path) async => await File(path).exists() || Platform.isWindows && await FileSystemEntity.type(path, followLinks: false) == FileSystemEntityType.link;
+
+  /// The folders with programs. One that depends on where you are could be in the repository.
+  static List<String> _places() => [
+    for (final f in (Platform.environment['PATH'] ?? '').split(Platform.isWindows ? ';' : ':').map((f) => f.replaceAll('"', '')))
+      if (Platform.isWindows ? RegExp(r'^([a-zA-Z]:)?[/\\]').hasMatch(f) : f.isNotEmpty) f,
+  ];
 
   /// Runs a program until it ends, and tells how. What it prints goes where Merganser's own words go.
   Future<int> Function(List<String> command, String folder) run = _run;
@@ -137,12 +166,12 @@ class Opener {
   ];
 
   static Future<List<Program>> _there(List<Program> some) async {
-    final folders = (Platform.environment['PATH'] ?? '').split(Platform.isWindows ? ';' : ':').where((f) => f.isNotEmpty).toList();
+    final folders = _places();
     final endings = Platform.isWindows ? const ['.exe', '.cmd', '.bat'] : const [''];
     Future<bool> has(Program p) async {
       for (final folder in folders) {
         for (final end in endings) {
-          if (await File('$folder${Platform.pathSeparator}${p.command.first}$end').exists()) return true;
+          if (await _isThere('$folder${Platform.pathSeparator}${p.command.first}$end')) return true;
         }
       }
       return false;
@@ -197,7 +226,16 @@ class Opener {
   /// Opens a file or a folder in the editor.
   Future<void> edit(Program p, String path, String folder) => start([...p.command, path], folder);
 
-  Future<void> terminalIn(Program p, String folder) => start([...p.command, if (p.takesFolder) folder], folder);
+  Future<void> terminalIn(Program p, String folder) => start(terminalWords(p, folder), folder);
+
+  /// How to start a terminal in a folder.
+  static List<String> terminalWords(Program p, String folder) => switch (p.command) {
+    // it is started there, and would take what comes after a `;` in the name for a command
+    ['wt', '-d'] => ['wt', '-d', '.'],
+    // `start` would look in the folder first
+    ['cmd', '/c', 'start', 'cmd'] => ['cmd', '/c', 'start', Platform.environment['COMSPEC'] ?? r'C:\Windows\System32\cmd.exe'],
+    _ => [...p.command, if (p.takesFolder) folder],
+  };
 
   /// Shows a folder in the file manager.
   Future<void> show(String folder) => start(shows(folder, Platform.operatingSystem), folder);
