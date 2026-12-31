@@ -222,5 +222,9 @@ void main() {
     expect(Opener.words('"/my apps/ed" -n  x'), ['/my apps/ed', '-n', 'x']);
     expect(const Program('x', ['/my apps/ed', '-n']).text, '"/my apps/ed" -n');
     expect(Opener.words('  '), isEmpty);
+    // git writes paths with slashes on Windows, too, where Explorer needs the others
+    expect(Opener.shows('C:/work/my project', 'windows'), ['explorer', r'C:\work\my project']);
+    expect(Opener.shows('/work/project', 'macos'), ['open', '/work/project']);
+    expect(Opener.shows('/work/project', 'linux'), ['xdg-open', '/work/project']);
   });
 }

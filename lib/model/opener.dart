@@ -200,5 +200,12 @@ class Opener {
   Future<void> terminalIn(Program p, String folder) => start([...p.command, if (p.takesFolder) folder], folder);
 
   /// Shows a folder in the file manager.
-  Future<void> show(String folder) => start([Platform.isWindows ? 'explorer' : (Platform.isMacOS ? 'open' : 'xdg-open'), folder], folder);
+  Future<void> show(String folder) => start(shows(folder, Platform.operatingSystem), folder);
+
+  /// What shows a folder on a system. Explorer takes a slash for the start of an option, and git writes paths with them.
+  static List<String> shows(String folder, String system) => switch (system) {
+    'windows' => ['explorer', folder.replaceAll('/', r'\')],
+    'macos' => ['open', folder],
+    _ => ['xdg-open', folder],
+  };
 }
