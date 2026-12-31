@@ -21,6 +21,13 @@ class MainFlutterWindow: NSWindow {
 
     super.awakeFromNib()
   }
+
+  /// The red button ends the app, as this is its only window. Otherwise the window would be gone by the time the app
+  /// asks about something that would be lost, and stay away after a no.
+  @objc func windowShouldClose(_ sender: NSWindow) -> Bool {
+    NSApp.terminate(nil)
+    return false
+  }
 }
 
 /// Tells the app what is dragged over its window and dropped on it. It shows nothing, and leaves clicks to the view

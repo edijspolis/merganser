@@ -2,7 +2,7 @@
 
 Each version has a heading of its own. `tool/release.sh` publishes the text under it, and the app shows it as it is here.
 
-## Next
+## 2.0.0
 
 - When a program such as Claude Code works in another folder of the repository (a worktree), the history says so by itself.
 - Review everything that was changed in such a folder, committed or not, without going there.
