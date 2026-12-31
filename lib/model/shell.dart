@@ -492,6 +492,42 @@ class Shell extends ChangeNotifier {
     );
   }
 
+  /// Asks what the one commit should say that a branch becomes.
+  Future<void> askSquash(BranchInfo b) async {
+    final d = desk!, name = shortName(b), here = d.hereName, at = d.state.head;
+    if (d.merging || d.busy != null) return unawaited(d.squash(b, ''));
+    final List<String> words;
+    try {
+      words = await _wait('Reading the commits of $name', d.squashWords(b));
+    } on Problem catch (p) {
+      return say(Message(p.message, detail: p.detail, trouble: true));
+    }
+    if (_gone || desk != d) return;
+    final short = b.name.split('/').last, spaced = short.replaceAll(RegExp('[-_]+'), ' ').trim(), plain = spaced.isEmpty ? short : spaced;
+    final (title, body) = switch (words) {
+      [final one] => (one.split('\n').first, one.split('\n').skip(1).join('\n').trim()),
+      _ => ('${plain.substring(0, 1).toUpperCase()}${plain.substring(1)}', [for (final w in words) '- ${w.split('\n').first}'].join('\n')),
+    };
+    ask?.call(
+      Question(
+        title: 'Merge $name as one commit',
+        note:
+            'Puts ${words.length < 2 ? 'everything $name changed' : 'what ${plural(words.length, 'commit')} of $name changed'} into a single new commit on $here. '
+            '$name stays as it is, and git won\'t know that it is merged.',
+        fields: [('Title', title), ('Description, if you like', body)],
+        long: true,
+        button: 'Merge',
+        onDone: (answers, _) async {
+          final [title, body] = answers.map((a) => a.trim()).toList();
+          if (title.isEmpty) return 'Write a title first.';
+          if (desk != d || d.state.head != at) return 'You\'re at another commit now. Look at it again.';
+          unawaited(d.squash(b, body.isEmpty ? title : '$title\n\n$body'));
+          return null;
+        },
+      ),
+    );
+  }
+
   /// Proposes to merge the branch you are on, and pushes it first when the server lacks something of it.
   Future<void> askPropose() async {
     final d = desk!, here = d.here, into = forges.home;
@@ -1672,6 +1708,27 @@ class Shell extends ChangeNotifier {
     unawaited(showTab(tabs[at < 0 ? 0 : (at + by) % tabs.length]));
   }
 
+  /// The tabs that were closed since the app started, the last one at the end, and where they were.
+  final _closedTabs = <(String, int)>[];
+
+  /// The repository that [reopenTab] brings back.
+  String? get closedTab => _closedTabs.where((c) => _tabOf(c.$1) == null).lastOrNull?.$1;
+
+  /// Brings back the tab that was closed last, in its old place. Again, and the one before it comes.
+  Future<void> reopenTab() async {
+    if (opening != null) return;
+    _closedTabs.removeWhere((c) => _tabOf(c.$1) != null);
+    if (_closedTabs.isEmpty) return;
+    final (path, at) = _closedTabs.removeLast();
+    final t = RepoTab(path);
+    tabs.insert(min(at, tabs.length), t);
+    await open(path);
+    // it couldn't be opened, and the app has said why
+    if (_gone || t.desk != null || !tabs.remove(t)) return;
+    _keepTabs();
+    _tell();
+  }
+
   void closeTab(RepoTab t, {bool sure = false}) {
     final d = t.desk, at = tabs.indexOf(t);
     if (at < 0 || opening == t.path) return;
@@ -1679,6 +1736,7 @@ class Shell extends ChangeNotifier {
     if (d?.busy case final busy?) return say(Message('${t.name} is still busy: $busy'));
     if (!sure && (d?.wrote ?? false)) return _askLines(t, 'Close', () => closeTab(t, sure: true));
     tabs.removeAt(at);
+    _closedTabs.add((t.path, at));
     _keepTabs();
     if (d != null) {
       if (identical(d, desk)) {
@@ -1846,6 +1904,26 @@ class Shell extends ChangeNotifier {
     }
   }
 
+  /// Opens the folders that were dropped on the window, just like chosen ones.
+  Future<void> dropped(List<String> paths) async {
+    if (_choosing) return;
+    _choosing = true;
+    try {
+      var any = false;
+      for (final path in paths) {
+        if (!await Directory(path).exists()) continue;
+        any = true;
+        if (_gone) return;
+        await take(path);
+      }
+      if (!any && !_gone) say(const Message('Drop a folder here to open the repository in it'));
+    } on Problem catch (p) {
+      say(Message(p.message, detail: p.detail, trouble: true));
+    } finally {
+      _choosing = false;
+    }
+  }
+
   Future<void> take(String folder) async {
     final looking = 'Looking for repositories in ${baseName(folder)}';
     if (!await _whereToRun(await _wait(looking, _real(folder)), looking: looking)) return;
@@ -1863,6 +1941,7 @@ class Shell extends ChangeNotifier {
       if (!sure && (t.desk?.wrote ?? false)) return _askLines(t, 'Forget', () => forget(path, sure: true));
       closeTab(t, sure: sure);
     }
+    _closedTabs.removeWhere((c) => c.$1 == path);
     settings.forget(path);
     peeks.remove(path);
     lost.remove(path);

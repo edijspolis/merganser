@@ -574,7 +574,7 @@ impl Far {
             let old = base.filter(|b| news.base == Some(b.0)).map_or(empty, |b| b.1);
             let parts: Option<Vec<_>> = news.history.iter().zip(old.iter()).map(|(patch, old)| patch.on(old)).collect();
             let Some((parts, history)) = parts.and_then(|p| History::unpack(&p, self.known.clone()).map(|h| (p, h))) else { continue };
-            history.learn(news.words.into_iter().map(|(id, w)| (gix::ObjectId::from_bytes_or_panic(&id), w)));
+            history.learn(news.words.into_iter().filter_map(|(id, w)| Some((gix::ObjectId::try_from(id.as_slice()).ok()?, w))));
             *locked(&self.last) = Some((news.number, Arc::new(parts)));
             return Ok(Seen { number: news.number, state: news.state, history: Arc::new(history), link, session });
         }
@@ -590,8 +590,8 @@ impl Seen {
             return;
         }
         // without them the rows stay as they are, and are asked for again later
-        if let Ok(words) = self.link.ask::<Vec<([u8; 20], _)>>(self.session, "words", &(self.number, start, count)) {
-            self.history.learn(words.into_iter().map(|(id, w)| (gix::ObjectId::from_bytes_or_panic(&id), w)));
+        if let Ok(words) = self.link.ask::<Vec<(Vec<u8>, _)>>(self.session, "words", &(self.number, start, count)) {
+            self.history.learn(words.into_iter().filter_map(|(id, w)| Some((gix::ObjectId::try_from(id.as_slice()).ok()?, w))));
         }
     }
 

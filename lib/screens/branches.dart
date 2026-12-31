@@ -66,6 +66,11 @@ List<MenuEntry> branchMenu(BuildContext context, Shell shell, Desk desk, BranchI
             : 'Nothing new to bring in',
         onTap: () => desk.merge(b),
       ),
+      if (b.fresh > 0 || b.hidden)
+        MenuEntry.ways('Merge another way', note: 'As one commit, for example', [
+          MenuEntry('Merge as one commit', note: 'Everything $name changed, in a single new commit on $here', onTap: () => shell.askSquash(b)),
+          MenuEntry('Merge with a merge commit', note: 'Even when $here could just move forward to $name', onTap: () => desk.merge(b, apart: true)),
+        ]),
       if (on && !desk.here!.main && (b.fresh > 0 || b.hidden))
         MenuEntry(
           'Rebase $here onto $name',
@@ -167,8 +172,7 @@ class _BranchesState extends State<_Branches> {
 
   void _go(BranchInfo b) => _close(() => b.here ? _show(b.id) : shell.desk!.switchTo(b));
 
-  void _menu(BuildContext context, BranchInfo b, {Offset? at}) =>
-      showPaperMenu(context, at: at, [for (final e in branchMenu(this.context, shell, shell.desk!, b, onShow: _show)) MenuEntry(e.title, note: e.note, onTap: () => _close(e.onTap))]);
+  void _menu(BuildContext context, BranchInfo b, {Offset? at}) => showPaperMenu(context, at: at, [for (final e in branchMenu(this.context, shell, shell.desk!, b, onShow: _show)) e.inside(_close)]);
 
   /// Moves the choice and keeps it in sight.
   void _step(int by, int count, int own) {

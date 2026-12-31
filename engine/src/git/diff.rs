@@ -129,10 +129,29 @@ pub fn is_binary(bytes: &[u8]) -> bool {
     bytes[..bytes.len().min(8000)].contains(&0)
 }
 
+/// How to compare texts with so many lines in all. Histogram reads best, but goes through everything again for each
+/// change: with 200,000 lines and every seventh changed it took 8 seconds. Git's usual way takes a few milliseconds.
+fn way(lines: usize) -> Algorithm {
+    if lines > 20_000 {
+        Algorithm::Myers
+    } else {
+        Algorithm::Histogram
+    }
+}
+
+/// The same for git, whose histogram is even slower with such files.
+pub fn way_of_git(old: Option<&[u8]>, new: Option<&[u8]>) -> &'static str {
+    let lines = |text: Option<&[u8]>| text.map_or(0, |t| t.iter().filter(|b| **b == b'\n').count());
+    match way(lines(old) + lines(new)) {
+        Algorithm::Histogram => "--diff-algorithm=histogram",
+        _ => "--diff-algorithm=myers",
+    }
+}
+
 /// Compares two texts.
 pub fn compare(old: &[u8], new: &[u8]) -> Vec<Hunk> {
     let input = InternedInput::new(byte_lines(old), byte_lines(new));
-    let diff = diff_with_slider_heuristics(Algorithm::Histogram, &input);
+    let diff = diff_with_slider_heuristics(way(input.before.len() + input.after.len()), &input);
     hunks_of(diff.hunks().map(|h| (h.before, h.after)).collect(), &split(old), &split(new))
 }
 
@@ -143,7 +162,7 @@ pub fn compare_loose(old: &[u8], new: &[u8]) -> Vec<Hunk> {
     let mut input = InternedInput::default();
     input.update_before(old.iter().map(bare));
     input.update_after(new.iter().map(bare));
-    let diff = diff_with_slider_heuristics(Algorithm::Histogram, &input);
+    let diff = diff_with_slider_heuristics(way(input.before.len() + input.after.len()), &input);
     let mut places: Vec<Change> = diff.hunks().map(|h| (h.before, h.after)).collect();
     for i in 0..places.len() {
         let above = if i == 0 { (0, 0) } else { (places[i - 1].0.end, places[i - 1].1.end) };
@@ -250,7 +269,7 @@ pub fn polish(hunks: &mut [Hunk], old: &[u8]) {
 
 fn count(old: &[u8], new: &[u8]) -> (u32, u32) {
     let input = InternedInput::new(byte_lines(old), byte_lines(new));
-    let diff = Diff::compute(Algorithm::Histogram, &input);
+    let diff = Diff::compute(way(input.before.len() + input.after.len()), &input);
     (diff.count_additions(), diff.count_removals())
 }
 
@@ -656,6 +675,24 @@ mod tests {
         let (lines, ..) = lines_of("a.ts", &compare(old.as_bytes(), new.as_bytes()), Some(old.as_bytes()), Some(new.as_bytes()), false, false);
         let changed = lines.iter().find(|l| l.kind == LineKind::Added).unwrap();
         assert_eq!(changed.spans, [6 << 3 | 2]);
+    }
+
+    #[test]
+    fn huge_files_are_compared_at_once() {
+        let old: String = (0..200_000).map(|n| format!("row {n}\n")).collect();
+        let new: String = (0..200_000).map(|n| if n % 7 == 3 { format!("other  {n}\n") } else { format!("row {n}\n") }).collect();
+        let quick = std::time::Instant::now();
+        let hunks = compare(old.as_bytes(), new.as_bytes());
+        assert_eq!(count(old.as_bytes(), new.as_bytes()), (28_571, 28_571));
+        assert_eq!(compare_loose(old.as_bytes(), new.as_bytes()).len(), hunks.len());
+        assert!(quick.elapsed().as_secs() < 5, "{:?}", quick.elapsed());
+        // each side is whole again when the other one is left out
+        let side = |not: LineKind| hunks.iter().flat_map(|h| &h.lines).filter(|l| l.kind != not).map(|l| l.text.clone()).collect::<Vec<_>>();
+        let lines = |text: &str| text.lines().take(199_999).map(|l| l.as_bytes().to_vec()).collect::<Vec<_>>();
+        assert_eq!(hunks.len(), 1);
+        assert!(side(LineKind::Added)[..199_990] == lines(&old)[..199_990] && side(LineKind::Removed)[..199_990] == lines(&new)[..199_990]);
+        assert_eq!(way_of_git(Some(old.as_bytes()), Some(new.as_bytes())), "--diff-algorithm=myers");
+        assert_eq!(way_of_git(Some(b"a\n"), None), "--diff-algorithm=histogram");
     }
 
     #[test]

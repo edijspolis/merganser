@@ -119,12 +119,14 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
       onExitRequested: () async => await shell.mayLeave() ? AppExitResponse.exit : AppExitResponse.cancel,
     );
     HardwareKeyboard.instance.addHandler(_key);
+    _drops.setMethodCallHandler(_dropped);
     _changed();
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_key);
+    _drops.setMethodCallHandler(null);
     _life.dispose();
     shell.removeListener(_changed);
     _slide.dispose();
@@ -133,6 +135,21 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     _filesFocus.dispose();
     _reposFocus.dispose();
     super.dispose();
+  }
+
+  /// The window of each system tells here what is dragged over it. See `linux/runner/drops.cc` and its likes.
+  static const _drops = MethodChannel('merganser/drops');
+
+  /// Something is being held over the window.
+  bool _held = false;
+
+  Future<void> _dropped(MethodCall call) async {
+    if (!mounted) return;
+    // a question on screen has to be answered first
+    final free = ModalRoute.of(context)?.isCurrent ?? false;
+    final held = free && call.method == 'over' && call.arguments == true;
+    if (held != _held) setState(() => _held = held);
+    if (free && call.method == 'drop') unawaited(shell.dropped((call.arguments as List).cast<String>()));
   }
 
   void _changed() {
@@ -234,6 +251,8 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
         _screen == Screen.history && !_large && desk!.count > 0 ? _filterFocus.requestFocus() : showFind(context, shell, _list);
       case LogicalKeyboardKey.keyB when desk != null && desk.state.branches.isNotEmpty:
         showBranches(context, shell, _list);
+      case LogicalKeyboardKey.keyT when keys.isShiftPressed:
+        unawaited(shell.reopenTab());
       case LogicalKeyboardKey.keyT when desk?.state.head != null:
         showTags(context, shell);
       case LogicalKeyboardKey.keyR when desk != null:
@@ -286,7 +305,10 @@ class _FrameState extends State<Frame> with SingleTickerProviderStateMixin {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (shell.tabs.length > 1) TabStrip(shell, key: const ValueKey('tabs')),
-      Expanded(key: const ValueKey('window'), child: _window()),
+      Expanded(
+        key: const ValueKey('window'),
+        child: Stack(fit: StackFit.expand, children: [_window(), if (_held) const _DropHere()]),
+      ),
     ],
   );
 
@@ -894,4 +916,25 @@ class _SayState extends State<_Say> {
       ),
     );
   }
+}
+
+/// Covers the window while a folder is held over it.
+class _DropHere extends StatelessWidget {
+  const _DropHere();
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Container(
+      color: Ink.night.withValues(alpha: .86),
+      padding: const EdgeInsets.all(28),
+      child: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          border: Border.all(color: Ink.accent, width: 3),
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: Text('Drop a folder to open it', style: Type.display(40, color: Ink.foam)),
+      ),
+    ),
+  );
 }

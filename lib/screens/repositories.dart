@@ -389,7 +389,7 @@ class _Repository extends StatelessWidget {
                   ? 'Having a look'
                   : peek.underway != null
                   ? '${switch (peek.underway!) {
-                      Underway.merge => 'A merge',
+                      Underway.merge || Underway.squash => 'A merge',
                       Underway.cherryPick => 'A cherry-pick',
                       Underway.revert => 'A revert',
                       Underway.rebase => 'A rebase',

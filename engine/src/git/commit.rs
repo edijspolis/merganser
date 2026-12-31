@@ -205,11 +205,11 @@ fn filled(repo: &Repo, lib: &gix::Repository, picks: &[Pick]) -> Outcome<(OwnInd
             push(&mut touched, path);
         }
         if let Some(old) = &change.sum.old_path {
-            push(&mut entries, &format!("0 {}\t{old}", ObjectId::null(gix::hash::Kind::Sha1)));
+            push(&mut entries, &format!("0 {}\t{old}", ObjectId::null(lib.object_hash())));
         }
         match (partly, change.sum.kind) {
             (Some((mode, id)), _) => push(&mut entries, &format!("{mode} {id}\t{}", pick.path)),
-            (None, ChangeKind::Deleted) => push(&mut entries, &format!("0 {}\t{}", ObjectId::null(gix::hash::Kind::Sha1), pick.path)),
+            (None, ChangeKind::Deleted) => push(&mut entries, &format!("0 {}\t{}", ObjectId::null(lib.object_hash()), pick.path)),
             (None, _) => push(&mut whole, &pick.path),
         }
     }

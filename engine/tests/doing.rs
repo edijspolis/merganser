@@ -315,6 +315,76 @@ fn merges_and_takes_it_back() {
 }
 
 #[test]
+fn merges_with_a_commit_that_says_so() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    b.git(&["stash", "-u", "-q"]);
+    b.git(&["switch", "-q", "-c", "behind", "storm-alerts~2"]);
+    let before = b.git(&["rev-parse", "HEAD"]);
+    let Joined::Done(made) = ops::merge_apart(&b.repo, "storm-alerts", false).unwrap() else { panic!() };
+    assert_eq!(b.git(&["log", "-1", "--format=%P"]), format!("{before} {}", b.git(&["rev-parse", "storm-alerts"])));
+    assert_eq!(b.git(&["log", "-1", "--format=%s"]), "Merge branch 'storm-alerts' into behind");
+    assert_eq!(ops::merge_apart(&b.repo, "storm-alerts", false).unwrap(), Joined::Nothing);
+    ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
+    assert_eq!(b.git(&["rev-parse", "HEAD"]), before);
+}
+
+#[test]
+fn merges_as_one_commit() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let before = b.git(&["rev-parse", "HEAD"]);
+    let words = ops::squash_words(&b.repo, "offline-tables", false).unwrap();
+    assert_eq!(words.len().to_string(), b.git(&["rev-list", "--count", "--no-merges", "HEAD..offline-tables"]));
+    assert_eq!(words.last().unwrap(), &b.git(&["log", "-1", "--format=%B", "offline-tables"]).trim());
+    let Joined::Done(made) = ops::squash(&b.repo, "offline-tables", false, "Offline tables\n\n- one\n# two").unwrap() else { panic!() };
+    assert_eq!(b.git(&["log", "-1", "--format=%P %an %B"]).trim(), format!("{before} {} Offline tables\n\n- one\n# two", b.git(&["config", "user.name"])));
+    assert_eq!(b.changes().len(), 4, "uncommitted work stays");
+    let squashed = b.git(&["rev-parse", "HEAD^{tree}"]);
+    // all of it is here, though git doesn't know
+    assert_eq!(ops::squash(&b.repo, "offline-tables", false, "Again").unwrap(), Joined::Nothing);
+    ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
+    assert_eq!((b.git(&["rev-parse", "HEAD"]), b.changes().len()), (before, 4));
+    // the files are those that a merge makes
+    ops::merge(&b.repo, "offline-tables", false).unwrap();
+    assert_eq!(b.git(&["rev-parse", "HEAD^{tree}"]), squashed);
+    assert_eq!(ops::squash(&b.repo, "offline-tables", false, "x").unwrap(), Joined::Nothing);
+    assert_eq!(ops::squash(&b.repo, "no-such-branch", false, "x").unwrap_err().kind, FaultKind::Other);
+    b.git(&["checkout", "-q", "--orphan", "alone"]);
+    b.git(&["commit", "-q", "--allow-empty", "-m", "Alone"]);
+    assert!(ops::squash(&b.repo, "main", false, "x").unwrap_err().message.contains("no commit in common"));
+    assert!(!b.repo.git_dir.join("merganser-squash").exists());
+}
+
+#[test]
+fn settles_a_merge_as_one_commit() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let (before, note) = (b.git(&["rev-parse", "HEAD"]), b.repo.git_dir.join("merganser-squash"));
+    assert_eq!(ops::squash(&b.repo, "main", false, "All of main").unwrap(), Joined::Clash);
+    let clash = conflict::read(&b.repo).unwrap();
+    assert_eq!((clash.doing, clash.ours.as_str(), clash.theirs.as_str()), (Some(Doing::Squash), "storm-alerts", "main"));
+    let path = clash.files.iter().find(|f| f.spots() > 0).unwrap().path.clone();
+    let said = conflict::said(&b.repo, &path, 0, true).unwrap().unwrap();
+    assert_ne!(said.summary, "All of main", "whoever wrote it on the branch");
+    conflict::cancel(&b.repo).unwrap();
+    assert_eq!((b.git(&["rev-parse", "HEAD"]), b.changes().len(), note.exists()), (before.clone(), 4, false));
+
+    ops::squash(&b.repo, "main", false, "All of main").unwrap();
+    let choices: Vec<_> = conflict::read(&b.repo).unwrap().files.iter().map(|f| conflict::Choice { path: f.path.clone(), takes: vec![conflict::Take::Theirs; f.spots()], edits: vec![], stamp: f.stamp() }).collect();
+    let Joined::Done(made) = conflict::finish(&b.repo, &choices).unwrap() else { panic!() };
+    assert_eq!(b.git(&["log", "-1", "--format=%P %s"]), format!("{before} All of main"));
+    assert!(!note.exists());
+    ops::undo(&b.repo, &Undo::Move(made), &Stop::default()).unwrap();
+    assert_eq!(b.git(&["rev-parse", "HEAD"]), before);
+
+    // a real cherry-pick is still called that, whatever was left behind
+    std::fs::write(&note, format!("{before} {before} main\n")).unwrap();
+    assert_eq!(ops::cherry_pick(&b.repo, &[b.git(&["rev-parse", "main"])]).unwrap(), Joined::Clash);
+    assert_eq!(conflict::read(&b.repo).unwrap().doing, Some(Doing::CherryPick));
+}
+
+#[test]
 fn decides_a_conflict() {
     use conflict::Take::*;
     let lab = Lab::new();

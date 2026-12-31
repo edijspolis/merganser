@@ -104,7 +104,7 @@ fn way(why: &str) -> Way {
 fn read(why: &str) -> (What, Option<String>, Option<String>) {
     let some = |s: &str| {
         let s = s.trim_start_matches("refs/heads/").trim_start_matches("refs/remotes/");
-        let commit = s.len() == 40 && ObjectId::from_hex(s.as_bytes()).is_ok();
+        let commit = ObjectId::from_hex(s.as_bytes()).is_ok();
         Some(if commit { &s[..7] } else { s }.to_string())
     };
     let (head, rest) = why.split_once(": ").unwrap_or((why, ""));

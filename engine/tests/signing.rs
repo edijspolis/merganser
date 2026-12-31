@@ -22,7 +22,8 @@ fn one(b: &Bench, commit: &str) -> Sign {
 fn craft(b: &Bench, signature: &str, message: &str) -> String {
     let tree = b.git(&["rev-parse", "HEAD^{tree}"]);
     let who = "Tester <tester@example.com> 1700000000 +0000";
-    b.write(".git/crafted", format!("tree {tree}\nauthor {who}\ncommitter {who}\ngpgsig {}\n\n{message}\n", signature.replace('\n', "\n ")));
+    let header = if tree.len() == 64 { "gpgsig-sha256" } else { "gpgsig" };
+    b.write(".git/crafted", format!("tree {tree}\nauthor {who}\ncommitter {who}\n{header} {}\n\n{message}\n", signature.replace('\n', "\n ")));
     b.git(&["hash-object", "-t", "commit", "-w", ".git/crafted"])
 }
 

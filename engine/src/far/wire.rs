@@ -83,7 +83,7 @@ pub struct LookPack {
     pub state: RepoState,
     pub history: Vec<Patch>,
     /// Texts the app doesn't know yet.
-    pub words: Vec<([u8; 20], Words)>,
+    pub words: Vec<(Vec<u8>, Words)>,
 }
 
 /// Turns one row of bytes into another that begins and ends the same.

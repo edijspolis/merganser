@@ -154,10 +154,82 @@ pub fn new_branch(repo: &Repo, name: &str, at: Option<&str>) -> Outcome<Undo> {
 
 /// Merges a branch into the current one.
 pub fn merge(repo: &Repo, name: &str, remote: bool) -> Outcome<Joined> {
+    merge_how(repo, name, remote, &[])
+}
+
+/// The same with a commit that says so, even when the current branch could just move forward.
+pub fn merge_apart(repo: &Repo, name: &str, remote: bool) -> Outcome<Joined> {
+    merge_how(repo, name, remote, &["--no-ff"])
+}
+
+fn merge_how(repo: &Repo, name: &str, remote: bool, how: &[&str]) -> Outcome<Joined> {
     // a plain name keeps git's own wording of the message, "Merge branch 'main' into storm-alerts"
     let full = format!("refs/{}/{name}", if remote { "remotes" } else { "heads" });
     let plain = cli::run(look(&repo.root).args(["rev-parse", "--symbolic-full-name", name]), None)?.text();
-    join(repo, &["merge", "--no-edit", "--no-stat", "--quiet"], if plain == full { name } else { &full })
+    join(repo, &[&["merge", "--no-edit", "--no-stat", "--quiet"], how].concat(), if plain == full { name } else { &full })
+}
+
+/// Written while a branch comes in as one commit: that commit, the end of the branch, and its name.
+const SQUASH: &str = "merganser-squash";
+
+/// The branch that is coming in as one commit, and its end, when git stopped in the middle of that.
+pub fn squashing(repo: &gix::Repository) -> Option<(ObjectId, String)> {
+    let read = |name: &str| std::fs::read_to_string(repo.git_dir().join(name)).ok();
+    let note = read(SQUASH)?;
+    let (made, rest) = note.trim().split_once(' ')?;
+    let (tip, name) = rest.split_once(' ')?;
+    // one that was left behind says nothing about what goes on now
+    (read("CHERRY_PICK_HEAD")?.trim() == made).then_some((ObjectId::from_hex(tip.as_bytes()).ok()?, name.to_string()))
+}
+
+/// Clears the note about that away once it is over.
+pub(super) fn forget_squash(repo: &Repo) {
+    if !repo.git_dir.join("CHERRY_PICK_HEAD").exists() {
+        let _ = std::fs::remove_file(repo.git_dir.join(SQUASH));
+    }
+}
+
+/// The end of a branch, and the commit where it and the current branch parted.
+fn parted(repo: &Repo, name: &str, remote: bool) -> Outcome<(ObjectId, ObjectId)> {
+    let id = |text: String| ObjectId::from_hex(text.trim().as_bytes()).map_err(unreadable);
+    let full = format!("refs/{}/{name}^{{commit}}", if remote { "remotes" } else { "heads" });
+    let tip = cli::done(look(&repo.root).args(["rev-parse", "--verify", &full]), None)?.text();
+    let base = cli::run(look(&repo.root).args(["merge-base", "HEAD", &tip]), None)?;
+    if !base.ok() {
+        return Err(Fault::other(if cut_off(&repo.gix()?).is_empty() {
+            "The two have no commit in common, so it can't be told what the branch changed."
+        } else {
+            "The commit where the two parted isn't on this computer. Get older commits first."
+        }));
+    }
+    Ok((id(tip)?, id(base.text())?))
+}
+
+/// The messages of the commits that a branch would bring in, the oldest first. Merges are left out.
+pub fn squash_words(repo: &Repo, name: &str, remote: bool) -> Outcome<Vec<String>> {
+    let (tip, base) = parted(repo, name, remote)?;
+    let ran = cli::done(look(&repo.root).args(["log", "-z", "--reverse", "--no-merges", "--no-show-signature", "--no-color", "--format=%B", &format!("{tip}"), "--not", "HEAD", &base.to_string(), "--"]), None)?;
+    Ok(cli::fields(&ran.out).map(|m| m.to_str_lossy().trim().to_string()).collect())
+}
+
+/// Brings in everything of a branch as one new commit, which knows nothing of that branch. To git, this is copying a
+/// commit, so when both sides changed the same lines it can be settled, cancelled and undone like that.
+pub fn squash(repo: &Repo, name: &str, remote: bool, message: &str) -> Outcome<Joined> {
+    repo.nothing_under_way()?;
+    let (tip, base) = parted(repo, name, remote)?;
+    if tip == base {
+        return Ok(Joined::Nothing);
+    }
+    let tree = rewrite::tree_of(&repo.gix()?, tip)?;
+    let made = cli::done(git(&repo.root).args(["commit-tree", "-p", &base.to_string(), "-F", "-", &tree.to_string()]), Some(format!("{}\n", message.trim()).as_bytes()))?.text();
+    let made = made.trim().to_string();
+    let note = repo.git_dir.join(SQUASH);
+    std::fs::write(&note, format!("{made} {tip} {name}\n"))?;
+    let how = in_turn(repo, "cherry-pick", &[], &[made]);
+    if !matches!(how, Ok(Joined::Clash)) {
+        let _ = std::fs::remove_file(&note);
+    }
+    how
 }
 
 /// Copies a commit onto the current branch.
@@ -203,7 +275,7 @@ pub(super) fn back_out(repo: &Repo, name: &str, start: Option<ObjectId>) -> Outc
 
 /// Where the branch was before git began to copy or revert the first of several commits.
 pub(super) fn sequence_start(repo: &Repo) -> Option<ObjectId> {
-    if !matches!(doing(&repo.gix().ok()?)?, Doing::CherryPick | Doing::Revert) {
+    if !matches!(doing(&repo.gix().ok()?)?, Doing::CherryPick | Doing::Squash | Doing::Revert) {
         return None;
     }
     let start = ObjectId::from_hex(std::fs::read(repo.git_dir.join("sequencer/head")).ok()?.trim_ascii()).ok()?;

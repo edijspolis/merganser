@@ -507,6 +507,22 @@ fn keeps_big_files_there() {
 }
 
 #[test]
+fn reads_longer_hashes_there() {
+    let far = Far::new();
+    for dir in [far.there("long"), far.here("long")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    run(&far.there("long"), &["init", "-q", "--object-format=sha256"]);
+    for n in 0..3 {
+        run(&far.there("long"), &["commit", "-q", "--allow-empty", "-m", &format!("Commit {n}")]);
+    }
+    let (s, near) = (far.open("long"), open_session(far.there("long").to_string_lossy().into_owned()).unwrap());
+    let here = all(&s, 0);
+    assert_eq!(here, all(&near, 0));
+    assert!(here.contains("Commit 0") && here.contains(&run(&far.there("long"), &["rev-parse", "HEAD"])), "{here}");
+}
+
+#[test]
 fn gets_older_history_there() {
     let far = Far::sample();
     let whole = format!("file://{}", far.there("tidewatch").display());

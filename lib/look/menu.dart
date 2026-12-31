@@ -12,9 +12,19 @@ final paperStage = GlobalKey<NavigatorState>();
 BuildContext _standing(BuildContext context) => context.mounted ? context : paperStage.currentContext ?? context;
 
 class MenuEntry {
-  const MenuEntry(this.title, {this.note = '', required this.onTap, this.starts = false});
+  const MenuEntry(this.title, {this.note = '', required this.onTap, this.starts = false}) : ways = const [];
+
+  /// Opens a menu of its own with these, in the same place.
+  const MenuEntry.ways(this.title, this.ways, {this.note = '', this.starts = false}) : onTap = _nothing;
+  static void _nothing() {}
+
   final String title, note;
   final VoidCallback onTap;
+  final List<MenuEntry> ways;
+
+  /// The same entry, but [how] decides what happens around it.
+  MenuEntry inside(void Function(VoidCallback act) how) =>
+      ways.isEmpty ? MenuEntry(title, note: note, onTap: () => how(onTap), starts: starts) : MenuEntry.ways(title, [for (final w in ways) w.inside(how)], note: note, starts: starts);
 
   /// A line sets it and those after it apart from the ones before.
   final bool starts;
@@ -22,7 +32,8 @@ class MenuEntry {
   /// One list out of several, with lines in between.
   static List<MenuEntry> groups(List<List<MenuEntry>> all) => [
     for (final (i, g) in all.where((g) => g.isNotEmpty).indexed)
-      for (final (j, e) in g.indexed) MenuEntry(e.title, note: e.note, onTap: e.onTap, starts: i > 0 && j == 0),
+      for (final (j, e) in g.indexed)
+        e.ways.isEmpty ? MenuEntry(e.title, note: e.note, onTap: e.onTap, starts: i > 0 && j == 0) : MenuEntry.ways(e.title, e.ways, note: e.note, starts: i > 0 && j == 0),
   ];
 }
 
@@ -99,8 +110,8 @@ class _MenuRoute extends PopupRoute<void> {
                       Tap(
                         autofocus: i == 0,
                         onTap: () {
-                          Navigator.of(context).pop();
-                          e.onTap();
+                          final navigator = Navigator.of(context)..pop();
+                          e.ways.isEmpty ? e.onTap() : navigator.push(_MenuRoute(anchor, e.ways, width, rightEdge, brief, e.title, transitionDuration));
                         },
                         hover: Ink.soft,
                         radius: 13,

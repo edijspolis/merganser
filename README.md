@@ -154,6 +154,9 @@ Click a line to open it.
 
 - **Branches** (Ctrl+B): all of them, yours and the server's, however old. Rename, delete here or on the server, clean up
   what is merged, and pull or push a branch without switching to it.
+- **Three ways to merge**, in the menu of a branch: the usual one, and under "Merge another way" as one commit (a squash merge,
+  and you write what it says) or always with a merge commit (`--no-ff`). Conflicts and undo work the same for all three. After a
+  squash merge, git doesn't know that the branch is merged, so Merganser goes on showing its commits as new.
 - **Hide branches** you don't need to see, from the menu of a branch or with the eye in the Branches window, or all others at once.
   Their commits leave the history, unless another branch has them, too. Nothing happens to the branches themselves, and the
   one you are on and the main one always stay. The list is kept in the repository's `.git` folder and is never pushed.
@@ -240,7 +243,8 @@ Click a line to open it.
   name, folder or branch (Ctrl+F).
   Big ones can come with only their recent history (the last 50 commits of each branch), and you get older commits when you need them.
 - **Tabs**: every repository you open stays open. With two or more, they are along the top of the window, each as you left it, and
-  they are there again next time.
+  they are there again next time. Ctrl+Shift+T brings back the one you closed last.
+- **Drop a folder** on the window to open it, or several at once.
 - **Other programs**: open a file in your editor from a commit or from Changes, and the repository in a terminal, the editor or the
   file manager from Ctrl+K. Settings has a list of the editors, terminals and merge tools it found, and room for a command of your own.
 - **Dark look**: follows your system, or is chosen in Settings or from Ctrl+K. The water is dark either way.
@@ -269,8 +273,9 @@ server loses, and stops if anyone pushed in the meantime.
 | Ctrl+0 | Repositories |
 | Ctrl+Tab, Ctrl+Shift+Tab | The next tab, or the one before (Ctrl on macOS, too) |
 | Ctrl+W, or a middle click on a tab | Close the tab |
+| Ctrl+Shift+T | Reopen the tab you closed last |
 | Ctrl+L | The git commands that Merganser ran |
-| Ctrl+O | Open a folder |
+| Ctrl+O, or drop one on the window | Open a folder |
 | Ctrl+, | Settings |
 | Ctrl+R | Pull requests and issues |
 | Ctrl+Plus, Ctrl+Minus | Larger or smaller text, and everything around it |
@@ -384,6 +389,7 @@ After changing `engine/src/api/`, run `flutter_rust_bridge_codegen generate`. Af
     tool/test.sh                            # everything, takes a minute or two
     tool/test.sh test/history_test.dart     # of the app, only this
     tool/test.sh --far                      # of the app, with git on a pretended server
+    GIT_DEFAULT_HASH=sha256 tool/test.sh    # any of these, with repositories that have SHA-256 hashes
 
 All of it works on throwaway repositories in the temporary folder. The app's tests click through real screens with the
 real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/test.sh` keeps pictures of what they saw.

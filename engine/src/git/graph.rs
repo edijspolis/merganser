@@ -234,7 +234,9 @@ impl Graph {
             }
             (at as usize == all).then_some(out)
         };
-        let ids = ids.chunks(20).map(|b| ObjectId::try_from(b).ok()).collect::<Option<Vec<_>>>()?;
+        // their length depends on the repository
+        let long = ids.len().checked_div(times.len() / 8).filter(|l| *l > 0).unwrap_or(20);
+        let ids = ids.chunks(long).map(|b| ObjectId::try_from(b).ok()).collect::<Option<Vec<_>>>()?;
         let mut g = Graph {
             rows: ids.iter().enumerate().map(|(row, id)| (*id, row as u32)).collect(),
             times: times.as_chunks::<8>().0.iter().map(|c| i64::from_le_bytes(*c)).collect(),

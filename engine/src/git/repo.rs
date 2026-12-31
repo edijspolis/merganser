@@ -83,6 +83,8 @@ pub struct Branch {
 pub enum Doing {
     Merge,
     CherryPick,
+    /// Bringing in a branch as one commit, which git takes for a cherry-pick.
+    Squash,
     Revert,
     Rebase,
     /// A rebase that puts commits of this branch in order.
@@ -474,6 +476,7 @@ pub fn doing(repo: &gix::Repository) -> Option<Doing> {
     use gix::state::InProgress::*;
     Some(match repo.state()? {
         Merge => Doing::Merge,
+        CherryPick if super::ops::squashing(repo).is_some() => Doing::Squash,
         CherryPick | CherryPickSequence => Doing::CherryPick,
         Revert | RevertSequence => Doing::Revert,
         RebaseInteractive if repo.git_dir().join(super::tidy::SIGN).exists() => Doing::CleanUp,

@@ -383,6 +383,7 @@ fn names(repo: &Repo, lib: &gix::Repository, doing: Option<Doing>) -> Outcome<(S
     let text = |name: &str| std::fs::read_to_string(repo.git_dir.join(name)).unwrap_or_default().trim().to_string();
     Ok(match doing {
         Some(Doing::CherryPick) => (here, short(lib, "CHERRY_PICK_HEAD").unwrap_or_default()),
+        Some(Doing::Squash) => (here, ops::squashing(lib).map(|s| s.1).unwrap_or_default()),
         Some(Doing::Revert) => (here, short(lib, "REVERT_HEAD").unwrap_or_default()),
         Some(Doing::CleanUp) => ("an earlier commit".into(), "this commit".into()),
         Some(Doing::Rebase) => {
@@ -419,8 +420,11 @@ pub fn said(repo: &Repo, path: &str, spot: usize, theirs: bool) -> Outcome<Optio
         let f: Vec<&str> = text.split('\0').collect();
         Ok(if let [s, n, e, t] = f[..] { Some(Said { summary: s.into(), who: n.into(), email: e.into(), time: t.trim().parse().unwrap_or(0) }) } else { None })
     };
+    // the branch itself knows who wrote each line, unlike the one commit it becomes
+    let squashed = ops::squashing(&repo.gix()?).map(|s| s.0.to_string());
     let rev = match (theirs, clash.doing) {
         (false, _) => "HEAD",
+        (true, Some(Doing::Squash)) => squashed.as_deref().unwrap_or("CHERRY_PICK_HEAD"),
         (true, Some(Doing::Merge)) => "MERGE_HEAD",
         // a single commit comes in, so it said it
         (true, Some(Doing::CherryPick)) => return log(&["CHERRY_PICK_HEAD"]),
@@ -429,6 +433,7 @@ pub fn said(repo: &Repo, path: &str, spot: usize, theirs: bool) -> Outcome<Optio
         (true, _) => return log(&["refs/stash"]),
     };
     let base = match clash.doing {
+        Some(Doing::Squash) => cli::run(look(&repo.root).args(["merge-base", "HEAD", squashed.as_deref().unwrap_or("CHERRY_PICK_HEAD")]), None)?.text(),
         Some(Doing::Merge) => cli::run(look(&repo.root).args(["merge-base", "HEAD", "MERGE_HEAD"]), None)?.text(),
         _ => String::new(),
     };
@@ -565,7 +570,8 @@ fn carry_on(repo: &Repo, doing: Option<Doing>, before: Option<ObjectId>) -> Outc
     // of several commits, some may be in the branch already
     let before = ops::sequence_start(repo).or(before);
     let ran = if doing == Some(Doing::CleanUp) { tidy::carry_on(repo)? } else { cli::run(git(&repo.root).args([name, "--continue"]), None)? };
-    let ran = if matches!(doing, Some(Doing::CherryPick | Doing::Revert)) { ops::past_empty(repo, name, ran)? } else { ran };
+    let ran = if matches!(doing, Some(Doing::CherryPick | Doing::Squash | Doing::Revert)) { ops::past_empty(repo, name, ran)? } else { ran };
+    ops::forget_squash(repo);
     if ran.ok() || ops::unmerged(repo)? {
         return ops::joined(repo, before, ran);
     }
@@ -575,7 +581,7 @@ fn carry_on(repo: &Repo, doing: Option<Doing>, before: Option<ObjectId>) -> Outc
 fn command(doing: Doing) -> Option<&'static str> {
     match doing {
         Doing::Merge => Some("merge"),
-        Doing::CherryPick => Some("cherry-pick"),
+        Doing::CherryPick | Doing::Squash => Some("cherry-pick"),
         Doing::Revert => Some("revert"),
         Doing::Rebase | Doing::CleanUp => Some("rebase"),
         Doing::Bisect | Doing::Other => None,
@@ -585,7 +591,9 @@ fn command(doing: Doing) -> Option<&'static str> {
 /// Puts everything back the way it was before.
 pub fn cancel(repo: &Repo) -> Outcome<()> {
     let name = doing(&repo.gix()?).and_then(command).ok_or_else(|| Fault::other("There is nothing to cancel."))?;
-    ops::back_out(repo, name, ops::sequence_start(repo))
+    ops::back_out(repo, name, ops::sequence_start(repo))?;
+    ops::forget_squash(repo);
+    Ok(())
 }
 
 #[cfg(test)]

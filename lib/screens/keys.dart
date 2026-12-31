@@ -43,7 +43,14 @@ const allKeys = {
     ('← or →', 'The decision before, or the next one'),
     ('Enter', 'What the large button says: the next open decision, or finish'),
   ],
-  'The window': [('Ctrl+O', 'Open a folder'), ('Ctrl+Tab', 'The next tab, with Shift the one before'), ('Ctrl+W', 'Close the tab'), ('Ctrl+,', 'Settings'), ('F1', 'This list')],
+  'The window': [
+    ('Ctrl+O', 'Open a folder'),
+    ('Ctrl+Tab', 'The next tab, with Shift the one before'),
+    ('Ctrl+W', 'Close the tab'),
+    ('Ctrl+Shift+T', 'Reopen the tab you closed last'),
+    ('Ctrl+,', 'Settings'),
+    ('F1', 'This list'),
+  ],
 };
 
 /// Lists the keys of the app.

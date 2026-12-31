@@ -349,7 +349,7 @@ pub fn bring(repo: &Repo, path: &str) -> Outcome<(u32, ops::Undo)> {
     if let Some(f) = files.iter().find(|f| f.kind == ChangeKind::Submodule) {
         return Err(Fault::other(format!("{} is a submodule, and those can't be copied. Commit it there, and merge the branch.", f.path)));
     }
-    let text = patch::since(&there, &status::named(r.since), &files)?;
+    let text = patch::since(&there, &status::named(&there, r.since)?, &files)?;
     let undo = patch::apply(repo, &text).map_err(|f| match f.kind {
         FaultKind::Stale => Fault::other(format!("Nothing was copied, as it doesn't fit here. {}", f.detail)).detail("If you copied from that folder before, undo that first. Otherwise commit what is there, and merge the branch: then you can decide line by line."),
         _ => f,

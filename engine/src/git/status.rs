@@ -13,8 +13,6 @@ use super::fault::unreadable;
 use super::repo::Repo;
 use super::{big, parts, trees, Outcome};
 
-/// The tree with nothing in it, to compare with before the first commit.
-pub const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /// Counting lines in more new files than this isn't worth the wait.
 const MOST_COUNTED: usize = 600;
 
@@ -60,7 +58,7 @@ pub fn read_some(repo: &Repo, paths: &[&str]) -> Outcome<Status> {
         return read(repo);
     }
     // git only sees that a file was renamed when it may look at both names
-    let ran = cli::done(look(&repo.root).args(["diff", "--cached", "--name-status", "-z", "--no-ext-diff", "-M", "--diff-filter=R", base(repo)?, "--"]), None)?;
+    let ran = cli::done(look(&repo.root).args(["diff", "--cached", "--name-status", "-z", "--no-ext-diff", "-M", "--diff-filter=R", &base(repo)?, "--"]), None)?;
     let mut fields = ran.out.split(|b| *b == 0).map(|f| f.to_str_lossy().into_owned());
     let mut all: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
     while let (Some(_), Some(old), Some(new)) = (fields.next(), fields.next(), fields.next()) {
@@ -83,7 +81,7 @@ pub fn read_some(repo: &Repo, paths: &[&str]) -> Outcome<Status> {
 fn read_in(repo: &Repo, mut counting: Command, paths: &[String]) -> Outcome<Status> {
     let base = base(repo)?;
     let (status, sums) = std::thread::scope(|s| {
-        let sums = s.spawn(|| cli::done(counting.args(["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "-M", base, "--"]).args(paths), None));
+        let sums = s.spawn(|| cli::done(counting.args(["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "-M", &base, "--"]).args(paths), None));
         let status = cli::done(look(&repo.root).args(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--"]).args(paths), None);
         (status, sums.join().expect("numstat thread"))
     });
@@ -134,7 +132,7 @@ fn read_in(repo: &Repo, mut counting: Command, paths: &[String]) -> Outcome<Stat
         out.changes.push(Change { older, sum: FileSum { path, old_path, kind, added, removed, binary: lines == Some(&None) }, staged: x != b'.', left_out: Vec::new(), stamp: 0, announced: x == b'.' && y == b'A' });
     }
     for i in half {
-        let (left_out, stamp) = not_staged(repo, &out.changes[i].sum, base)?;
+        let (left_out, stamp) = not_staged(repo, &out.changes[i].sum, &base)?;
         (out.changes[i].left_out, out.changes[i].stamp) = (left_out, stamp);
     }
     fresh.retain(|p| !out.changes.iter().any(|c| c.sum.path == *p));
@@ -182,13 +180,17 @@ pub(super) fn each_name_in(mut asking: Command) -> Outcome<Vec<String>> {
 }
 
 /// What to compare with: a commit, or nothing at all.
-pub(super) fn named(since: Option<ObjectId>) -> String {
-    since.map_or_else(|| EMPTY_TREE.to_string(), |id| id.to_string())
+pub(super) fn named(repo: &Repo, since: Option<ObjectId>) -> Outcome<String> {
+    Ok(match since {
+        Some(id) => id,
+        None => ObjectId::empty_tree(repo.gix()?.object_hash()),
+    }
+    .to_string())
 }
 
 /// The files that aren't as they were in a commit, whether that was committed since or not.
 pub fn since(repo: &Repo, from: Option<ObjectId>) -> Outcome<Vec<FileSum>> {
-    let base = named(from);
+    let base = named(repo, from)?;
     let ask = |how: &str| cli::done(look(&repo.root).args(["diff", how, "-z", "--no-abbrev", "--no-ext-diff", "--no-textconv", "-M", &base, "--"]), None);
     let (raw, sums, new) = std::thread::scope(|s| {
         let (raw, sums) = (s.spawn(|| ask("--raw")), s.spawn(|| ask("--numstat")));
@@ -229,8 +231,11 @@ pub fn since(repo: &Repo, from: Option<ObjectId>) -> Outcome<Vec<FileSum>> {
 }
 
 /// What to compare the working files with.
-pub fn base(repo: &Repo) -> Outcome<&'static str> {
-    Ok(if repo.head(&repo.gix()?)?.id.is_some() { "HEAD" } else { EMPTY_TREE })
+pub fn base(repo: &Repo) -> Outcome<String> {
+    if repo.head(&repo.gix()?)?.id.is_some() {
+        return Ok("HEAD".into());
+    }
+    named(repo, None)
 }
 
 /// Reads `--numstat -z`. Files that aren't text have no numbers.
@@ -332,7 +337,7 @@ fn seen_since(repo: &Repo, sum: &FileSum, since: Option<ObjectId>) -> Outcome<Se
     let hunks = match (&old, &new) {
         (Some(_), Some(_)) => {
             let mut c = look(&repo.root);
-            c.args(["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-algorithm=histogram", "-U3", "--inter-hunk-context=2", "-M", &named(since), "--"]).args(&sum.old_path).arg(&sum.path);
+            c.args(["diff", "--no-color", "--no-ext-diff", "--no-textconv", diff::way_of_git(old.as_deref(), new.as_deref()), "-U3", "--inter-hunk-context=2", "-M", &named(repo, since)?, "--"]).args(&sum.old_path).arg(&sum.path);
             let mut hunks = read_patch(&cli::done(&mut c, None)?.out);
             diff::polish(&mut hunks, old.as_deref().unwrap_or_default());
             hunks
@@ -427,14 +432,17 @@ pub fn read_patch(patch: &[u8]) -> Vec<Hunk> {
 
 /// Finds the changed lines that a half staged file has beyond what is staged.
 fn not_staged(repo: &Repo, sum: &FileSum, base: &str) -> Outcome<(Vec<u32>, u64)> {
+    let seen = seen(repo, sum)?;
     let mut c = look(&repo.root);
-    c.args(["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "--diff-algorithm=histogram", "-U3", "-M", base, "--"]).args(&sum.old_path).arg(&sum.path);
+    // both have to be compared the same way
+    let way = diff::way_of_git(seen.old.as_deref(), seen.new.as_deref());
+    c.args(["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", way, "-U3", "-M", base, "--"]).args(&sum.old_path).arg(&sum.path);
     let staged = read_patch(&cli::done(&mut c, None)?.out);
     let mut known: HashMap<(LineKind, Vec<u8>), Vec<u32>> = HashMap::new();
     for (kind, at, text) in placed(&staged) {
         known.entry((kind, text)).or_default().push(at);
     }
-    let now = seen(repo, sum)?.hunks;
+    let now = seen.hunks;
     let mut out = Vec::new();
     for (n, (kind, at, text)) in placed(&now).into_iter().enumerate() {
         let near = if kind == LineKind::Removed { 0 } else { 2 };

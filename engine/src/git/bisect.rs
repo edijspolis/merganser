@@ -98,7 +98,7 @@ pub fn read(repo: &Repo) -> Outcome<Option<Hunt>> {
     let log = note(repo, "BISECT_LOG");
     hunt.back = steps(&log).1.is_some();
     // what git found out last is at the end
-    let about = |line: &str, says: &str| ObjectId::from_hex(verdict(line, says, &bad)?.get(..40)?.as_bytes()).ok();
+    let about = |line: &str, says: &str| ObjectId::from_hex(verdict(line, says, &bad)?.split(|c: char| !c.is_ascii_hexdigit()).next()?.as_bytes()).ok();
     for line in log.lines().rev().take_while(|l| l.starts_with('#')) {
         hunt.found = hunt.found.or(about(line, "first"));
         hunt.either.extend(about(line, "possible first"));

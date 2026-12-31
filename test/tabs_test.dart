@@ -266,8 +266,8 @@ void main() {
     await t.runAsync(() => Process.run('cp', ['-r', lab.repo, copy]));
     await open(lab, copy);
     await lab.refresh();
-    expect(lab.desk.merging, true);
-    shell.goTo(Place.merge);
+    // opened in the middle of a merge, so that comes first
+    expect((lab.desk.merging, shell.screen), (true, Screen.merge));
     await lab.rest();
     await lab.tap('Keep both');
     expect(lab.desk.undecided, 1);
@@ -277,6 +277,76 @@ void main() {
     shell.walkTabs(1);
     await lab.rest();
     expect((shell.screen, lab.desk.path, lab.desk.undecided), (Screen.merge, copy, 1));
+    await lab.close();
+  });
+
+  testWidgets('brings closed tabs back', (t) async {
+    final lab = await Lab.open(t), shell = lab.shell;
+    final lantern = await another(lab, 'lantern-ui'), notes = await another(lab, 'notes');
+    await open(lab, lantern);
+    await open(lab, notes);
+    List<String> names() => [for (final x in shell.tabs) x.name];
+    shell.closeTab(shell.tabs[0]);
+    await lab.rest();
+    shell.closeTab(shell.tabs[0]);
+    await lab.rest();
+    expect(names(), ['notes']);
+    await held(t, LogicalKeyboardKey.keyT, shift: true);
+    await lab.rest();
+    expect((names().join(' '), lab.desk.path), ('lantern-ui notes', lantern));
+    await t.tap(tab('notes'), buttons: kSecondaryButton);
+    await lab.rest();
+    await lab.tap('Reopen tidewatch');
+    expect((names().join(' '), lab.desk.path), ('tidewatch lantern-ui notes', lab.repo));
+    expect(shell.settings.tabs, [lab.repo, lantern, notes]);
+    // nothing is left to bring back
+    expect(shell.closedTab, null);
+    await held(t, LogicalKeyboardKey.keyT, shift: true);
+    await lab.rest();
+    expect(names().length, 3);
+
+    // one that is gone, and one you don't want on the list any more
+    shell.closeTab(shell.tabs[2]);
+    Directory(notes).deleteSync(recursive: true);
+    await held(t, LogicalKeyboardKey.keyT, shift: true);
+    await lab.rest();
+    expect((names().join(' '), shell.settings.tabs.length, shell.message?.trouble), ('tidewatch lantern-ui', 2, true));
+    shell.closeTab(shell.tabs[1]);
+    shell.forget(lantern);
+    expect(shell.closedTab, null);
+    await lab.close();
+  });
+
+  testWidgets('opens folders that are dropped on the window', (t) async {
+    final lab = await Lab.open(t), shell = lab.shell;
+    final lantern = await another(lab, 'lantern-ui'), notes = await another(lab, 'notes');
+    Directory('$lantern/inside').createSync();
+    Future<void> say(String what, Object about) async {
+      unawaited(t.binding.defaultBinaryMessenger.handlePlatformMessage('merganser/drops', const StandardMethodCodec().encodeMethodCall(MethodCall(what, about)), (_) {}));
+      await lab.rest();
+    }
+
+    await say('over', true);
+    expect(find.text('Drop a folder to open it'), findsOneWidget);
+    await lab.shot('drop');
+    await say('over', false);
+    expect(find.text('Drop a folder to open it'), findsNothing);
+    await say('drop', [File('${lab.repo}/README.md').path]);
+    expect(find.text('Drop a folder here to open the repository in it'), findsOneWidget);
+    expect(shell.tabs.length, 1);
+    await say('drop', ['$lantern/inside', notes]);
+    await lab.until(() => shell.tabs.length == 3 && shell.opening == null, 'both to open');
+    await lab.rest();
+    expect([for (final x in shell.tabs) x.path], [lab.repo, lantern, notes]);
+
+    // not behind a question
+    await held(t, LogicalKeyboardKey.comma);
+    await lab.rest();
+    await say('over', true);
+    expect(find.text('Drop a folder to open it'), findsNothing);
+    shell.closeTab(shell.tabs[1]);
+    await say('drop', [lantern]);
+    expect(shell.tabs.length, 2);
     await lab.close();
   });
 

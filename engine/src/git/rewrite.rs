@@ -119,7 +119,7 @@ fn part_of(repo: &Repo, lib: &gix::Repository, id: ObjectId, before: ObjectId, p
     let odd = || Fault::new(FaultKind::Stale, "This commit looks different now. Look at it again.");
     let mut list = Vec::new();
     let mut put = |path: &str, entry: Option<(String, ObjectId)>| {
-        let (mode, id) = entry.unwrap_or_else(|| ("0".into(), ObjectId::null(gix::hash::Kind::Sha1)));
+        let (mode, id) = entry.unwrap_or_else(|| ("0".into(), ObjectId::null(lib.object_hash())));
         list.extend_from_slice(format!("{mode} {id}\t{path}\0").as_bytes());
     };
     for pick in picks {

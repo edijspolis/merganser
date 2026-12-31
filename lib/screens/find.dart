@@ -162,6 +162,12 @@ class _FindState extends State<_Find> {
               ? _Item('Switch to ${shortName(b)}', b.remoteOnly ? b.name : 'Branch', () => d.switchTo(b))
               : _Item('Go to the folder of ${b.name}', 'Branch', () => d.goToFolderOf(b), also: 'switch worktree'),
         for (final b in others) _Item('Merge ${shortName(b)} into ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => d.merge(b)),
+        if (words.isNotEmpty && !d.merging)
+          for (final b in others)
+            if (b.fresh > 0 || b.hidden) ...[
+              _Item('Merge ${shortName(b)} into ${d.hereName} as one commit', b.remoteOnly ? b.name : 'Branch', () => shell.askSquash(b), also: 'squash'),
+              _Item('Merge ${shortName(b)} into ${d.hereName} with a merge commit', b.remoteOnly ? b.name : 'Branch', () => d.merge(b, apart: true), also: 'no fast-forward ff'),
+            ],
         if (d.state.head != null && !d.merging) _Item('Amend the last commit', 'Action', d.startAmending, also: 'edit change message'),
         if (d.info case final c? when words.isNotEmpty && d.state.branch != null && c.id != d.state.head && !d.merging)
           _Item('Move ${d.hereName} to ${c.short}', c.title, () => shell.askMove(c), also: 'reset hard soft branch back'),
@@ -212,6 +218,7 @@ class _FindState extends State<_Find> {
         if (d.state.head != null) _Item('Start a new branch', 'Action', shell.askBranch, also: 'create'),
         if (d.state.head != null) _Item('Tag the last commit', 'Action', shell.askTag, also: 'new create version release'),
         if (d.state.tags > 0 && words.isNotEmpty) _Item('Look at ${plural(d.state.tags, 'tag')}', 'Action', () => showTags(context, shell), also: 'all list tags'),
+        if (words.isNotEmpty && shell.closedTab != null) _Item('Reopen ${baseName(shell.closedTab!)}', 'Repository', shell.reopenTab, also: 'closed tab back last'),
         if (d.state.remotes.isEmpty || words.isNotEmpty) _Item('Add a remote', 'Action', shell.askAddRemote, also: 'server origin upstream github publish connect'),
         if (d.state.remotes.isNotEmpty && words.isNotEmpty)
           _Item('Look at ${plural(d.state.remotes.length, 'remote')}', 'Action', () => showRemotes(context, shell), also: 'remotes servers origin address url'),

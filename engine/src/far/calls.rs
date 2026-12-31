@@ -109,7 +109,9 @@ calls! {
         stash_some(files: Vec<TickedFile>, message: String) -> u32;
         add_part(url: String, path: String) -> u32;
         remove_part(path: String) -> u32;
-        merge(name: String, remote_only: bool) -> JoinResult;
+        merge(name: String, remote_only: bool, apart: bool) -> JoinResult;
+        squash_words(name: String, remote_only: bool) -> Vec<String>;
+        squash(name: String, remote_only: bool, message: String) -> JoinResult;
         cherry_pick(ids: Vec<String>) -> JoinResult;
         revert(ids: Vec<String>, some_merge: bool) -> JoinResult;
         people() -> Vec<Person>;

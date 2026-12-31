@@ -105,7 +105,8 @@ pub fn open(from: &Path) -> Outcome<Vec<u8>> {
 fn mailed(bytes: &[u8]) -> bool {
     let line = bytes.lines().next().unwrap_or_default();
     let id = line.strip_prefix(b"From ").unwrap_or_default();
-    id.len() > 40 && id[..40].iter().all(u8::is_ascii_hexdigit) && id[40] == b' '
+    let long = id.iter().take_while(|b| b.is_ascii_hexdigit()).count();
+    matches!(long, 40 | 64) && id.get(long) == Some(&b' ')
 }
 
 /// Git drops the carriage returns that mail adds, which must stay when they belong to the files.

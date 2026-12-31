@@ -317,7 +317,12 @@ abstract class Session implements RustOpaqueInterface {
     required bool stashFirst,
   });
 
-  Future<JoinResult> merge({required String name, required bool remoteOnly});
+  /// Merges a branch. With `apart` there is always a merge commit, even when the branch could just move forward.
+  Future<JoinResult> merge({
+    required String name,
+    required bool remoteOnly,
+    required bool apart,
+  });
 
   /// The whole message of a commit.
   Future<String> messageOf({required String id});
@@ -499,6 +504,19 @@ abstract class Session implements RustOpaqueInterface {
     required List<TickedFile> keep,
     required String message,
     String? rest,
+  });
+
+  /// Brings in a branch as one new commit.
+  Future<JoinResult> squash({
+    required String name,
+    required bool remoteOnly,
+    required String message,
+  });
+
+  /// The messages of what a branch would bring in, the oldest first.
+  Future<List<String>> squashWords({
+    required String name,
+    required bool remoteOnly,
   });
 
   /// Looks for the commit that broke something, between one that works and one that doesn't.

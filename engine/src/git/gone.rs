@@ -194,7 +194,7 @@ impl Log {
         for (old, time, what) in entries(path).into_iter().rev() {
             if let Some(from) = what.strip_prefix("checkout: moving from ").and_then(|w| w.split(" to ").next()) {
                 // without a branch, git writes the commit here
-                on = Some(from.to_string()).filter(|f| f.len() < 40 || ObjectId::from_hex(f.as_bytes()).is_err());
+                on = Some(from.to_string()).filter(|f| ObjectId::from_hex(f.as_bytes()).is_err());
             }
             let why = reason(&what).unwrap_or(match &on {
                 None => Why::Loose,

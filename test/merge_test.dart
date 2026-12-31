@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +46,69 @@ void main() {
     await lab.tap('Undo');
     expect(await lab.git(['log', '-1', '--format=%s']), 'Warn crews 40 minutes before the tide turns');
     expect(await lab.git(['status', '--porcelain']), contains('notes.txt'));
+    await lab.close();
+  });
+
+  testWidgets('merges a branch as one commit', (t) async {
+    final lab = await Lab.open(t);
+    final before = await lab.git(['rev-parse', 'HEAD']), all = await lab.git(['rev-list', '--count', '--no-merges', 'HEAD..offline-tables']);
+    await lab.tap(lab.branch('offline-tables'));
+    await lab.shot('merge-menu');
+    await lab.tap('Merge another way');
+    await lab.shot('merge-ways');
+    await lab.tap('Merge as one commit');
+    await lab.until(() => find.text('Merge offline-tables as one commit').evaluate().isNotEmpty, 'the question');
+    await lab.rest();
+    expect(find.textContaining('what $all commits of offline-tables changed'), findsOneWidget);
+    await lab.shot('merge-squash');
+    final fields = find.byType(EditableText), title = fields.at(fields.evaluate().length - 2);
+    expect(t.widget<EditableText>(title).controller.text, 'Offline tables');
+    expect(t.widget<EditableText>(fields.last).controller.text.split('\n').length, int.parse(all));
+    await t.enterText(title, '');
+    await lab.tap('Merge');
+    expect(find.text('Write a title first.'), findsOneWidget);
+    await t.enterText(title, 'Tables without a network');
+    await lab.tap('Merge');
+    await lab.until(() => lab.shell.message != null, 'the merge');
+    await lab.rest();
+    expect(find.text('Merged offline-tables into storm-alerts as one commit'), findsOneWidget);
+    expect(await lab.git(['log', '-1', '--format=%P %s']), '$before Tables without a network');
+    await lab.tap('Undo');
+    expect(await lab.git(['rev-parse', 'HEAD']), before);
+
+    // with a decision to make
+    await lab.tap(lab.branch('main'));
+    await lab.tap('Merge another way');
+    await lab.tap('Merge as one commit');
+    await lab.until(() => find.text('Merge main as one commit').evaluate().isNotEmpty, 'the question');
+    await lab.rest();
+    await lab.tap('Merge');
+    await lab.until(() => lab.shell.screen == Screen.merge, 'the merge screen');
+    await lab.rest();
+    expect(find.text('Merging main into storm-alerts as one commit'), findsOneWidget);
+    await lab.tap('Keep both');
+    await lab.tap('Next decision');
+    await lab.tap('Keep both');
+    await lab.tap('Finish the merge');
+    expect(find.text('Merged main into storm-alerts as one commit'), findsOneWidget);
+    expect(await lab.git(['log', '-1', '--format=%P']), before);
+    await lab.close();
+  });
+
+  testWidgets('merges with a merge commit when none is needed', (t) async {
+    final lab = await Lab.open(t);
+    await lab.git(['stash', '--include-untracked']);
+    await lab.git(['switch', '--quiet', '-c', 'behind', 'storm-alerts~1']);
+    await lab.refresh();
+    final before = await lab.git(['rev-parse', 'HEAD']), tip = await lab.git(['rev-parse', 'storm-alerts']);
+    // the window with all branches has the same menu, and closes first
+    await lab.ctrl(LogicalKeyboardKey.keyB);
+    await t.tap(find.text('storm-alerts').last, buttons: kSecondaryButton);
+    await lab.rest();
+    await lab.tap('Merge another way');
+    await lab.tap('Merge with a merge commit');
+    expect(find.text('Merged storm-alerts into behind'), findsOneWidget);
+    expect(await lab.git(['log', '-1', '--format=%P']), '$before $tip');
     await lab.close();
   });
 

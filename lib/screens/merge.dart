@@ -106,6 +106,7 @@ class _MergeScreenState extends State<MergeScreen> {
     final head = switch (desk.state.underway) {
       Underway.merge => 'Merging $them into $us',
       Underway.cherryPick => 'Cherry-picking $them onto $us',
+      Underway.squash => 'Merging $them into $us as one commit',
       Underway.revert => 'Reverting $them on $us',
       Underway.rebase => 'Moving $them onto $us',
       Underway.cleanUp => 'Cleaning up your commits',

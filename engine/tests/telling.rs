@@ -187,8 +187,10 @@ fn finds_a_script_in_the_repository() {
     use std::os::unix::fs::PermissionsExt;
     let lab = Lab::new();
     std::fs::create_dir_all(lab.path("tools")).unwrap();
-    std::fs::write(lab.path("tools/go.sh"), "#!/bin/sh\necho \"$1\" in $(basename \"$PWD\")\n").unwrap();
-    std::fs::set_permissions(lab.path("tools/go.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(lab.path("tools/plain"), "#!/bin/sh\necho \"$1\" in $(basename \"$PWD\")\n").unwrap();
+    std::fs::set_permissions(lab.path("tools/plain"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // written by another program: whatever another test starts meanwhile would hold a file open that this one writes
+    assert!(std::process::Command::new("cp").arg(lab.path("tools/plain")).arg(lab.path("tools/go.sh")).status().unwrap().success());
     let folder = lab.path("").to_string_lossy().into_owned();
     let here = lab.path("").file_name().unwrap().to_string_lossy().into_owned();
     for name in ["./tools/go.sh", "tools/go.sh"] {

@@ -2754,7 +2754,16 @@ class TreeWork {
           same == other.same;
 }
 
-enum Underway { merge, cherryPick, revert, rebase, cleanUp, bisect, other }
+enum Underway {
+  merge,
+  cherryPick,
+  squash,
+  revert,
+  rebase,
+  cleanUp,
+  bisect,
+  other,
+}
 
 /// The commit behind one side of a decision.
 class WhoSaid {

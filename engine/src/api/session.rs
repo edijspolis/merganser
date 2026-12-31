@@ -1101,12 +1101,31 @@ impl Session {
         Ok(self.remember(undo))
     }
 
-    pub fn merge(&self, name: String, remote_only: bool) -> Result<JoinResult, Problem> {
+    /// Merges a branch. With `apart` there is always a merge commit, even when the branch could just move forward.
+    pub fn merge(&self, name: String, remote_only: bool, apart: bool) -> Result<JoinResult, Problem> {
         if let Some(far) = &self.far {
-            return far.merge(name, remote_only);
+            return far.merge(name, remote_only, apart);
         }
         let _turn = self.turn();
-        Ok(self.joined(ops::merge(&self.repo, &name, remote_only)?))
+        let how = if apart { ops::merge_apart } else { ops::merge };
+        Ok(self.joined(how(&self.repo, &name, remote_only)?))
+    }
+
+    /// The messages of what a branch would bring in, the oldest first.
+    pub fn squash_words(&self, name: String, remote_only: bool) -> Result<Vec<String>, Problem> {
+        if let Some(far) = &self.far {
+            return far.squash_words(name, remote_only);
+        }
+        Ok(ops::squash_words(&self.repo, &name, remote_only)?)
+    }
+
+    /// Brings in a branch as one new commit.
+    pub fn squash(&self, name: String, remote_only: bool, message: String) -> Result<JoinResult, Problem> {
+        if let Some(far) = &self.far {
+            return far.squash(name, remote_only, message);
+        }
+        let _turn = self.turn();
+        Ok(self.joined(ops::squash(&self.repo, &name, remote_only, &message)?))
     }
 
     /// Copies commits onto the branch, in this order.

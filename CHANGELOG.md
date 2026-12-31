@@ -21,6 +21,12 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 - Folders on a server: Merganser asks whether git should run there before it opens the first one or clones into one, so you no longer wait for the slow way first.
 - Clones into a folder on a server run on that server when git does.
 - Linux (X11): the window is drawn with about half the work, so the moving water takes much less of your processor.
+- Huge text files with many changes show at once. One with 200,000 lines took eight seconds or more.
+- Repositories with SHA-256 hashes (`git init --object-format=sha256`) open and work like any other.
+- A repository in the middle of a merge or rebase opens on Merge, where you left off.
+- Reopen the tab you closed last with Ctrl+Shift+T, or from the menu of a tab. Again, and the one before it comes back.
+- Drop a folder on the window to open it.
+- Merge a branch as one commit (a squash merge), or always with a merge commit. Both are in the menu of the branch, under "Merge another way".
 - What you pick in a menu now also works when another program switched the branch while the menu was open.
 
 ## 1.9.0

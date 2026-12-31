@@ -107,6 +107,7 @@ class _Tab extends StatelessWidget {
                 onRightTap: (at) => showPaperMenu(context, [
                   MenuEntry('Close', note: 'Ctrl+W closes the one on screen', onTap: () => shell.closeTab(tab)),
                   if (shell.tabs.length > 1) MenuEntry('Close the others', onTap: () => shell.closeOthers(tab)),
+                  if (shell.closedTab case final path?) MenuEntry('Reopen ${baseName(path)}', note: 'Ctrl+Shift+T', onTap: shell.reopenTab),
                 ], at: at),
                 selected: on,
                 tip: tab.path,

@@ -83,13 +83,14 @@ impl From<fault::Fault> for Problem {
 pub enum Underway {
     Merge,
     CherryPick,
+    Squash,
     Revert,
     Rebase,
     CleanUp,
     Bisect,
     Other,
 }
-same_names!(repo::Doing, Underway, Merge, CherryPick, Revert, Rebase, CleanUp, Bisect, Other);
+same_names!(repo::Doing, Underway, Merge, CherryPick, Squash, Revert, Rebase, CleanUp, Bisect, Other);
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub enum FileState {

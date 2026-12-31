@@ -72,9 +72,9 @@ impl Desk {
     }
 
     /// Leaves out what the app has been told already.
-    fn news(&self, words: Vec<(ObjectId, Words)>) -> Vec<([u8; 20], Words)> {
+    fn news(&self, words: Vec<(ObjectId, Words)>) -> Vec<(Vec<u8>, Words)> {
         let mut told = locked(&self.told);
-        words.into_iter().filter(|(id, _)| told.insert(*id)).filter_map(|(id, w)| Some((id.as_bytes().try_into().ok()?, w))).collect()
+        words.into_iter().filter(|(id, _)| told.insert(*id)).map(|(id, w)| (id.as_bytes().to_vec(), w)).collect()
     }
 
     fn answer(&self, what: &str, args: &[u8]) -> Result<Vec<u8>, Problem> {
@@ -91,7 +91,7 @@ impl Desk {
                 // asked for, so they are missing, whatever was sent before
                 let words = look.history().told(ids);
                 locked(&self.told).extend(words.iter().map(|w| w.0));
-                pack(&words.into_iter().filter_map(|(id, w)| Some((<[u8; 20]>::try_from(id.as_bytes()).ok()?, w))).collect::<Vec<_>>())
+                pack(&words.into_iter().map(|(id, w)| (id.as_bytes().to_vec(), w)).collect::<Vec<_>>())
             }
             "search" => {
                 let (look, sought, finder) = unpack(args)?;

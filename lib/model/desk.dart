@@ -157,6 +157,15 @@ class Desk extends ChangeNotifier {
     final session = await openSession(path: path);
     final desk = Desk._(session, await session.look(limit: 1500), say, loose);
     unawaited(desk._select(desk.selected));
+    if (_joins.contains(desk.state.underway)) {
+      // what waits for you comes first
+      try {
+        await desk._readClash();
+        desk.place = Place.merge;
+      } on Problem catch (_) {
+        // the first full look says what is wrong
+      }
+    }
     if (watch) desk._watch();
     return desk;
   }
@@ -254,7 +263,7 @@ class Desk extends ChangeNotifier {
   /// The connection to that server is gone, and we are trying to get it back.
   bool cutOff = false;
 
-  static const _joins = {Underway.merge, Underway.cherryPick, Underway.revert, Underway.rebase, Underway.cleanUp};
+  static const _joins = {Underway.merge, Underway.cherryPick, Underway.squash, Underway.revert, Underway.rebase, Underway.cleanUp};
 
   /// Looks at everything again. While it is looking already, this waits for one more look, because the
   /// first may have missed what was just done.
@@ -1837,7 +1846,7 @@ class Desk extends ChangeNotifier {
   /// What the button says that ends the search.
   String get goHome {
     final home = hunt?.home ?? '';
-    return RegExp(r'^[0-9a-f]{40}$').hasMatch(home) || home.isEmpty ? 'Stop' : 'Go back to $home';
+    return RegExp(r'^([0-9a-f]{40}|[0-9a-f]{64})$').hasMatch(home) || home.isEmpty ? 'Stop' : 'Go back to $home';
   }
 
   /// What the engine calls the stash with your changes from before the search.
@@ -1976,12 +1985,27 @@ class Desk extends ChangeNotifier {
     }, instead: (p) => _stashFor(p, 'Stash and go on', () => applyPatch(from, patch, commits: commits, stashFirst: true)));
   }
 
-  Future<void> merge(BranchInfo b) async {
+  /// Merges a branch into the one you are on. With [apart] there is a merge commit, even when none is needed.
+  Future<void> merge(BranchInfo b, {bool apart = false}) async {
     if (_stuck()) return;
     await _run('Merging ${shortName(b)} into $hereName', () async {
       await _bring(b.name);
-      final how = await session.merge(name: b.name, remoteOnly: b.remoteOnly);
+      final how = await session.merge(name: b.name, remoteOnly: b.remoteOnly, apart: apart);
       await _joined(how, done: 'Merged ${shortName(b)} into $hereName', nothing: '${shortName(b)} is already in $hereName');
+    });
+  }
+
+  /// The messages of what a branch would bring in, the oldest first.
+  Future<List<String>> squashWords(BranchInfo b) => session.squashWords(name: b.name, remoteOnly: b.remoteOnly);
+
+  /// Brings in everything of a branch as one new commit.
+  Future<void> squash(BranchInfo b, String message) async {
+    if (_stuck()) return;
+    final name = shortName(b);
+    await _run('Merging $name into $hereName', () async {
+      await _bring(b.name);
+      final how = await session.squash(name: b.name, remoteOnly: b.remoteOnly, message: message);
+      await _joined(how, done: 'Merged $name into $hereName as one commit', nothing: 'Everything in $name is already in $hereName');
     });
   }
 
@@ -2690,6 +2714,7 @@ class Desk extends ChangeNotifier {
       final done = switch (state.underway) {
         Underway.merge => 'Merged ${c.theirs} into ${c.ours}',
         Underway.cherryPick => 'Cherry-picked ${c.theirs} onto ${c.ours}',
+        Underway.squash => 'Merged ${c.theirs} into ${c.ours} as one commit',
         Underway.revert => 'Reverted ${c.theirs}',
         Underway.rebase => 'Moved ${c.theirs} onto ${c.ours}',
         Underway.cleanUp => 'Cleaned up your commits',
@@ -2842,6 +2867,7 @@ String shortName(BranchInfo b) => b.short;
 String underwayWord(Underway? u) => switch (u) {
   Underway.merge => 'merge',
   Underway.cherryPick => 'cherry-pick',
+  Underway.squash => 'merge',
   Underway.revert => 'revert',
   Underway.rebase => 'rebase',
   Underway.cleanUp => 'clean-up',
