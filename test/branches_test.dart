@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
@@ -119,6 +120,38 @@ void main() {
     expect(await server(lab, ['branch', '--list', 'done-1']), isNotEmpty, reason: 'nobody ticked the box');
     await lab.tap('Undo');
     expect([for (final b in lab.desk.finished) b.name], unorderedEquals(all));
+    await lab.close();
+  });
+
+  testWidgets('cleans up what was squashed or rebased, too', (t) async {
+    final lab = await Lab.open(t);
+    final other = '${lab.desk.path}-main';
+    await lab.git(['worktree', 'add', '-q', other, 'main']);
+    Future<void> there(List<String> args) => lab.git(['-C', other, ...args]);
+    await there(['switch', '-q', '-c', 'as-one']);
+    for (final n in ['1', '2']) {
+      await t.runAsync(() => File('$other/part$n.txt').writeAsString('$n\n'));
+      await there(['add', '.']);
+      await there(['commit', '-q', '-m', 'Part $n']);
+    }
+    await there(['switch', '-q', 'main']);
+    await there(['merge', '-q', '--squash', 'as-one']);
+    await there(['commit', '-q', '-m', 'Both parts (#7)']);
+    await lab.git(['worktree', 'remove', '--force', other]);
+    final old = [for (final b in lab.desk.finished) b.name];
+    await lab.refresh();
+    await lab.until(() => lab.desk.finished.length > old.length, 'it to be recognised');
+    final all = [for (final b in lab.desk.finished) b.name];
+    expect(all, unorderedEquals([...old, 'as-one']));
+    await hold(t, LogicalKeyboardKey.keyB);
+    await lab.rest();
+    await lab.tap('Clean up ${all.length} merged');
+    expect(find.textContaining('as-one came in as other commits, squashed into one or rebased.'), findsOneWidget);
+    await lab.shot('clean-up-squashed');
+    await lab.tap(find.text('Clean up').last);
+    expect(branch(lab, 'as-one'), null);
+    await lab.tap('Undo');
+    await lab.until(() => branch(lab, 'as-one') != null, 'it to come back');
     await lab.close();
   });
 

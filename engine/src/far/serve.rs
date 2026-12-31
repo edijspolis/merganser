@@ -97,6 +97,7 @@ impl Desk {
                 let (look, sought, finder) = unpack(args)?;
                 pack(&self.known(look).ok_or_else(gone)?.search(sought, finder)?)
             }
+            "taken" => pack(&self.known(unpack(args)?).ok_or_else(gone)?.taken()?),
             "pulse" => pack(&self.session.pulse()),
             "set_identity" => {
                 let (name, email) = unpack(args)?;

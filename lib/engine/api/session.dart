@@ -39,6 +39,10 @@ abstract class Look implements RustOpaqueInterface {
   Future<Uint32List> search({required Sought sought, required bool finder});
 
   RepoState state();
+
+  /// The newest commits of branches whose work came into the main branch, or into yours, without git knowing: as one
+  /// commit, or by a rebase. The first time takes longer in a long history.
+  Future<AbsorbedInfo> taken();
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Session>>

@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:merganser/screens/branches.dart';
 import 'package:merganser/engine/api/types.dart';
 import 'package:merganser/model/desk.dart';
 import 'package:merganser/model/shell.dart';
@@ -73,6 +74,15 @@ void main() {
     await lab.rest();
     expect(find.text('Merged offline-tables into storm-alerts as one commit'), findsOneWidget);
     expect(await lab.git(['log', '-1', '--format=%P %s']), '$before Tables without a network');
+    // git doesn't know that it is merged, but the app does
+    BranchInfo offline() => lab.desk.state.branches.firstWhere((b) => b.name == 'offline-tables');
+    await lab.until(() => lab.desk.isTaken(offline()), 'it to be recognised');
+    expect((offline().fresh, branchNote(offline(), lab.desk), lab.desk.isInMain(offline())), (int.parse(all), 'merged', false));
+    await lab.tap(lab.branch('offline-tables'));
+    expect(find.text('What it changed is in storm-alerts already'), findsOneWidget);
+    expect(find.text('Merge another way'), findsNothing);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await lab.rest();
     await lab.tap('Undo');
     expect(await lab.git(['rev-parse', 'HEAD']), before);
 

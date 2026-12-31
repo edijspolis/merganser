@@ -447,8 +447,50 @@ class Desk extends ChangeNotifier {
       }
       // this may take longer in big folders, and nothing waits for it
       unawaited(readTrees());
+      unawaited(_readTaken());
     } finally {
       _tell();
+    }
+  }
+
+  // ---- branches that came in another way ----
+
+  /// The newest commits of branches whose work the main branch has, and those that the branch [_takenAt] has, although
+  /// git doesn't know: they were squashed or rebased.
+  Set<String> _takenByMain = const {}, _takenHere = const {};
+  String? _takenAt;
+  bool _readingTaken = false;
+
+  /// The main branch has everything that is in this one, in its own commits or in others.
+  bool isInMain(BranchInfo b) => b.merged || _takenByMain.contains(b.id);
+
+  /// The branch you're on has everything that is in this one.
+  bool isHere(BranchInfo b) => !b.hidden && b.fresh == 0 || isTaken(b);
+
+  /// The same, but only by other commits, so git would still merge its own.
+  bool isTaken(BranchInfo b) => b.fresh > 0 && _takenAt == state.branch && _takenHere.contains(b.id);
+
+  Future<void> _readTaken() async {
+    if (_readingTaken) return;
+    _readingTaken = true;
+    try {
+      while (!_gone) {
+        // looking through a long history takes a moment the first time, and there may be a newer look by then
+        final look = _look, at = state.branch;
+        final now = state.branches.any((b) => !b.main && b.row != null && (b.fresh > 0 || !b.merged)) ? await look.taken() : const AbsorbedInfo(main: [], here: []);
+        if (_gone) return;
+        if (look != _look) continue;
+        final main = now.main.toSet(), here = now.here.toSet();
+        if (at == _takenAt && setEquals(main, _takenByMain) && setEquals(here, _takenHere)) return;
+        _takenByMain = main;
+        _takenHere = here;
+        _takenAt = at;
+        return _tell();
+      }
+    } on Problem catch (_) {
+      // then they count as they do for git
+    } finally {
+      _readingTaken = false;
     }
   }
 
@@ -1530,7 +1572,7 @@ class Desk extends ChangeNotifier {
   /// Your branches that can go, because the main one has everything that is in them.
   List<BranchInfo> get finished => [
     for (final b in state.branches)
-      if (b.merged && !b.here && !b.remoteOnly && b.elsewhere == null) b,
+      if (isInMain(b) && !b.here && !b.remoteOnly && b.elsewhere == null) b,
   ];
 
   /// Those you hid from the river.

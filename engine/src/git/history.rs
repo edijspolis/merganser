@@ -14,6 +14,7 @@ use super::fault::unreadable;
 use super::graph::{Bits, Graph};
 use super::repo::index_of;
 use super::signs::{self, SignKind};
+use super::taken::Taken;
 use super::{Fault, FaultKind, Outcome};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +72,7 @@ pub type Known = Arc<Mutex<HashMap<ObjectId, Arc<Words>>>>;
 /// The files each commit changed, as far as they are known. Finding that out is most of the work when someone filters
 /// by file, and commits never change, so the next letter they type is quick.
 #[derive(Default)]
-pub struct Touched(RwLock<Files>);
+pub struct Touched(RwLock<Files>, Mutex<Option<(u64, Taken)>>);
 
 #[derive(Default)]
 struct Files {
@@ -308,6 +309,68 @@ impl History {
         Ok(found)
     }
 
+    /// Reads objects for a longer piece of work.
+    pub(super) fn reader(&self) -> Option<gix::Repository> {
+        let mut repo = self.disk.as_ref()?.shared.to_thread_local();
+        repo.object_cache_size_if_unset(16 * 1024 * 1024);
+        Some(repo)
+    }
+
+    /// The files that these commits changed, as sorted numbers. [`History::names`] tells what those stand for.
+    pub(super) fn files_of(&self, rows: &[u32]) -> Vec<Option<Box<[u32]>>> {
+        let Some(disk) = &self.disk else { return vec![None; rows.len()] };
+        let unread: Vec<ObjectId> = {
+            let files = self.touched.0.read().unwrap_or_else(|e| e.into_inner());
+            rows.iter().map(|r| self.graph.ids[*r as usize]).filter(|id| !files.of.contains_key(id)).collect()
+        };
+        if !unread.is_empty() {
+            let index = index_of(&disk.shared.to_thread_local());
+            // this goes on behind everything else, so it leaves room for that
+            let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(1, 4);
+            let next = AtomicUsize::new(0);
+            std::thread::scope(|s| {
+                for _ in 0..threads {
+                    s.spawn(|| {
+                        let Some(repo) = self.reader() else { return };
+                        let mut state = gix::diff::tree::State::default();
+                        while let Some(some) = unread.chunks(256).nth(next.fetch_add(1, Ordering::Relaxed)) {
+                            self.keep(some.iter().filter_map(|id| Some((*id, changed(&repo, index.as_ref(), *id, &mut state)?))).collect());
+                        }
+                    });
+                }
+            });
+        }
+        let files = self.touched.0.read().unwrap_or_else(|e| e.into_inner());
+        let sorted = |all: &[u32]| {
+            let mut all = all.to_vec();
+            all.sort_unstable();
+            all.into_boxed_slice()
+        };
+        rows.iter().map(|r| files.of.get(&self.graph.ids[*r as usize]).map(|f| sorted(f))).collect()
+    }
+
+    pub(super) fn names(&self, numbers: &[u32]) -> Vec<BString> {
+        let files = self.touched.0.read().unwrap_or_else(|e| e.into_inner());
+        numbers.iter().map(|n| BString::clone(&files.paths[*n as usize])).collect()
+    }
+
+    /// The opposite, when all of these files are known.
+    pub(super) fn numbers(&self, names: &HashSet<BString>) -> Option<Box<[u32]>> {
+        let files = self.touched.0.read().unwrap_or_else(|e| e.into_inner());
+        let mut all = names.iter().map(|n| files.numbers.get(n).copied()).collect::<Option<Vec<_>>>()?;
+        all.sort_unstable();
+        Some(all.into())
+    }
+
+    /// What [`super::taken`] found out last, if that was about the same.
+    pub(super) fn taken(&self, key: u64) -> Option<Taken> {
+        self.touched.1.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|t| t.0 == key).map(|t| t.1.clone())
+    }
+
+    pub(super) fn keep_taken(&self, key: u64, found: Taken) {
+        *self.touched.1.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, found));
+    }
+
     fn keep(&self, news: Vec<(ObjectId, HashSet<BString>)>) {
         if !news.is_empty() {
             let mut files = self.touched.0.write().unwrap_or_else(|e| e.into_inner());
@@ -383,10 +446,20 @@ fn changed(repo: &gix::Repository, index: Option<&gix::commitgraph::Graph>, id: 
         differing(repo, Some(now), &parents.into_iter().map(Some).collect::<Vec<_>>(), &mut BString::default(), &mut found)?;
         return Some(found);
     }
+    walked(repo, parents.first().copied(), now, state)
+}
+
+/// The files that differ between two states of all files.
+pub(super) fn between(repo: &gix::Repository, before: ObjectId, now: ObjectId) -> Option<HashSet<BString>> {
+    walked(repo, Some(before), now, &mut gix::diff::tree::State::default())
+}
+
+fn walked(repo: &gix::Repository, before: Option<ObjectId>, now: ObjectId, state: &mut gix::diff::tree::State) -> Option<HashSet<BString>> {
+    let kind = now.kind();
     let now = repo.find_tree(now).ok()?;
-    let before = parents.first().map_or_else(|| Some(repo.empty_tree()), |p| repo.find_tree(*p).ok())?;
-    let mut seen = Changed { found, path: BString::default(), waiting: VecDeque::new() };
-    gix::diff::tree(TreeRefIter::from_bytes(&before.data, id.kind()), TreeRefIter::from_bytes(&now.data, id.kind()), state, &repo.objects, &mut seen).ok()?;
+    let before = before.map_or_else(|| Some(repo.empty_tree()), |p| repo.find_tree(p).ok())?;
+    let mut seen = Changed { found: HashSet::new(), path: BString::default(), waiting: VecDeque::new() };
+    gix::diff::tree(TreeRefIter::from_bytes(&before.data, kind), TreeRefIter::from_bytes(&now.data, kind), state, &repo.objects, &mut seen).ok()?;
     Some(seen.found)
 }
 

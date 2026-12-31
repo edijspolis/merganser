@@ -22,6 +22,11 @@ fn main() {
     repo.snapshot(usize::MAX).unwrap();
     time("look again", t);
     println!("{:<34}{:>9} lanes, {} branches, {} hidden", "", g.widest, all.branches.len(), all.hidden);
+    for how in ["first time", "again"] {
+        let t = Instant::now();
+        let taken = all.taken().unwrap();
+        time(&format!("{} squashed or rebased, {how}", taken.main.len()), t);
+    }
     for start in [0, g.len() as u32 / 2, g.len().saturating_sub(40) as u32] {
         let t = Instant::now();
         all.history.read(start, 40);

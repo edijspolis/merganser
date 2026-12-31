@@ -155,8 +155,9 @@ Click a line to open it.
 - **Branches** (Ctrl+B): all of them, yours and the server's, however old. Rename, delete here or on the server, clean up
   what is merged, and pull or push a branch without switching to it.
 - **Three ways to merge**, in the menu of a branch: the usual one, and under "Merge another way" as one commit (a squash merge,
-  and you write what it says) or always with a merge commit (`--no-ff`). Conflicts and undo work the same for all three. After a
-  squash merge, git doesn't know that the branch is merged, so Merganser goes on showing its commits as new.
+  and you write what it says) or always with a merge commit (`--no-ff`). Conflicts and undo work the same for all three.
+- **Merged is merged**: after a squash merge or a rebase, here or in a pull request, git itself doesn't know that the branch is
+  merged. Merganser compares the changes, says "merged", and offers to clean the branch up like any other.
 - **Hide branches** you don't need to see, from the menu of a branch or with the eye in the Branches window, or all others at once.
   Their commits leave the history, unless another branch has them, too. Nothing happens to the branches themselves, and the
   one you are on and the main one always stay. The list is kept in the repository's `.git` folder and is never pushed.

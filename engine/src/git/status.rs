@@ -1,6 +1,6 @@
 //! What the working files have that the last commit doesn't.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::process::Command;
 
@@ -131,9 +131,9 @@ fn read_in(repo: &Repo, mut counting: Command, paths: &[String]) -> Outcome<Stat
         let older = kind == ChangeKind::Submodule && x == b'.' && parts::between(&repo.root, &path, gitlink(repo, &path, head(repo)?)?, parts::at(repo, &path)).is_none_or(|m| m.came.is_empty());
         out.changes.push(Change { older, sum: FileSum { path, old_path, kind, added, removed, binary: lines == Some(&None) }, staged: x != b'.', left_out: Vec::new(), stamp: 0, announced: x == b'.' && y == b'A' });
     }
-    for i in half {
-        let (left_out, stamp) = not_staged(repo, &out.changes[i].sum, &base)?;
-        (out.changes[i].left_out, out.changes[i].stamp) = (left_out, stamp);
+    let sums: Vec<&FileSum> = half.iter().map(|i| &out.changes[*i].sum).collect();
+    for (i, found) in half.iter().zip(not_staged(repo, &sums, &base)?) {
+        (out.changes[*i].left_out, out.changes[*i].stamp) = found;
     }
     fresh.retain(|p| !out.changes.iter().any(|c| c.sum.path == *p));
     out.changes.extend(count_new(&repo.root, fresh));
@@ -309,18 +309,55 @@ fn head(repo: &Repo) -> Outcome<Option<ObjectId>> {
 }
 
 fn seen_since(repo: &Repo, sum: &FileSum, since: Option<ObjectId>) -> Outcome<Seen> {
+    let (mut seen, open) = sides(repo, &repo.gix()?, sum, since, || big::kept(repo, &sum.path))?;
+    if open {
+        let mut c = look(&repo.root);
+        c.args(NOW).args([seen.way(), "-M", &named(repo, since)?, "--"]).args(&sum.old_path).arg(&sum.path);
+        seen.fill(sum, read_patch(&cli::done(&mut c, None)?.out));
+    }
+    Ok(seen)
+}
+
+/// How git compares files with what they are now, and with what is staged.
+const NOW: [&str; 6] = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U3", "--inter-hunk-context=2"];
+const STAGED: [&str; 6] = ["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "-U3"];
+
+impl Seen {
+    fn way(&self) -> &'static str {
+        diff::way_of_git(self.old.as_deref(), self.new.as_deref())
+    }
+
+    /// Takes over what git found.
+    fn fill(&mut self, sum: &FileSum, mut hunks: Vec<Hunk>) {
+        diff::polish(&mut hunks, self.old.as_deref().unwrap_or_default());
+        self.note = nothing(sum, &hunks);
+        self.hunks = hunks;
+    }
+}
+
+/// What to say about a file without changed lines.
+fn nothing(sum: &FileSum, hunks: &[Hunk]) -> Option<String> {
+    hunks.is_empty().then(|| match sum.kind {
+        ChangeKind::Renamed => "The file moved. Its content is the same.".to_string(),
+        ChangeKind::Edited => "Only the file's permissions or type changed.".to_string(),
+        _ => "The file is empty.".to_string(),
+    })
+}
+
+/// A changed file, and whether git still has to compare its two sides.
+fn sides(repo: &Repo, git: &gix::Repository, sum: &FileSum, since: Option<ObjectId>, kept: impl FnOnce() -> bool) -> Outcome<(Seen, bool)> {
     let file = repo.root.join(&sum.path);
-    let only = |note: String| Ok(Seen { hunks: Vec::new(), old: None, new: None, note: Some(note), picture: None });
+    let only = |note: String| Ok((Seen { hunks: Vec::new(), old: None, new: None, note: Some(note), picture: None }, false));
     if sum.kind == ChangeKind::Submodule {
         return only(diff::part_note(gitlink(repo, &sum.path, since)?, parts::at(repo, &sum.path)));
     }
-    let old = if sum.kind == ChangeKind::New { None } else { committed(repo, sum.old_path.as_deref().unwrap_or(&sum.path), since)? };
-    if old.as_deref().is_some_and(|b| big::pointer(b).is_some()) || big::kept(repo, &sum.path) {
+    let old = if sum.kind == ChangeKind::New { None } else { committed(git, sum.old_path.as_deref().unwrap_or(&sum.path), since)? };
+    if old.as_deref().is_some_and(|b| big::pointer(b).is_some()) || kept() {
         let there = (sum.kind != ChangeKind::Deleted).then_some(file.as_path());
         let (note, picture) = big::told_now(repo, old.as_deref(), there)?;
         let new = there.filter(|f| picture.is_some() && f.metadata().is_ok_and(|m| m.len() <= HUGE as u64)).and_then(|f| std::fs::read(f).ok());
-        let (old, new) = big::full(&repo.gix()?, (old, new));
-        return Ok(Seen { hunks: Vec::new(), old, new, note: Some(note), picture });
+        let (old, new) = big::full(git, (old, new));
+        return Ok((Seen { hunks: Vec::new(), old, new, note: Some(note), picture }, false));
     }
     let new = match sum.kind {
         ChangeKind::Deleted => None,
@@ -331,25 +368,15 @@ fn seen_since(repo: &Repo, sum: &FileSum, since: Option<ObjectId>) -> Outcome<Se
     };
     if let Some(note) = diff::blocked(old.as_deref(), new.as_deref()) {
         let picture = diff::pictures(old.as_deref(), new.as_deref());
-        return Ok(Seen { hunks: Vec::new(), old, new, note: Some(note), picture });
+        return Ok((Seen { hunks: Vec::new(), old, new, note: Some(note), picture }, false));
     }
     // git compares edited files itself, as it knows how each one is stored
-    let hunks = match (&old, &new) {
-        (Some(_), Some(_)) => {
-            let mut c = look(&repo.root);
-            c.args(["diff", "--no-color", "--no-ext-diff", "--no-textconv", diff::way_of_git(old.as_deref(), new.as_deref()), "-U3", "--inter-hunk-context=2", "-M", &named(repo, since)?, "--"]).args(&sum.old_path).arg(&sum.path);
-            let mut hunks = read_patch(&cli::done(&mut c, None)?.out);
-            diff::polish(&mut hunks, old.as_deref().unwrap_or_default());
-            hunks
-        }
-        (old, new) => diff::compare(old.as_deref().unwrap_or_default(), new.as_deref().unwrap_or_default()),
-    };
-    let note = hunks.is_empty().then(|| match sum.kind {
-        ChangeKind::Renamed => "The file moved. Its content is the same.".to_string(),
-        ChangeKind::Edited => "Only the file's permissions or type changed.".to_string(),
-        _ => "The file is empty.".to_string(),
-    });
-    Ok(Seen { hunks, old, new, note, picture: None })
+    if old.is_some() && new.is_some() {
+        return Ok((Seen { hunks: Vec::new(), old, new, note: None, picture: None }, true));
+    }
+    let hunks = diff::compare(old.as_deref().unwrap_or_default(), new.as_deref().unwrap_or_default());
+    let note = nothing(sum, &hunks);
+    Ok((Seen { hunks, old, new, note, picture: None }, false))
 }
 
 /// The commit of a submodule that belongs to a commit.
@@ -361,8 +388,7 @@ fn gitlink(repo: &Repo, path: &str, of: Option<ObjectId>) -> Outcome<Option<Obje
 }
 
 /// A file as a commit has it.
-fn committed(repo: &Repo, path: &str, of: Option<ObjectId>) -> Outcome<Option<Vec<u8>>> {
-    let git = repo.gix()?;
+fn committed(git: &gix::Repository, path: &str, of: Option<ObjectId>) -> Outcome<Option<Vec<u8>>> {
     let Some(id) = of else { return Ok(None) };
     let tree = git.find_commit(id).and_then(|c| c.tree()).map_err(unreadable)?;
     let Some(entry) = tree.lookup_entry_by_path(path).map_err(unreadable)? else { return Ok(None) };
@@ -398,12 +424,17 @@ pub fn versions_since(repo: &Repo, sum: &FileSum, since: Option<ObjectId>) -> Ou
 
 /// Reads the hunks of a patch that covers one file.
 pub fn read_patch(patch: &[u8]) -> Vec<Hunk> {
-    let mut out: Vec<Hunk> = Vec::new();
+    read_patches(patch).concat()
+}
+
+/// Reads the hunks of a patch, file by file.
+fn read_patches(patch: &[u8]) -> Vec<Vec<Hunk>> {
+    let mut files: Vec<Vec<Hunk>> = Vec::new();
     // lines still to come in the open hunk, on both sides
     let (mut old_left, mut new_left) = (0u32, 0u32);
     for line in patch.split(|b| *b == b'\n') {
         if line.starts_with(b"\\") {
-            if let Some(last) = out.last_mut().and_then(|h| h.lines.last_mut()) {
+            if let Some(last) = files.last_mut().and_then(|f| f.last_mut()).and_then(|h| h.lines.last_mut()) {
                 last.unfinished = true;
             }
         } else if old_left > 0 || new_left > 0 {
@@ -415,7 +446,9 @@ pub fn read_patch(patch: &[u8]) -> Vec<Hunk> {
             old_left = old_left.saturating_sub((kind != LineKind::Added) as u32);
             new_left = new_left.saturating_sub((kind != LineKind::Removed) as u32);
             let text = line.get(1..).unwrap_or_default().to_vec();
-            out.last_mut().expect("a hunk is open").lines.push(RawLine { kind, text, unfinished: false });
+            files.last_mut().and_then(|f| f.last_mut()).expect("a hunk is open").lines.push(RawLine { kind, text, unfinished: false });
+        } else if line.starts_with(b"diff --git ") {
+            files.push(Vec::new());
         } else if let Some(rest) = line.strip_prefix(b"@@ -") {
             // 12,7 +12,9 @@ inside
             let text = rest.to_str_lossy();
@@ -424,27 +457,99 @@ pub fn read_patch(patch: &[u8]) -> Vec<Hunk> {
             let range = |r: &str| r.split_once(',').map_or_else(|| (r.parse().unwrap_or(0), 1), |(a, n)| (a.parse().unwrap_or(0), n.parse().unwrap_or(0)));
             let (old, new): ((u32, u32), (u32, u32)) = (range(old), range(new));
             (old_left, new_left) = (old.1, new.1);
-            out.push(Hunk { old_start: old.0, new_start: new.0, lines: Vec::new(), inside: inside.trim().to_string() });
+            if files.is_empty() {
+                files.push(Vec::new());
+            }
+            files.last_mut().expect("just made").push(Hunk { old_start: old.0, new_start: new.0, lines: Vec::new(), inside: inside.trim().to_string() });
         }
     }
-    out
+    files
 }
 
-/// Finds the changed lines that a half staged file has beyond what is staged.
-fn not_staged(repo: &Repo, sum: &FileSum, base: &str) -> Outcome<(Vec<u32>, u64)> {
-    let seen = seen(repo, sum)?;
-    let mut c = look(&repo.root);
+/// Has git compare files that kept their names, as many at once as it can take. Those it says nothing clear about are
+/// missing in the answer.
+fn compared(repo: &Repo, how: &[&str], base: &str, files: &[(&str, &'static str)]) -> Outcome<HashMap<String, Vec<Hunk>>> {
+    let mut found = HashMap::new();
+    let ways: BTreeSet<&str> = files.iter().map(|(_, way)| *way).collect();
+    for way in ways {
+        let mut left: Vec<&str> = files.iter().filter(|f| f.1 == way).map(|f| f.0).collect();
+        while !left.is_empty() {
+            let mut length = 0;
+            let fit = left.iter().take_while(|p| {
+                length += p.len() + 1;
+                length <= LONGEST_NAMED
+            });
+            let some: Vec<&str> = left.drain(..fit.count().max(1)).collect();
+            // first a list with every name as it is, and then the patches in the same order
+            let ran = cli::done(look(&repo.root).args(how).args([way, "--raw", "-z", "-p", "-M", base, "--"]).args(&some), None)?;
+            let (mut rest, mut names) = (ran.out.as_slice(), Vec::new());
+            while let Some((about, name, after)) = rest.strip_prefix(b":").and_then(|r| {
+                let (about, r) = r.split_once_str(b"\0")?;
+                let (name, r) = r.split_once_str(b"\0")?;
+                Some((about, name, r))
+            }) {
+                names.push((name.to_str_lossy().into_owned(), matches!(about.last(), Some(b'M' | b'A'))));
+                rest = after;
+            }
+            let patches = read_patches(rest.strip_prefix(b"\0").unwrap_or(rest));
+            // a file that became a link has two patches, for example
+            if patches.len() == names.len() && names.iter().all(|n| n.1) {
+                found.extend(names.into_iter().map(|n| n.0).zip(patches));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Finds the changed lines that half staged files have beyond what is staged. Asking git about each one by itself took
+/// six seconds for 400 files.
+fn not_staged(repo: &Repo, sums: &[&FileSum], base: &str) -> Outcome<Vec<(Vec<u32>, u64)>> {
+    if sums.is_empty() {
+        return Ok(Vec::new());
+    }
+    let since = head(repo)?;
+    let kept = big::kept_of(repo, &sums.iter().map(|s| s.path.as_str()).collect::<Vec<_>>());
+    let git = repo.gix()?;
+    let mut all = Vec::with_capacity(sums.len());
+    for sum in sums {
+        all.push(sides(repo, &git, sum, since, || kept.contains(&sum.path))?);
+    }
+    let named = |s: &FileSum| s.old_path.is_none();
+    let open: Vec<_> = sums.iter().zip(&all).filter(|(s, a)| a.1 && named(s)).map(|(s, a)| (s.path.as_str(), a.0.way())).collect();
+    let mut now = compared(repo, &NOW, base, &open)?;
+    for (sum, (seen, open)) in sums.iter().zip(&mut all).filter(|(_, a)| a.1) {
+        match now.remove(&sum.path).filter(|_| *open) {
+            Some(hunks) => seen.fill(sum, hunks),
+            None => *seen = seen_since(repo, sum, since)?,
+        }
+    }
     // both have to be compared the same way
-    let way = diff::way_of_git(seen.old.as_deref(), seen.new.as_deref());
-    c.args(["diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", way, "-U3", "-M", base, "--"]).args(&sum.old_path).arg(&sum.path);
-    let staged = read_patch(&cli::done(&mut c, None)?.out);
+    let worth: Vec<_> = sums.iter().zip(&all).filter(|(s, a)| !a.0.hunks.is_empty() && named(s)).map(|(s, a)| (s.path.as_str(), a.0.way())).collect();
+    let mut staged = compared(repo, &STAGED, base, &worth)?;
+    let mut out = Vec::with_capacity(sums.len());
+    for (sum, (seen, _)) in sums.iter().zip(all) {
+        let staged = match staged.remove(&sum.path) {
+            Some(hunks) => hunks,
+            None if seen.hunks.is_empty() => Vec::new(),
+            None => {
+                let mut c = look(&repo.root);
+                c.args(STAGED).args([seen.way(), "-M", base, "--"]).args(&sum.old_path).arg(&sum.path);
+                read_patch(&cli::done(&mut c, None)?.out)
+            }
+        };
+        out.push(beyond(&staged, &seen.hunks));
+    }
+    Ok(out)
+}
+
+/// The changed lines that are there now and not in what is staged, and which diff that counts in.
+fn beyond(staged: &[Hunk], now: &[Hunk]) -> (Vec<u32>, u64) {
     let mut known: HashMap<(LineKind, Vec<u8>), Vec<u32>> = HashMap::new();
-    for (kind, at, text) in placed(&staged) {
+    for (kind, at, text) in placed(staged) {
         known.entry((kind, text)).or_default().push(at);
     }
-    let now = seen.hunks;
     let mut out = Vec::new();
-    for (n, (kind, at, text)) in placed(&now).into_iter().enumerate() {
+    for (n, (kind, at, text)) in placed(now).into_iter().enumerate() {
         let near = if kind == LineKind::Removed { 0 } else { 2 };
         let places = known.entry((kind, text)).or_default();
         match places.iter().enumerate().map(|(i, p)| (p.abs_diff(at), i)).min().filter(|(far, _)| *far <= near) {
@@ -452,7 +557,7 @@ fn not_staged(repo: &Repo, sum: &FileSum, base: &str) -> Outcome<(Vec<u32>, u64)
             None => out.push(n as u32),
         }
     }
-    Ok((out, diff::stamp(&now)))
+    (out, diff::stamp(now))
 }
 
 /// The changed lines, each with its place in the old file.
@@ -472,6 +577,34 @@ fn placed(hunks: &[Hunk]) -> Vec<(LineKind, u32, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn many_files_are_compared_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(dir.path()).args(["-c", "user.name=T", "-c", "user.email=t@example.com"]).args(args).output().unwrap().status.success(), "{args:?}");
+        let names = ["a b.txt", "ķēde \"x\".txt", "tab\there.txt", "-dash.txt", "*.txt", "z.txt"];
+        let write = |more: &str| names.iter().for_each(|n| std::fs::write(dir.path().join(n), format!("one\ntwo\n{more}")).unwrap());
+        git(&["init", "-q"]);
+        write("");
+        git(&["add", "."]);
+        git(&["commit", "-qm", "One"]);
+        write("diff --git a/x b/x\n@@ -1 +1 @@\n");
+        std::fs::write(dir.path().join("new.txt"), "new\n").unwrap();
+        git(&["add", "."]);
+        write("three\n");
+        let repo = Repo::open(dir.path()).unwrap();
+        let way = diff::way_of_git(None, None);
+        let all: Vec<_> = names.iter().chain(&["new.txt"]).map(|n| (*n, way)).collect();
+        for how in [&NOW, &STAGED] {
+            let found = compared(&repo, how, "HEAD", &all).unwrap();
+            assert_eq!(found.len(), all.len(), "{:?}", found.keys());
+            for (name, _) in &all {
+                let one = cli::done(look(&repo.root).args(how).args([way, "-M", "HEAD", "--", name]), None).unwrap();
+                assert_eq!(diff::stamp(&found[*name]), diff::stamp(&read_patch(&one.out)), "{name}");
+                assert_eq!(found[*name].len(), 1, "{name}");
+            }
+        }
+    }
+
     use super::*;
 
     #[test]

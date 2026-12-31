@@ -205,6 +205,22 @@ impl From<&repo::Branch> for BranchInfo {
     }
 }
 
+/// Branches whose work is somewhere else by now without git knowing, by their newest commits.
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub struct AbsorbedInfo {
+    /// The main branch has everything that is in them.
+    pub main: Vec<String>,
+    /// The one you're on has it.
+    pub here: Vec<String>,
+}
+
+impl From<crate::git::taken::Taken> for AbsorbedInfo {
+    fn from(t: crate::git::taken::Taken) -> Self {
+        let text = |ids: Vec<gix::ObjectId>| ids.iter().map(|id| id.to_string()).collect();
+        AbsorbedInfo { main: text(t.main), here: text(t.here) }
+    }
+}
+
 /// A branch that has to go.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct DoomedBranch {

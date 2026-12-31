@@ -13,7 +13,7 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use super::mount::{self, Spot};
 use super::wire::{pack, receive, send, unpack, version, LookPack, Nudge, Opened, Reply, Say};
-use crate::api::types::{DeletedInfo, Problem, ProblemKind, RepoState, Sought, TreeInfo};
+use crate::api::types::{AbsorbedInfo, DeletedInfo, Problem, ProblemKind, RepoState, Sought, TreeInfo};
 use crate::git::history::{History, Known};
 use crate::git::{ops, trees, Fault, FaultKind};
 
@@ -593,6 +593,10 @@ impl Seen {
         if let Ok(words) = self.link.ask::<Vec<(Vec<u8>, _)>>(self.session, "words", &(self.number, start, count)) {
             self.history.learn(words.into_iter().filter_map(|(id, w)| Some((gix::ObjectId::try_from(id.as_slice()).ok()?, w))));
         }
+    }
+
+    pub fn taken(&self) -> Result<AbsorbedInfo, Problem> {
+        self.link.ask(self.session, "taken", &self.number)
     }
 
     pub fn search(&self, sought: Sought, finder: bool) -> Result<Vec<u32>, Problem> {

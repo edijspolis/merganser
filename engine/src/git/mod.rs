@@ -34,6 +34,7 @@ pub mod stashes;
 pub mod status;
 pub mod tags;
 pub mod tidy;
+pub mod taken;
 pub mod told;
 pub mod trees;
 pub mod words;

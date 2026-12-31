@@ -13,8 +13,9 @@ use super::cli::{self, look};
 use super::fault::unreadable;
 use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
 use super::history::{History, Known, Mark, MarkKind, Touched};
-use super::{away, remotes, trees};
 use super::stashes::{self, Stash};
+use super::taken::{self, Taken};
+use super::{away, remotes, trees};
 use super::{Fault, FaultKind, Outcome};
 
 /// With more branches than this, only the most recently used ones get a line.
@@ -96,6 +97,8 @@ pub enum Doing {
 
 pub struct Snapshot {
     pub head: Head,
+    /// Where the main branch ends, here or on the server, whichever is further.
+    pub main: Option<u32>,
     pub branches: Vec<Branch>,
     pub remote: Option<String>,
     /// All servers it knows.
@@ -123,6 +126,14 @@ struct Tip {
     remote: bool,
     id: ObjectId,
     time: i64,
+}
+
+impl Snapshot {
+    /// The branches whose work came into the main one or yours without git knowing. This may take a while the first time.
+    pub fn taken(&self) -> Outcome<Taken> {
+        let tips: Vec<u32> = self.branches.iter().filter(|b| !b.main && !(b.merged && b.fresh == 0)).filter_map(|b| b.row).collect();
+        taken::find(&self.history, &tips, self.main)
+    }
 }
 
 impl Repo {
@@ -429,7 +440,7 @@ impl Repo {
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
         let old = hidden.iter().filter(|t| !t.remote && !away(t)).count() as u32;
-        Ok(Snapshot { head, branches, remote, remotes, loose, doing: doing(&repo), parts: super::parts::any(self), big: super::big::any(self), shallow: !shallow.is_empty(), stashes: stashes::list(self, &repo), hidden: old, tags: tags.len() as u32, history })
+        Ok(Snapshot { head, main: anchors.main, branches, remote, remotes, loose, doing: doing(&repo), parts: super::parts::any(self), big: super::big::any(self), shallow: !shallow.is_empty(), stashes: stashes::list(self, &repo), hidden: old, tags: tags.len() as u32, history })
     }
 
     /// The commits that were amended on a branch, as they were before, and where it was right before each rebase.

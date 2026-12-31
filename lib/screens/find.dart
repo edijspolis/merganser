@@ -164,7 +164,7 @@ class _FindState extends State<_Find> {
         for (final b in others) _Item('Merge ${shortName(b)} into ${d.hereName}', b.remoteOnly ? b.name : 'Branch', () => d.merge(b)),
         if (words.isNotEmpty && !d.merging)
           for (final b in others)
-            if (b.fresh > 0 || b.hidden) ...[
+            if (!d.isHere(b)) ...[
               _Item('Merge ${shortName(b)} into ${d.hereName} as one commit', b.remoteOnly ? b.name : 'Branch', () => shell.askSquash(b), also: 'squash'),
               _Item('Merge ${shortName(b)} into ${d.hereName} with a merge commit', b.remoteOnly ? b.name : 'Branch', () => d.merge(b, apart: true), also: 'no fast-forward ff'),
             ],

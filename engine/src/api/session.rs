@@ -140,6 +140,15 @@ impl Look {
         Ok(self.history.search_while(&sought.into(), || count.load(Ordering::Relaxed) == turn)?)
     }
 
+    /// The newest commits of branches whose work came into the main branch, or into yours, without git knowing: as one
+    /// commit, or by a rebase. The first time takes longer in a long history.
+    pub fn taken(&self) -> Result<AbsorbedInfo, Problem> {
+        match &self.from {
+            From::Server(seen) => seen.taken(),
+            From::Here(snapshot) => Ok(snapshot.taken()?.into()),
+        }
+    }
+
     pub(crate) fn history(&self) -> &History {
         &self.history
     }

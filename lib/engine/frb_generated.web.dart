@@ -141,6 +141,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AbsorbedInfo dco_decode_absorbed_info(dynamic raw);
+
+  @protected
   BareCommit dco_decode_bare_commit(dynamic raw);
 
   @protected
@@ -765,6 +768,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
+
+  @protected
+  AbsorbedInfo sse_decode_absorbed_info(SseDeserializer deserializer);
 
   @protected
   BareCommit sse_decode_bare_commit(SseDeserializer deserializer);
@@ -1419,6 +1425,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_absorbed_info(AbsorbedInfo self, SseSerializer serializer);
 
   @protected
   void sse_encode_bare_commit(BareCommit self, SseSerializer serializer);

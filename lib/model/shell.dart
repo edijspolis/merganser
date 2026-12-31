@@ -513,7 +513,7 @@ class Shell extends ChangeNotifier {
         title: 'Merge $name as one commit',
         note:
             'Puts ${words.length < 2 ? 'everything $name changed' : 'what ${plural(words.length, 'commit')} of $name changed'} into a single new commit on $here. '
-            '$name stays as it is, and git won\'t know that it is merged.',
+            '$name stays as it is. Git itself won\'t know that it is merged, but Merganser does.',
         fields: [('Title', title), ('Description, if you like', body)],
         long: true,
         button: 'Merge',
@@ -1187,7 +1187,11 @@ class Shell extends ChangeNotifier {
       Question(
         title: 'Delete ${b.name}?',
         note: [
-          if (!b.hidden) b.fresh > 0 ? '${plural(b.fresh, 'commit')} in it ${b.fresh == 1 ? 'isn\'t' : 'aren\'t'} in ${d.hereName}.' : 'Everything in it is in ${d.hereName} already.',
+          if (!b.hidden)
+            if (d.isTaken(b))
+              'What it changed is in ${d.hereName} already, in other commits.'
+            else
+              b.fresh > 0 ? '${plural(b.fresh, 'commit')} in it ${b.fresh == 1 ? 'isn\'t' : 'aren\'t'} in ${d.hereName}.' : 'Everything in it is in ${d.hereName} already.',
           if (b.behind > 0) '$server has ${plural(b.behind, 'commit')} that yours lacks.',
           if (b.remoteOnly) 'It goes away for everyone who uses this server.',
           'You can undo this right after.',
@@ -1258,12 +1262,17 @@ class Shell extends ChangeNotifier {
       for (final b in all)
         if (b.server != null && b.behind == 0) b.server!,
     ];
+    final taken = [
+      for (final b in all)
+        if (!b.merged) b.name,
+    ];
     String some(List<String> names) => [...names.take(12), if (names.length > 12) '${names.length - 12} more'].join(', ');
     ask?.call(
       Question(
         title: 'Clean up ${plural(all.length, 'branch')}?',
         note: [
           'Everything in ${all.length == 1 ? 'it' : 'them'} is in $main already: ${some([for (final b in all) b.name])}.',
+          if (taken.isNotEmpty) '${some(taken)} came in as other commits, squashed into one or rebased.',
           if (there.isNotEmpty) 'The server still has ${some(there)}.',
           'You can undo this right after.',
         ].join('\n\n'),

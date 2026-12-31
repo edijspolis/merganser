@@ -32,7 +32,7 @@ String branchNote(BranchInfo b, Desk desk) {
   if (b.here) return b.upstream != null ? 'in sync' : (desk.state.remote == null ? '' : 'not published');
   if (desk.settling) return '';
   if (b.hidden) return 'old';
-  return b.fresh > 0 ? '${grouped(b.fresh)} new' : 'merged';
+  return desk.isHere(b) ? 'merged' : '${grouped(b.fresh)} new';
 }
 
 /// Everything that can be done to a branch.
@@ -61,12 +61,14 @@ List<MenuEntry> branchMenu(BuildContext context, Shell shell, Desk desk, BranchI
         'Merge into $here',
         note: b.hidden
             ? 'Brings in what $here lacks'
+            : desk.isTaken(b)
+            ? 'What it changed is in $here already'
             : b.fresh > 0
             ? 'Brings in ${plural(b.fresh, 'commit')}'
             : 'Nothing new to bring in',
         onTap: () => desk.merge(b),
       ),
-      if (b.fresh > 0 || b.hidden)
+      if (!desk.isHere(b))
         MenuEntry.ways('Merge another way', note: 'As one commit, for example', [
           MenuEntry('Merge as one commit', note: 'Everything $name changed, in a single new commit on $here', onTap: () => shell.askSquash(b)),
           MenuEntry('Merge with a merge commit', note: 'Even when $here could just move forward to $name', onTap: () => desk.merge(b, apart: true)),
@@ -118,6 +120,8 @@ List<MenuEntry> branchMenu(BuildContext context, Shell shell, Desk desk, BranchI
         b.remoteOnly ? 'Delete ${b.name}' : 'Delete $name',
         note: b.hidden
             ? 'You can undo this'
+            : desk.isTaken(b)
+            ? 'What it changed is in $here already. You can undo this.'
             : b.fresh > 0
             ? '${plural(b.fresh, 'commit')} ${b.fresh == 1 ? 'isn\'t' : 'aren\'t'} in $here. You can undo this.'
             : 'Everything in it is in $here already',

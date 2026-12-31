@@ -43,6 +43,17 @@ pub fn kept(repo: &Repo, path: &str) -> bool {
     any(repo) && cli::run(look(&repo.root).args(["check-attr", "-z", "filter", "--", path]), None).is_ok_and(|r| r.out.split(|b| *b == 0).nth(2) == Some(b"lfs"))
 }
 
+/// Those of these files that belong to them.
+pub fn kept_of(repo: &Repo, paths: &[&str]) -> HashSet<String> {
+    if paths.is_empty() || !any(repo) {
+        return HashSet::new();
+    }
+    let ran = cli::run(look(&repo.root).args(["check-attr", "-z", "--stdin", "filter"]), Some(paths.join("\0").as_bytes()));
+    let out = ran.map(|r| r.out).unwrap_or_default();
+    let fields: Vec<_> = out.split(|b| *b == 0).collect();
+    fields.chunks_exact(3).filter(|f| f[2] == b"lfs").map(|f| f[0].to_str_lossy().into_owned()).collect()
+}
+
 /// Where the big files are on this computer.
 fn store(lib: &gix::Repository) -> PathBuf {
     let set = lib.config_snapshot().string("lfs.storage").map(|s| s.to_str_lossy().into_owned());
