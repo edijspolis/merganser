@@ -141,7 +141,7 @@ fn sees_what_goes_on_in_other_folders() {
     assert_eq!(at_work(&b.repo).unwrap(), []);
     b.git(&["stash", "-u", "-q"]);
     // inside this one, where Claude puts them
-    let path = b.repo.root.join(".claude/worktrees/fix").to_str().unwrap().to_string();
+    let path = b.repo.root.join(".claude/worktrees/fix").to_str().unwrap().replace('\\', "/");
     b.git(&["worktree", "add", "-q", "-b", "claude/fix", &path]);
     let there = open(&path);
     let since = b.look().head.id;
