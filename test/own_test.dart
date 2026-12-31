@@ -124,6 +124,9 @@ void main() {
     // this one asks first
     await lab.tap(lab.branch('offline-tables'));
     await lab.shot('own-menu');
+    // the menu may be longer than the window
+    await t.ensureVisible(find.text('Deploy it'));
+    await lab.rest();
     await lab.tap('Deploy it');
     expect(lab.started.length, 1);
     expect(find.textContaining('deploy offline-tables '), findsOneWidget);

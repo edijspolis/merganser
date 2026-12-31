@@ -594,6 +594,8 @@ fn clones_there() {
     assert!(Path::new(&to).join(".git").exists() && work.server().is_none());
 }
 
+// elsewhere it would wait forever, as it can't break the connection without /proc
+#[cfg_attr(not(target_os = "linux"), ignore = "needs /proc")]
 #[test]
 fn stops_a_clone_there() {
     let far = Far::sample();

@@ -40,7 +40,7 @@ pub struct Status {
 
 /// More files than this, or names longer than this together, are looked for among all the others.
 const MOST_NAMED: usize = 100;
-const LONGEST_NAMED: usize = 16_000;
+pub(super) const LONGEST_NAMED: usize = 16_000;
 
 pub fn read(repo: &Repo) -> Outcome<Status> {
     // files that only look changed are read each time, until git may write down that they aren't; once will do

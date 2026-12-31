@@ -63,10 +63,22 @@ pub fn since(repo: &Repo, base: &str, files: &[FileSum]) -> Outcome<Vec<u8>> {
         c.env("GIT_INDEX_FILE", &index).args(["--literal-pathspecs", "add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul"]);
         cli::done(&mut c, Some(&new))?;
     }
-    let mut c = look(&repo.root);
-    c.env("GIT_INDEX_FILE", &index).args(["--literal-pathspecs", "diff"]).args(PLAIN).args(["-M", base, "--"]);
-    c.args(files.iter().flat_map(|f| f.old_path.iter().chain([&f.path])));
-    Ok(cli::done(&mut c, None)?.out)
+    // a command can't take any number of names, and on Windows the least. Both names of a renamed file stay together
+    let (mut out, mut left) = (Vec::new(), files);
+    while !left.is_empty() {
+        let mut length = 0;
+        let fit = left.iter().take_while(|f| {
+            length += f.path.len() + 1 + f.old_path.as_ref().map_or(0, |o| o.len() + 1);
+            length <= status::LONGEST_NAMED
+        });
+        let (some, rest) = left.split_at(fit.count().max(1));
+        let mut c = look(&repo.root);
+        c.env("GIT_INDEX_FILE", &index).args(["--literal-pathspecs", "diff"]).args(PLAIN).args(["-M", base, "--"]);
+        c.args(some.iter().flat_map(|f| f.old_path.iter().chain([&f.path])));
+        out.extend(cli::done(&mut c, None)?.out);
+        left = rest;
+    }
+    Ok(out)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

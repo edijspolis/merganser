@@ -287,6 +287,33 @@ fn brings_work_over() {
 }
 
 #[test]
+fn brings_more_files_than_one_command_can_name() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    b.git(&["stash", "-u", "-q"]);
+    let name = |what: &str, n: usize| format!("a folder with quite a long name/and one in it/{what} {n:04}.txt");
+    let text = |n: usize| (0..9).map(|l| format!("line {l} of {n}\n")).collect::<String>();
+    for n in 0..200 {
+        b.write(&name("moves", n), text(n));
+        b.write(&name("goes", n), format!("{n}\n"));
+    }
+    b.save("Before");
+    let path = add(&b.repo, Start::New("x"), "../x").unwrap();
+    let there = open(&path);
+    for n in 0..200 {
+        there.git(&["mv", &name("moves", n), &name("moved", n)]);
+        std::fs::remove_file(there.repo.root.join(name("goes", n))).unwrap();
+        there.write(&name("new", n), format!("new {n}\n"));
+    }
+    let (n, undo) = bring(&b.repo, &path).unwrap();
+    assert_eq!((n, review(&b.repo, &path).unwrap().missing), (600, 0));
+    assert_eq!(b.text(&name("moved", 199)), text(199));
+    assert!(!b.repo.root.join(name("moves", 0)).exists() && !b.repo.root.join(name("goes", 199)).exists());
+    ops::undo(&b.repo, &undo, &Stop::default()).unwrap();
+    assert_eq!(b.git(&["status", "--porcelain"]), "");
+}
+
+#[test]
 fn does_not_copy_over_your_own_changes() {
     let lab = Lab::new();
     let b = lab.sample();
