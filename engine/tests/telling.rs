@@ -127,6 +127,23 @@ fn takes_no_name_for_a_command() {
     assert_eq!(code, Some(0));
 }
 
+/// One that works in a console can be seen and typed into, also when a script starts it.
+#[cfg(windows)]
+#[test]
+fn gives_a_console_program_a_window() {
+    let lab = Lab::new();
+    std::fs::write(lab.path("tell.ps1"), "\"$([Console]::IsInputRedirected) $([Console]::IsOutputRedirected) $([Console]::WindowHeight -gt 0)\" | Set-Content $args[0]\r\n").unwrap();
+    std::fs::write(lab.path("tell.cmd"), "@powershell -NoProfile -ExecutionPolicy Bypass -File tell.ps1 %*\r\n").unwrap();
+    let script = lab.path("tell.cmd").to_string_lossy().into_owned();
+    let direct = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tell.ps1", "direct"].map(String::from).to_vec();
+    for (command, to) in [(direct, "direct"), (vec![script, "script".into()], "script")] {
+        let r = Running::start(command, lab.path("").to_string_lossy().into_owned()).unwrap();
+        let code = (0..3000).find_map(|_| r.ended().or_else(|| { std::thread::sleep(std::time::Duration::from_millis(10)); None }));
+        assert_eq!(code, Some(0), "{to}");
+        assert_eq!(std::fs::read_to_string(lab.path(to)).unwrap().trim(), "False False True", "{to}");
+    }
+}
+
 /// Waits for the end of an errand.
 fn over(e: &Errand) -> i32 {
     for _ in 0..500 {

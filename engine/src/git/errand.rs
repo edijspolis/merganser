@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -112,6 +112,35 @@ impl Errand {
             self.stop.stop();
         }
     }
+}
+
+/// Starts a program that people use by itself, such as an editor. Windows gives one that works in a console a window of
+/// its own. A script gets none, but what it starts does, or each start of an editor would come with an empty window.
+pub fn on_its_own(c: &mut Command) -> io::Result<Child> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+        use windows_sys::Win32::System::Threading::{CREATE_NEW_CONSOLE, DETACHED_PROCESS};
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let script = Path::new(c.get_program()).extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+        std::os::windows::process::CommandExt::creation_flags(c, if script { DETACHED_PROCESS } else { CREATE_NEW_CONSOLE });
+        // it only reads from its window and writes to it when it isn't given what the app itself has, as from a terminal
+        // SAFETY: these only read and set which handles the process has, and they are put back
+        let own = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|which| unsafe {
+            let had = GetStdHandle(which);
+            SetStdHandle(which, std::ptr::null_mut());
+            (which, had)
+        });
+        let child = c.spawn();
+        for (which, had) in own {
+            // SAFETY: as above
+            unsafe { SetStdHandle(which, had) };
+        }
+        child
+    }
+    #[cfg(not(windows))]
+    c.spawn()
 }
 
 /// Where a program is. One with a folder in its name is looked for from the repository, and any other never is.

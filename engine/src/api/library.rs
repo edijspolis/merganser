@@ -147,9 +147,11 @@ pub fn ask_program(command: Vec<String>) -> Option<String> {
 pub struct Running(Mutex<Child>);
 
 impl Running {
-    /// What it prints goes where the app's own words go.
+    /// What it prints goes where the app's own words go. On Windows, one that works in a console gets a window for it.
     pub fn start(command: Vec<String>, folder: String) -> Result<Running, Problem> {
-        let child = program(&command, Path::new(&folder)).current_dir(&folder).stdin(Stdio::null()).spawn();
+        let mut c = program(&command, Path::new(&folder));
+        c.current_dir(&folder);
+        let child = if cfg!(windows) { errand::on_its_own(&mut c) } else { c.stdin(Stdio::null()).spawn() };
         Ok(Running(Mutex::new(child.map_err(|e| unstarted(&command, &e))?)))
     }
 

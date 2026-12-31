@@ -31,9 +31,9 @@ class Opener {
     final [name, ...rest] = command;
     final program = Platform.isWindows ? await _whereabouts(name, folder) : name;
     if (program == null) throw ProcessException(name, rest, 'It isn\'t on this computer.');
-    if (Platform.isWindows && RegExp(r'\.(cmd|bat)$', caseSensitive: false).hasMatch(program)) {
-      // the engine knows how to hand names to a script so that none of them turns into a command
-      await Errand.start(command: [program, ...rest], folder: folder, names: const {});
+    if (Platform.isWindows) {
+      // the engine gives it a window if it works in a console, and hands names to a script so that none turns into a command
+      await Running.start(command: [program, ...rest], folder: folder);
       return;
     }
     await Process.start(program, rest, workingDirectory: folder, mode: ProcessStartMode.detached);
@@ -232,8 +232,8 @@ class Opener {
   static List<String> terminalWords(Program p, String folder) => switch (p.command) {
     // it is started there, and would take what comes after a `;` in the name for a command
     ['wt', '-d'] => ['wt', '-d', '.'],
-    // `start` would look in the folder first
-    ['cmd', '/c', 'start', 'cmd'] => ['cmd', '/c', 'start', Platform.environment['COMSPEC'] ?? r'C:\Windows\System32\cmd.exe'],
+    // it gets a window without `start`, which would look in the folder first
+    ['cmd', '/c', 'start', 'cmd'] => [Platform.environment['COMSPEC'] ?? r'C:\Windows\System32\cmd.exe'],
     _ => [...p.command, if (p.takesFolder) folder],
   };
 
