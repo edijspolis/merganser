@@ -52,6 +52,11 @@ pub fn tidy(path: &Path) -> PathBuf {
     out
 }
 
+/// The path of a folder the way git lists it, which on Windows is with slashes. The list is searched for it.
+fn as_listed(path: &str) -> String {
+    if cfg!(windows) { path.replace('\\', "/") } else { path.into() }
+}
+
 /// How to get from one folder to a path.
 pub fn between(from: &Path, to: &Path) -> PathBuf {
     let same = from.components().zip(to.components()).take_while(|(a, b)| a == b).count();
@@ -65,7 +70,7 @@ pub fn elsewhere(repo: &Repo) -> HashMap<String, String> {
     let mut all = HashMap::new();
     if repo.git_dir != repo.common_dir && repo.common_dir.ends_with(".git") {
         if let (Some(branch), Some(root)) = (on(&repo.common_dir), repo.common_dir.parent()) {
-            all.insert(branch, root.to_string_lossy().into_owned());
+            all.insert(branch, as_listed(&root.to_string_lossy()));
         }
     }
     for dir in std::fs::read_dir(repo.common_dir.join("worktrees")).into_iter().flatten().flatten().map(|e| e.path()) {
@@ -74,7 +79,7 @@ pub fn elsewhere(repo: &Repo) -> HashMap<String, String> {
         }
         let Ok(file) = std::fs::read_to_string(dir.join("gitdir")) else { continue };
         if let (Some(branch), Some(root)) = (on(&dir), tidy(&dir.join(file.trim())).parent()) {
-            all.insert(branch, root.to_string_lossy().into_owned());
+            all.insert(branch, as_listed(&root.to_string_lossy()));
         }
     }
     all
@@ -414,7 +419,7 @@ pub fn add(repo: &Repo, start: Start, path: &str) -> Outcome<String> {
         }
     }
     cli::done(&mut c, None)?;
-    Ok(to.into())
+    Ok(as_listed(to))
 }
 
 /// Removes a folder. Changes in it are stashed first, or lost, or else they keep it from going.
