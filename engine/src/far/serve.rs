@@ -118,6 +118,8 @@ fn around(row: Option<u32>, ids: &[ObjectId]) -> impl Iterator<Item = ObjectId> 
 #[derive(Default)]
 struct Server {
     desks: Mutex<HashMap<u32, Arc<Desk>>>,
+    /// What ends each clone. They are numbered along with the sessions.
+    clones: Mutex<HashMap<u32, Arc<cli::Stop>>>,
     count: AtomicU32,
     /// How many questions are being worked on.
     busy: Mutex<usize>,
@@ -164,6 +166,9 @@ pub fn main() {
                 }
             }
             Say::Nudge { session, how } => {
+                if let (Nudge::Stop, Some(stop)) = (how, locked(&server.clones).get(&session)) {
+                    stop.stop();
+                }
                 let desk = locked(&server.desks).get(&session).cloned();
                 let Some(desk) = desk else { continue };
                 match how {
@@ -190,6 +195,8 @@ impl Server {
             desk.session.stop_fetching_quietly();
             desk.session.stop_reading();
         }
+        // nobody would know of a clone, and git clears away what it has of it
+        locked(&self.clones).values().for_each(|s| s.stop());
         let busy = locked(&self.busy);
         let _ = self.idle.wait_timeout_while(busy, FINISH, |n| *n > 0);
         std::process::exit(0);
@@ -215,6 +222,26 @@ impl Server {
                 let desk = Desk { session, looks: Mutex::default(), count: AtomicU32::new(0), sent: Mutex::default(), told: Mutex::default() };
                 locked(&self.desks).insert(number, Arc::new(desk));
                 pack(&Opened { session: number, up: up(path, &root) })
+            }
+            // on its own, so that the app can stop the clone and hear how far it is from the start
+            "new_clone" => {
+                let number = self.count.fetch_add(1, Ordering::Relaxed) + 1;
+                locked(&self.clones).insert(number, Arc::default());
+                pack(&number)
+            }
+            "clone" => {
+                let (number, url, recent): (u32, String, bool) = unpack(&args)?;
+                let stop = locked(&self.clones).get(&number).cloned().ok_or_else(gone)?;
+                let mut last = 0;
+                let done = ops::clone(&url, path, recent, &stop, |p| {
+                    let done = (p * 1000.0) as u32;
+                    if done != last {
+                        last = done;
+                        let _ = out.send(Reply::Progress { session: number, done });
+                    }
+                });
+                locked(&self.clones).remove(&number);
+                pack(&done?.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
             }
             "peek" => pack(&RepoPeek::from(library::peek(path)?)),
             "trust" => pack(&Repo::trust(path)?),

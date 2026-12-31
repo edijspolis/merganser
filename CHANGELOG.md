@@ -13,8 +13,13 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 - Your own commands in the menus of commits, branches and files, such as running the tests or a deploy script. Add them in Settings, and see what they print.
 - Merganser asks before it closes when lines that you wrote in a merge would be lost, or when one of your commands still runs.
 - Right-click a file of a commit: its history, blame, all of it as it was then, save a copy, open it, copy its path.
+- History of lines: pick some by their numbers in Blame, and see every commit that changed them, and only what it did to them.
 - Links in commit messages can be clicked, and so can numbers of issues and pull requests such as #12.
 - Filter the list of repositories (Ctrl+F) once you have six or more.
+- Long histories are read about ten times faster from the second time on. Merganser has git write its own index (`git commit-graph`) in the background.
+- Filtering by file is instant after the first time, and blame is up to three times faster in long histories.
+- Folders on a server: Merganser asks whether git should run there before it opens the first one or clones into one, so you no longer wait for the slow way first.
+- Clones into a folder on a server run on that server when git does.
 - What you pick in a menu now also works when another program switched the branch while the menu was open.
 
 ## 1.9.0

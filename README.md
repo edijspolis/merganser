@@ -105,6 +105,8 @@ Click a line to open it.
 - **Compare** any two branches, tags or commits: which commits only one of them has, and which files differ. It is in the menu
   of a branch or tag, under More on every commit, and in Ctrl+K. Or select a commit and click another one while holding Ctrl.
 - **A single file**: the commits that changed it, also under its earlier names, and who last changed each line (blame).
+- **Some lines**: click or drag over the line numbers in Blame, or Shift-click for more, and see every commit that changed those lines and
+  what it did to them.
   Open it from a file in History or Changes, or find any file with Ctrl+K. Right-click a file of a commit for this, and to save it as it was.
 - **Links** in commit messages open in your browser, and so do numbers such as `#12` when the repository is on GitHub or GitLab.
 - **Filter the commits** (Ctrl+F) by words, author, date and file, such as `author:mara since:2026-12-01 file:src/alerts`. The button in the
@@ -206,9 +208,10 @@ Click a line to open it.
 - **Fetching by itself**: every ten minutes, or as often as you like, Merganser asks the servers of the repository on screen what
   is new. It never asks for a password then, and waits while you talk to a server yourself. As with any program that does
   this, name the commit you expect when you use `git push --force-with-lease` in a terminal.
-- **Folders on a server** (only in Merganser for Linux): when a folder is mounted over SSH (sshfs), git can run on that server instead of reading every
-  file over the network. Merganser asks first, then puts a small program into `.cache/merganser` there and talks to it over
-  one SSH connection, with your key. Settings switches it off again, which deletes the program.
+- **Folders on a server** (only in Merganser for Linux): when a folder is mounted over SSH (sshfs), git can run on that server
+  instead of reading every file over the network. Merganser asks when you open the first folder of a server or clone into
+  one, before it reads or writes anything there. Clones then run there, too, with the SSH keys of that server. After a yes, it puts a small program into `.cache/merganser` there and talks to it over one SSH connection, with
+  your key. Settings switches it off again, which deletes the program.
 
 </details>
 
@@ -357,6 +360,8 @@ The screens are Flutter (`lib/`). The engine is Rust (`engine/`), and the two ta
 
 - **Reading** goes through [gitoxide](https://github.com/GitoxideLabs/gitoxide), in the same process. From starting the
   program to a readable history takes 0.4 seconds with 92,000 commits, and 1 second until all of them are read.
+  From then on that takes 0.1 seconds, as Merganser has git write its index of the history (`git commit-graph`) when 5,000 commits or
+  more aren't in it. To prevent that, set `gc.writeCommitGraph` to `false`.
 - **Changing** anything runs the `git` that is installed. Your hooks, signing, credentials and settings work as they
   do in a terminal, and nothing here writes to a repository in its own way. When a server wants a username and password
   that git doesn't have, the app asks for them, keeps them in memory, and gives them to git for that server only. Git

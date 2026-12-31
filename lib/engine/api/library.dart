@@ -120,6 +120,9 @@ abstract class Cloning implements RustOpaqueInterface {
     required bool recent,
   });
 
+  /// The server it runs on, if it isn't this computer.
+  String? server();
+
   void stop();
 }
 

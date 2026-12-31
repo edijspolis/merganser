@@ -543,3 +543,76 @@ fn hides_branches_there() {
     s.hide_branches(vec!["refs/heads/offline-tables".into()], false).unwrap();
     assert_eq!(all(&s, 0), before);
 }
+
+#[test]
+fn clones_there() {
+    let far = Far::sample();
+    let config = far.lab.path("server/home/gitconfig");
+    // only the server knows what this address stands for
+    let more = format!("[url \"file://{}/\"]\n\tinsteadOf = https://hub.test/\n", far.there("").display());
+    std::fs::write(&config, std::fs::read_to_string(&config).unwrap() + &more).unwrap();
+    let parent = far.here("in").to_string_lossy().into_owned();
+    let work = Cloning::new();
+    let to = work.run("https://hub.test/tidewatch-server.git".into(), parent.clone(), false).unwrap();
+    assert_eq!((to, work.progress() > 0.5, work.server().as_deref()), (format!("{parent}/tidewatch-server"), true, Some("far.test")));
+    assert!(far.there("in/tidewatch-server/.git").exists() && !far.here("in/tidewatch-server").exists());
+    assert!(!all(&far.open("in/tidewatch-server"), 0).is_empty());
+    let recent = Cloning::new().run("https://hub.test/tidewatch-server.git".into(), far.here("some").to_string_lossy().into_owned(), true).unwrap();
+    assert!(recent.ends_with("some/tidewatch-server"));
+
+    // what is wrong comes back, with who asks for a password
+    let again = Cloning::new().run("https://hub.test/tidewatch-server.git".into(), parent.clone(), false).unwrap_err();
+    assert!(again.message.contains("already"), "{}", again.message);
+    let (address, heard) = closed_door();
+    let clone = || Cloning::new().run(format!("{address}/x.git"), parent.clone(), false).unwrap_err().ask.unwrap();
+    assert!(!clone().wrong);
+    sign_in(address.clone(), "ann".into(), "secret".into(), false).unwrap();
+    assert!(clone().wrong && heard.lock().unwrap().len() == 1);
+
+    // a folder of this computer is cloned from here
+    let own = far.lab.empty("own");
+    own.write("a", "1");
+    own.save("One");
+    let work = Cloning::new();
+    let to = work.run(far.lab.path("own").to_string_lossy().into_owned(), parent, false).unwrap();
+    assert!(Path::new(&to).join(".git").exists() && work.server().is_none());
+}
+
+#[test]
+fn stops_a_clone_there() {
+    let far = Far::sample();
+    // a server that never says anything
+    let quiet = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/x.git", quiet.local_addr().unwrap());
+    let parent = far.here("in").to_string_lossy().into_owned();
+    let work = Cloning::new();
+    std::thread::scope(|t| {
+        let run = t.spawn(|| work.run(address.clone(), parent.clone(), false));
+        let _held = quiet.accept().unwrap();
+        work.stop();
+        assert!(matches!(run.join().unwrap().unwrap_err().kind, ProblemKind::Stopped));
+    });
+    assert!(!far.there("in/x").exists());
+    // nobody waits forever when the connection breaks
+    let work = Cloning::new();
+    std::thread::scope(|t| {
+        let run = t.spawn(|| work.run(address.clone(), parent.clone(), false));
+        let _held = quiet.accept().unwrap();
+        far.cut();
+        assert!(matches!(run.join().unwrap().unwrap_err().kind, ProblemKind::Offline));
+    });
+
+    // when the app goes away, the clone does, too
+    let dir = far.there("late");
+    let mut server = Command::new(env!("CARGO_BIN_EXE_merganser-server")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let (mut to, mut from) = (server.stdin.take().unwrap(), server.stdout.take().unwrap());
+    let mut ask = |what: &str, args| send(&mut to, &Say::Ask { ticket: 1, session: 0, what: what.into(), args: pack(&(&dir, args)).unwrap() }).unwrap();
+    ask("new_clone", pack(&()).unwrap());
+    assert!(matches!(receive(&mut from).unwrap(), Reply::Hello(_)));
+    let Reply::Answer { result: Ok(number), .. } = receive(&mut from).unwrap() else { panic!("it gets a number") };
+    ask("clone", pack(&(unpack::<u32>(&number).unwrap(), &address, false)).unwrap());
+    let _held = quiet.accept().unwrap();
+    drop((to, from));
+    until("the server to end", || server.try_wait().unwrap().is_some());
+    assert!(!dir.join("x").exists());
+}

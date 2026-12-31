@@ -30,9 +30,11 @@ fn main() {
     let t = Instant::now();
     let found = all.history.search("fix scroll").unwrap().len();
     time(&format!("search, {found} found"), t);
-    let t = Instant::now();
-    let found = all.history.search_while(&Sought { file: "scroll_view".into(), ..Sought::default() }, || true).unwrap().len();
-    time(&format!("a file, {found} found"), t);
+    for file in ["scroll_view", "scroll_view.d", "widgets/*.dart"] {
+        let t = Instant::now();
+        let found = all.history.search_while(&Sought { file: file.into(), ..Sought::default() }, || true).unwrap().len();
+        time(&format!("{file}, {found} found"), t);
+    }
     let git = repo.gix().unwrap();
     let t = Instant::now();
     let d = diff::detail(&git, None, g.ids[0]).unwrap();

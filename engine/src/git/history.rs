@@ -2,15 +2,17 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use gix::bstr::{BStr, BString, ByteSlice};
+use gix::objs::tree::EntryMode;
 use gix::objs::TreeRefIter;
 use gix::ObjectId;
 use serde::{Deserialize, Serialize};
 
 use super::fault::unreadable;
 use super::graph::{Bits, Graph};
+use super::repo::index_of;
 use super::signs::{self, SignKind};
 use super::{Fault, FaultKind, Outcome};
 
@@ -66,6 +68,45 @@ pub struct Words {
 /// The texts read so far. Commits never change, so one look can hand them on to the next.
 pub type Known = Arc<Mutex<HashMap<ObjectId, Arc<Words>>>>;
 
+/// The files each commit changed, as far as they are known. Finding that out is most of the work when someone filters
+/// by file, and commits never change, so the next letter they type is quick.
+#[derive(Default)]
+pub struct Touched(RwLock<Files>);
+
+#[derive(Default)]
+struct Files {
+    /// Every path once.
+    paths: Vec<Arc<BString>>,
+    numbers: HashMap<Arc<BString>, u32>,
+    of: HashMap<ObjectId, Box<[u32]>>,
+    /// About how much memory all of this takes.
+    size: usize,
+}
+
+/// Beyond so many bytes, nothing more is remembered.
+const ROOM: usize = 160 << 20;
+
+impl Files {
+    fn add(&mut self, id: ObjectId, files: HashSet<BString>) {
+        if self.size >= ROOM || self.of.contains_key(&id) {
+            return;
+        }
+        self.size += 64 + 4 * files.len();
+        let numbers = files.into_iter().map(|f| {
+            if let Some(n) = self.numbers.get(&f) {
+                return *n;
+            }
+            let (n, f) = (self.paths.len() as u32, Arc::new(f));
+            self.size += 100 + f.len();
+            self.paths.push(f.clone());
+            self.numbers.insert(f, n);
+            n
+        });
+        let numbers = numbers.collect();
+        self.of.insert(id, numbers);
+    }
+}
+
 pub struct History {
     pub graph: Graph,
     pub head_row: Option<u32>,
@@ -75,6 +116,7 @@ pub struct History {
     /// Where the commits are, unless that is another computer.
     disk: Option<Disk>,
     known: Known,
+    touched: Arc<Touched>,
 }
 
 struct Disk {
@@ -90,7 +132,12 @@ impl History {
             reader.object_cache_size_if_unset(2 * 1024 * 1024);
             Disk { shared, reader: Mutex::new(reader) }
         });
-        History { graph, head_row, you, marks, mine, disk, known }
+        History { graph, head_row, you, marks, mine, disk, known, touched: Arc::default() }
+    }
+
+    /// The same, with what an earlier look found out about files.
+    pub fn remembering(self, touched: Arc<Touched>) -> Self {
+        History { touched, ..self }
     }
 
     /// Everything but the texts as bytes, for another computer.
@@ -195,6 +242,13 @@ impl History {
         let (words, author) = (small(&sought.words), sought.author.to_lowercase());
         let author: Vec<&str> = author.split_whitespace().collect();
         let place = (!sought.file.trim().is_empty()).then(|| Place::new(&sought.file));
+        let index = place.as_ref().and_then(|_| index_of(&disk.shared.to_thread_local()));
+        // which of the known files are meant, and the commits that are known already
+        let known: Vec<Option<bool>> = place.as_ref().map_or_else(Vec::new, |p| {
+            let files = self.touched.0.read().unwrap_or_else(|e| e.into_inner());
+            let fits: Vec<bool> = files.paths.iter().map(|f| p.fits(f.as_bstr())).collect();
+            self.graph.ids.iter().map(|id| files.of.get(id).map(|all| all.iter().any(|n| fits[*n as usize]))).collect()
+        });
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
         // a few at a time for whoever is free, as some take much longer than others
         const BLOCK: usize = 256;
@@ -211,22 +265,35 @@ impl History {
                         let (mut out, mut state) = (Vec::new(), gix::diff::tree::State::default());
                         loop {
                             let from = next.fetch_add(BLOCK, Ordering::Relaxed);
+                            let mut news = Vec::new();
                             for row in from..(from + BLOCK).min(self.graph.len()) {
                                 if row % 64 == 0 && !wanted() {
+                                    self.keep(news);
                                     return Err(Fault::new(FaultKind::Stopped, "Stopped."));
                                 }
                                 let time = self.graph.times[row];
                                 if sought.since.is_some_and(|t| time < t) || sought.until.is_some_and(|t| time >= t) {
                                     continue;
                                 }
-                                let id = self.graph.ids[row];
+                                let (id, fits) = (self.graph.ids[row], known.get(row).copied().flatten());
+                                if fits == Some(false) {
+                                    continue;
+                                }
                                 if (!words.is_empty() || !author.is_empty()) && !self.says(&repo.find_commit(id).map_err(unreadable)?, &words, &author) {
                                     continue;
                                 }
-                                if place.as_ref().is_none_or(|p| p.changed_in(&repo, id, &mut state)) {
+                                let fits = fits.unwrap_or_else(|| {
+                                    let Some(place) = place.as_ref() else { return true };
+                                    let Some(files) = changed(&repo, index.as_ref(), id, &mut state) else { return false };
+                                    let fits = files.iter().any(|f| place.fits(f.as_bstr()));
+                                    news.push((id, files));
+                                    fits
+                                });
+                                if fits {
                                     out.push(row as u32);
                                 }
                             }
+                            self.keep(news);
                             if from + BLOCK >= self.graph.len() {
                                 return Ok(out);
                             }
@@ -239,6 +306,13 @@ impl History {
         .concat();
         found.sort_unstable();
         Ok(found)
+    }
+
+    fn keep(&self, news: Vec<(ObjectId, HashSet<BString>)>) {
+        if !news.is_empty() {
+            let mut files = self.touched.0.write().unwrap_or_else(|e| e.into_inner());
+            news.into_iter().for_each(|(id, all)| files.add(id, all));
+        }
     }
 
     /// Whether these words are in the message, the name or the hash of a commit, and these in who wrote it.
@@ -286,49 +360,81 @@ impl Place {
         let mut rest = path.as_str();
         self.0.iter().all(|p| rest.find(p.as_str()).map(|at| rest = &rest[at + p.len()..]).is_some())
     }
-
-    /// Whether a commit changed such a file. A merge only did when the file isn't as it was on any side.
-    fn changed_in(&self, repo: &gix::Repository, id: ObjectId, state: &mut gix::diff::tree::State) -> bool {
-        let mut look = || -> Option<bool> {
-            let commit = repo.find_commit(id).ok()?;
-            let now = commit.tree().ok()?;
-            let parents: Vec<_> = commit.parent_ids().map(|p| p.detach()).collect();
-            let mut left: Option<HashSet<BString>> = None;
-            for parent in parents.iter().map(Some).chain(parents.is_empty().then_some(None)) {
-                // in a clone without the older part, nobody knows what the last one changed
-                let before = match parent {
-                    Some(p) => repo.find_commit(*p).ok()?.tree().ok()?,
-                    None => repo.empty_tree(),
-                };
-                let mut seen = Changed { place: self, among: left.as_ref(), first: parents.len() < 2, found: HashSet::new(), path: BString::default(), waiting: VecDeque::new() };
-                match gix::diff::tree(TreeRefIter::from_bytes(&before.data, id.kind()), TreeRefIter::from_bytes(&now.data, id.kind()), &mut *state, &repo.objects, &mut seen) {
-                    Ok(()) | Err(gix::diff::tree::Error::Cancelled) => {}
-                    Err(_) => return None,
-                }
-                if seen.found.is_empty() {
-                    return Some(false);
-                }
-                left = Some(seen.found);
-            }
-            Some(true)
-        };
-        look().unwrap_or(false)
-    }
 }
 
-/// Collects the changed files that fit.
-struct Changed<'a> {
-    place: &'a Place,
-    /// Only these count, if given.
-    among: Option<&'a HashSet<BString>>,
-    /// One is enough.
-    first: bool,
+/// The files a commit changed. A merge only changed those that aren't as they were on any side.
+fn changed(repo: &gix::Repository, index: Option<&gix::commitgraph::Graph>, id: ObjectId, state: &mut gix::diff::tree::State) -> Option<HashSet<BString>> {
+    let known = index.and_then(|g| {
+        let commit = g.commit_by_id(id)?;
+        let parents = commit.iter_parents().map(|p| Some(g.commit_at(p.ok()?).root_tree_id().to_owned())).collect::<Option<Vec<_>>>()?;
+        Some((commit.root_tree_id().to_owned(), parents))
+    });
+    let tree_of = |id: ObjectId| Some(repo.find_commit(id).ok()?.tree_id().ok()?.detach());
+    let (now, parents) = match known {
+        Some(both) => both,
+        None => {
+            let commit = repo.find_commit(id).ok()?;
+            // in a clone without the older part, nobody knows what the last one changed
+            (commit.tree_id().ok()?.detach(), commit.parent_ids().map(|p| tree_of(p.detach())).collect::<Option<Vec<_>>>()?)
+        }
+    };
+    let mut found = HashSet::new();
+    if parents.len() > 1 {
+        differing(repo, Some(now), &parents.into_iter().map(Some).collect::<Vec<_>>(), &mut BString::default(), &mut found)?;
+        return Some(found);
+    }
+    let now = repo.find_tree(now).ok()?;
+    let before = parents.first().map_or_else(|| Some(repo.empty_tree()), |p| repo.find_tree(*p).ok())?;
+    let mut seen = Changed { found, path: BString::default(), waiting: VecDeque::new() };
+    gix::diff::tree(TreeRefIter::from_bytes(&before.data, id.kind()), TreeRefIter::from_bytes(&now.data, id.kind()), state, &repo.objects, &mut seen).ok()?;
+    Some(seen.found)
+}
+
+/// The files in a folder that aren't as they were on any side. A folder that is as it was on one of them has none, so
+/// nearly all of them can be passed over.
+fn differing(repo: &gix::Repository, now: Option<ObjectId>, sides: &[Option<ObjectId>], path: &mut BString, found: &mut HashSet<BString>) -> Option<()> {
+    type Entries = HashMap<BString, (EntryMode, ObjectId)>;
+    let read = |id: &Option<ObjectId>| -> Option<Entries> {
+        let Some(id) = id else { return Some(Entries::new()) };
+        let tree = repo.find_tree(*id).ok()?;
+        let all = tree.iter().map(|e| e.ok().map(|e| (e.filename().to_owned(), (e.mode(), e.object_id())))).collect();
+        all
+    };
+    let (now, sides) = (read(&now)?, sides.iter().map(read).collect::<Option<Vec<_>>>()?);
+    // what is gone has to have been on every side
+    let gone = sides[0].keys().filter(|n| !now.contains_key(*n));
+    for name in now.keys().chain(gone) {
+        let (here, there) = (now.get(name), sides.iter().map(|s| s.get(name)).collect::<Vec<_>>());
+        if there.contains(&here) {
+            continue;
+        }
+        let length = path.len();
+        if length > 0 {
+            path.push(b'/');
+        }
+        path.extend_from_slice(name);
+        let file = |e: Option<&(EntryMode, ObjectId)>| e.copied().filter(|e| !e.0.is_tree());
+        let folder = |e: Option<&(EntryMode, ObjectId)>| e.filter(|e| e.0.is_tree()).map(|e| e.1);
+        if there.iter().all(|e| file(*e) != file(here)) {
+            found.insert(path.clone());
+        }
+        let folders: Vec<_> = there.iter().map(|e| folder(*e)).collect();
+        if !folders.contains(&folder(here)) {
+            differing(repo, folder(here), &folders, path, found)?;
+        }
+        path.truncate(length);
+    }
+    Some(())
+}
+
+/// Collects the changed files.
+struct Changed {
     found: HashSet<BString>,
     path: BString,
     waiting: VecDeque<BString>,
 }
 
-impl gix::diff::tree::Visit for Changed<'_> {
+impl gix::diff::tree::Visit for Changed {
     fn pop_front_tracked_path_and_set_current(&mut self) {
         self.path = self.waiting.pop_front().unwrap_or_default();
     }
@@ -358,11 +464,8 @@ impl gix::diff::tree::Visit for Changed<'_> {
             Addition { entry_mode, .. } | Deletion { entry_mode, .. } => entry_mode.is_tree(),
             Modification { previous_entry_mode, entry_mode, .. } => entry_mode.is_tree() && previous_entry_mode.is_tree(),
         };
-        if !folder && self.among.is_none_or(|a| a.contains(&self.path)) && self.place.fits(self.path.as_bstr()) {
+        if !folder {
             self.found.insert(self.path.clone());
-            if self.first {
-                return std::ops::ControlFlow::Break(());
-            }
         }
         std::ops::ControlFlow::Continue(())
     }

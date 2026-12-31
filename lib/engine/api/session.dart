@@ -288,6 +288,16 @@ abstract class Session implements RustOpaqueInterface {
     required bool onlyHere,
   });
 
+  /// The commits that changed the lines from `first` to `last`, as they are counted in `from` or in the file as it is now.
+  Future<LineHistory> lineHistory({
+    required Look look,
+    required String path,
+    String? from,
+    required int first,
+    required int last,
+    required int most,
+  });
+
   /// Tells everyone that you're changing a file.
   Future<void> lockBig({required String path});
 
@@ -534,7 +544,7 @@ abstract class Session implements RustOpaqueInterface {
   /// Ends the search and goes back to where it began.
   Future<void> stopHunt({required bool stashFirst});
 
-  /// Ends what [`Session::file_history`] or [`Session::blame`] is doing.
+  /// Ends what [`Session::file_history`], [`Session::line_history`] or [`Session::blame`] is doing.
   Future<void> stopReading();
 
   Future<int> switchBranch({

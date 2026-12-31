@@ -10,7 +10,7 @@ use gix::ObjectId;
 use super::types::*;
 use crate::far::link::{self, Far, Seen, Snag};
 use crate::far::wire::Nudge;
-use crate::git::{away, been, big, bisect, branches, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, patch, remotes, repo::Repo, repo::Snapshot, rewrite, shelf, signs, stashes, status, tags, tidy, told, trees, Fault, FaultKind};
+use crate::git::{away, been, big, bisect, branches, chart, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, patch, remotes, repo::Repo, repo::Snapshot, rewrite, shelf, signs, stashes, status, tags, tidy, told, trees, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -238,6 +238,7 @@ impl Session {
         // what is on screen first: the newest commits, and those around the one you're on
         snapshot.history.read(0, 192);
         snapshot.history.read(snapshot.history.head_row.unwrap_or(0).saturating_sub(64), 192);
+        chart::tend(&self.repo);
         Ok(Look { history: snapshot.history.clone(), from: From::Here(snapshot), searches: Default::default() })
     }
 
@@ -293,6 +294,21 @@ impl Session {
         })
     }
 
+    /// The commits that changed the lines from `first` to `last`, as they are counted in `from` or in the file as it is now.
+    pub fn line_history(&self, look: &Look, path: String, from: Option<String>, first: u32, last: u32, most: u32) -> Result<LineHistory, Problem> {
+        if let Some(far) = &self.far {
+            return far.line_history(look, path, from, first, last, most);
+        }
+        let stop = self.start_reading();
+        let from = from.map(|id| id_of(&id)).transpose()?;
+        let (steps, more) = files::line_history(&self.repo, &path, from, (first, last), most as usize, &stop)?;
+        let steps = steps.into_iter().map(|(s, diff)| {
+            let you = look.history.is_you(&s.email);
+            LineStep { step: FileStep::of(s, you), diff: diff.map(Into::into) }
+        });
+        Ok(LineHistory { steps: steps.collect(), more })
+    }
+
     /// Who last changed each line of a file, in the version of a commit or as it is now.
     pub fn blame(&self, look: &Look, path: String, at: Option<String>, all: bool) -> Result<BlameInfo, Problem> {
         if let Some(far) = &self.far {
@@ -318,7 +334,7 @@ impl Session {
         })
     }
 
-    /// Ends what [`Session::file_history`] or [`Session::blame`] is doing.
+    /// Ends what [`Session::file_history`], [`Session::line_history`] or [`Session::blame`] is doing.
     pub fn stop_reading(&self) {
         if let Some(far) = &self.far {
             return far.nudge(Nudge::StopReading);

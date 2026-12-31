@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gix::bstr::ByteSlice;
@@ -12,7 +12,7 @@ use gix::ObjectId;
 use super::cli::{self, look};
 use super::fault::unreadable;
 use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
-use super::history::{History, Known, Mark, MarkKind};
+use super::history::{History, Known, Mark, MarkKind, Touched};
 use super::{away, remotes, trees};
 use super::stashes::{self, Stash};
 use super::{Fault, FaultKind, Outcome};
@@ -29,6 +29,10 @@ pub struct Repo {
     /// The last look, and where the history on this computer was cut off then.
     last: Mutex<Option<(Arc<History>, Vec<ObjectId>)>>,
     known: Known,
+    /// The files each commit changed, as far as someone looked for files.
+    touched: Arc<Touched>,
+    /// How many commits had to be read one by one, because git's index doesn't have them.
+    pub(super) uncharted: AtomicU32,
     /// Someone has asked for the changed files.
     asked: AtomicBool,
     /// What it was like to look into the other folders of this repository.
@@ -138,12 +142,12 @@ impl Repo {
         let mut next = || lines.next().ok_or_else(|| Fault::other("Git gave an answer that makes no sense.").detail(text.clone()));
         let (root, git_dir, common) = (next()?, next()?, next()?);
         let common_dir = if common.is_absolute() { common } else { path.join(common) };
-        Ok(Repo { root, git_dir, common_dir, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), asked: AtomicBool::new(false), looks: Mutex::default() })
+        Ok(Repo { root, git_dir, common_dir, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), touched: Arc::default(), uncharted: AtomicU32::new(0), asked: AtomicBool::new(false), looks: Mutex::default() })
     }
 
     /// A repository on another computer, of which there is no more than the name here.
     pub fn elsewhere(root: PathBuf) -> Repo {
-        Repo { git_dir: root.join(".git"), common_dir: root.join(".git"), root, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), asked: AtomicBool::new(false), looks: Mutex::default() }
+        Repo { git_dir: root.join(".git"), common_dir: root.join(".git"), root, colors: Mutex::default(), last: Mutex::default(), known: Known::default(), touched: Arc::default(), uncharted: AtomicU32::new(0), asked: AtomicBool::new(false), looks: Mutex::default() }
     }
 
     /// True for the first one who asks.
@@ -299,7 +303,8 @@ impl Repo {
         let shallow = cut_off(&repo);
         // where the history was cut off, commits had no parents, and by now they may have
         let before = self.last.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|l| l.1 == shallow).map(|l| l.0);
-        let cached = if shallow.is_empty() { repo.commit_graph_if_enabled().ok().flatten() } else { None };
+        let cached = index_of(&repo);
+        let mut uncharted = 0;
         let starts = head.id.into_iter().chain(shown.iter().map(|t| t.id));
         let mut graph = Graph::walk(starts, limit, before.as_deref().map(|h| &h.graph), |id| -> Outcome<(i64, Vec<ObjectId>)> {
             if let Some(c) = cached.as_ref().and_then(|g| g.commit_by_id(id)) {
@@ -308,11 +313,14 @@ impl Repo {
                     return Ok((c.committer_timestamp() as i64, up));
                 }
             }
+            uncharted += 1;
             let commit = repo.find_commit(*id).map_err(unreadable)?;
             let time = commit.time().map(|t| t.seconds).unwrap_or_default();
             let cut = shallow.contains(id);
             Ok((time, if cut { Vec::new() } else { commit.parent_ids().map(|p| p.detach()).collect() }))
         })?;
+
+        self.uncharted.fetch_add(uncharted, Ordering::Relaxed);
 
         let rows: HashMap<&str, u32> = tips.iter().filter_map(|t| Some((t.name.as_str(), graph.row(&t.id)?))).collect();
         let row_of = |name: &str| rows.get(name).copied();
@@ -414,7 +422,7 @@ impl Repo {
         tags.iter().for_each(|(name, id)| mark(id, name, MarkKind::Tag, MAIN_COLOR));
 
         let you = cli::lent(&self.root).map(|(_, email)| email).or_else(|| repo.config_snapshot().string("user.email").map(|e| e.to_str_lossy().into_owned())).map(|e| e.to_lowercase());
-        let history = Arc::new(History::new(Some(repo.clone().into_sync()), graph, marks, mine, head_row, you, self.known.clone()));
+        let history = Arc::new(History::new(Some(repo.clone().into_sync()), graph, marks, mine, head_row, you, self.known.clone()).remembering(self.touched.clone()));
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((history.clone(), shallow.clone()));
         let origin = head.branch.as_ref().and_then(|b| repo.branch_remote_name(b.as_str(), gix::remote::Direction::Fetch)).map(|n| n.as_bstr().to_str_lossy().into_owned());
         let remote = origin.filter(|o| remotes.contains(o)).or_else(|| remotes.iter().find(|r| *r == "origin").or(remotes.first()).cloned());
@@ -451,6 +459,15 @@ impl Repo {
 /// The commits whose parents were left out, because only the newer part of the history was asked for.
 pub fn cut_off(repo: &gix::Repository) -> Vec<ObjectId> {
     repo.shallow_commits().ok().flatten().map(|all| all.iter().copied().collect()).unwrap_or_default()
+}
+
+/// Git's index of the history, unless something here isn't the way the index says.
+pub fn index_of(repo: &gix::Repository) -> Option<gix::commitgraph::Graph> {
+    let replaced = || repo.references().is_ok_and(|all| all.prefixed("refs/replace/").is_ok_and(|mut some| some.next().is_some()));
+    if !cut_off(repo).is_empty() || replaced() {
+        return None;
+    }
+    repo.commit_graph_if_enabled().ok().flatten()
 }
 
 pub fn doing(repo: &gix::Repository) -> Option<Doing> {

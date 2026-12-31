@@ -61,6 +61,14 @@ class _FileStoryState extends State<_FileStory> {
   DiffInfo? _diff;
   BlameInfo? _blame;
 
+  /// The lines you picked by their numbers, and the one you started with.
+  (int, int)? _marked;
+  int _markedFrom = 0;
+
+  /// The history is only about these lines, and this is what each commit did to them.
+  (int, int)? _only;
+  Map<String, DiffInfo> _did = const {};
+
   /// The origin of the lines you clicked on.
   int? _picked;
   String? _trouble, _diffTrouble;
@@ -119,9 +127,20 @@ class _FileStoryState extends State<_FileStory> {
   }
 
   Future<void> _readHistory() => _reading((current) async {
-    final next = await desk.fileHistory(_path, from: _at, most: _most);
+    final FileHistory next;
+    var did = const <String, DiffInfo>{};
+    if (_only case (final first, final last)?) {
+      final found = await desk.lineHistory(_path, from: _at, first: first, last: last, most: _most);
+      next = FileHistory(steps: [for (final s in found.steps) s.step], more: found.more);
+      did = {for (final s in found.steps) s.step.id: ?s.diff};
+    } else {
+      next = await desk.fileHistory(_path, from: _at, most: _most);
+    }
     if (!current()) return;
-    setState(() => _history = next);
+    setState(() {
+      _history = next;
+      _did = did;
+    });
     if (_change == null && next.steps.isNotEmpty) _open(_of(next.steps.first));
   });
 
@@ -140,7 +159,7 @@ class _FileStoryState extends State<_FileStory> {
       _diffTrouble = null;
     });
     try {
-      final next = await desk.session.commitDiff(id: c.id, path: c.path, all: all, loose: how);
+      final next = _did[c.id] ?? await desk.session.commitDiff(id: c.id, path: c.path, all: all, loose: how);
       if (!mounted || _change != c || _loose != how) return;
       if (!all && !again) {
         _diffSideways.to(0);
@@ -158,6 +177,30 @@ class _FileStoryState extends State<_FileStory> {
     unawaited(_load());
   }
 
+  /// Shows the commits that changed these lines, or with none all that changed the file.
+  void _follow((int, int)? lines) {
+    setState(() {
+      _only = lines;
+      _blaming = false;
+      _history = null;
+      _did = const {};
+      _change = null;
+      _diff = null;
+      _most = 200;
+    });
+    unawaited(_load());
+  }
+
+  /// Picks a line, or all from the one before up to it.
+  void _mark(int line, {required bool more}) {
+    final to = line.clamp(1, _blame!.lines.length);
+    if (!more || _marked == null) _markedFrom = to;
+    final next = (min(_markedFrom, to), max(_markedFrom, to));
+    if (next != _marked) setState(() => _marked = next);
+  }
+
+  static String _named((int, int) lines) => lines.$1 == lines.$2 ? 'line ${lines.$1}' : 'lines ${lines.$1} to ${lines.$2}';
+
   /// Looks at another version of the file.
   void _goTo(String path, String? at, {required bool blaming}) {
     setState(() {
@@ -169,6 +212,8 @@ class _FileStoryState extends State<_FileStory> {
       _change = null;
       _diff = null;
       _picked = null;
+      _marked = _only = null;
+      _did = const {};
       _most = 200;
     });
     _blameSideways.to(0);
@@ -200,8 +245,39 @@ class _FileStoryState extends State<_FileStory> {
     children: [
       Padding(padding: const EdgeInsets.fromLTRB(28, 22, 20, 18), child: _head()),
       Container(height: 1.5, color: Ink.hairline),
+      if (!_blaming)
+        if (_only case final only?) ...[
+          _strip('Only ${_named(only)}', [PaperButton('The whole file', onTap: () => _follow(null))]),
+          Container(height: 1.5, color: Ink.hairline),
+        ],
       Expanded(child: LayoutBuilder(builder: (_, box) => _blaming ? _lines(box.maxWidth) : _story(box))),
+      if (_blaming)
+        if (_marked case final marked?) ...[
+          Container(height: 1.5, color: Ink.hairline),
+          _strip(_named(marked).replaceFirst('l', 'L'), [
+            PaperButton('History of ${marked.$1 == marked.$2 ? 'this line' : 'these lines'}', solid: true, onTap: () => _follow(marked)),
+            PaperButton('Pick none', onTap: () => setState(() => _marked = null)),
+          ]),
+        ],
     ],
+  );
+
+  Widget _strip(String text, List<Widget> buttons) => Padding(
+    padding: const EdgeInsets.fromLTRB(28, 10, 20, 10),
+    child: Row(
+      spacing: 8,
+      children: [
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Type.ui(weight: FontWeight.w600, color: Ink.ink),
+          ),
+        ),
+        ...buttons,
+      ],
+    ),
   );
 
   Widget _head() {
@@ -404,7 +480,7 @@ class _FileStoryState extends State<_FileStory> {
                         children: [
                           if (desk.rowOf(c.id) != null) PaperButton('Show the whole commit', onTap: () => _show(c.id)),
                           PaperButton('Blame this version', onTap: () => _goTo(c.path, c.id, blaming: true)),
-                          if (!(diff?.picture ?? false)) DiffWays(shell),
+                          if (!(diff?.picture ?? false)) DiffWays(shell, spaces: _did[c.id] == null),
                         ],
                       ),
                     ),
@@ -438,15 +514,17 @@ class _FileStoryState extends State<_FileStory> {
 
   // ---- the lines ----
 
-  List<MenuEntry> _menu(LineOrigin o) => [
+  List<MenuEntry> _menu(LineOrigin o, (int, int) lines) => [
     MenuEntry(
       'Show this change',
       note: o.summary,
       onTap: () {
+        if (_only != null) _follow(null);
         _side(false);
         _open((id: o.id!, path: o.path, summary: o.summary, author: o.author, you: o.you, time: o.time));
       },
     ),
+    MenuEntry('History of ${lines.$1 == lines.$2 ? 'this line' : 'these lines'}', note: 'Every commit that changed ${lines.$1 == lines.$2 ? 'it' : 'them'}', onTap: () => _follow(lines)),
     if (o.before case final before?) MenuEntry('Look before this change', note: 'Who changed these lines earlier', onTap: () => _goTo(o.beforePath, before, blaming: true)),
     if (desk.rowOf(o.id!) != null) MenuEntry('Show the whole commit', onTap: () => _show(o.id!)),
     MenuEntry(
@@ -487,7 +565,9 @@ class _FileStoryState extends State<_FileStory> {
                   line: blame.lines[i],
                   origin: o,
                   first: i == 0 || blame.from[i - 1] != n,
-                  picked: n == _picked,
+                  picked: _marked == null ? n == _picked : i + 1 >= _marked!.$1 && i + 1 <= _marked!.$2,
+                  onMark: _mark,
+                  hint: _marked == null,
                   age: age(o),
                   told: told,
                   numbers: numbers,
@@ -495,8 +575,18 @@ class _FileStoryState extends State<_FileStory> {
                   onTap: o.id == null
                       ? null
                       : (context, at) {
-                          setState(() => _picked = n);
-                          showPaperMenu(context, _menu(o), at: at);
+                          setState(() {
+                            _picked = n;
+                            _marked = null;
+                          });
+                          var (first, last) = (i, i);
+                          while (first > 0 && blame.from[first - 1] == n) {
+                            first--;
+                          }
+                          while (last + 1 < blame.from.length && blame.from[last + 1] == n) {
+                            last++;
+                          }
+                          showPaperMenu(context, _menu(o, (first + 1, last + 1)), at: at);
                         },
                 );
               },
@@ -522,10 +612,15 @@ class _BlameLine extends StatelessWidget {
     required this.numbers,
     required this.sideways,
     required this.onTap,
+    required this.onMark,
+    required this.hint,
   });
   final DiffLine line;
   final LineOrigin origin;
   final bool first, picked;
+
+  /// Tells what the numbers are for, as long as nothing is picked.
+  final bool hint;
   final Color age;
 
   /// How wide the text about the commit and the line number are.
@@ -533,9 +628,20 @@ class _BlameLine extends StatelessWidget {
   final Sideways sideways;
   final void Function(BuildContext context, Offset? at)? onTap;
 
+  /// Picks this line by its number, or [more] lines up to one.
+  final void Function(int line, {required bool more}) onMark;
+
   @override
   Widget build(BuildContext context) {
     final style = Type.mono(14, height: PlainDiffLine.height / 14), o = origin;
+    final number = SizedBox(
+      width: numbers,
+      child: Text(
+        '${line.newNo}',
+        textAlign: TextAlign.right,
+        style: style.copyWith(color: picked ? Ink.ink : Ink.number),
+      ),
+    );
     final summary = o.id == null ? 'Not committed yet' : (o.summary.isEmpty ? 'No message' : o.summary);
     final about = Row(
       children: [
@@ -593,12 +699,15 @@ class _BlameLine extends StatelessWidget {
             ),
           ),
           SelectionOff(
-            child: SizedBox(
-              width: numbers,
-              child: Text(
-                '${line.newNo}',
-                textAlign: TextAlign.right,
-                style: style.copyWith(color: Ink.number),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onPanDown: (_) => onMark(line.newNo, more: HardwareKeyboard.instance.isShiftPressed),
+                onPanUpdate: (d) => onMark(line.newNo + (d.localPosition.dy / PlainDiffLine.height).floor(), more: true),
+                // further in, as a drag goes on while the hint goes away
+                child: hint ? Tip('Click or drag to pick lines, for their history', child: number) : number,
               ),
             ),
           ),

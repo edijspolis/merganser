@@ -124,6 +124,7 @@ class Lab {
           !(shell.desk?.readingCommit ?? false) &&
           !(shell.desk?.readingChange ?? false) &&
           !(shell.desk?.readingLines ?? false) &&
+          !(shell.desk?.searching ?? false) &&
           shell.opening == null &&
           !shell.making,
       'the work to end',

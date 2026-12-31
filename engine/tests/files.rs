@@ -5,7 +5,7 @@ mod lab;
 use gix::ObjectId;
 use lab::{Bench, Lab};
 use merganser_engine::git::cli::Stop;
-use merganser_engine::git::diff::ChangeKind;
+use merganser_engine::git::diff::{ChangeKind, LineKind};
 use merganser_engine::git::files::{self, Blame};
 use merganser_engine::git::FaultKind;
 
@@ -138,4 +138,41 @@ fn finds_files_by_parts_of_their_path() {
     assert_eq!(files::find(&b.repo, "alerts test", 9).unwrap(), ["src/alerts/schedule.test.ts"]);
     assert_eq!(files::find(&b.repo, "Ž", 9).unwrap(), [NAME]);
     assert!(files::find(&b.repo, " ", 9).unwrap().is_empty());
+}
+
+#[test]
+fn follows_some_lines() {
+    let lab = Lab::new();
+    let b = story(&lab);
+    b.write(NAME, &b.text(NAME).replace('9', "nine"));
+    let nine = b.save("Nine");
+    let find = |from: Option<ObjectId>, lines, most| files::line_history(&b.repo, NAME, from, lines, most, &Stop::default());
+    let names = |lines| find(None, lines, 99).unwrap().0.into_iter().map(|(s, _)| s.summary).collect::<Vec<_>>();
+    // what git says about them, under every name the file had
+    for (first, last) in [(1, 1), (2, 2), (5, 5), (8, 9), (1, 9)] {
+        let git = b.git(&["log", "-s", "--format=%s", &format!("-L{first},{last}:{NAME}")]);
+        assert_eq!(names((first, last)), git.lines().collect::<Vec<_>>(), "{first} to {last}");
+    }
+    let (steps, more) = find(None, (8, 9), 99).unwrap();
+    assert!(!more);
+    let of = |name: &str| steps.iter().find(|s| s.0.summary == name).unwrap();
+    let text = |name: &str| of(name).1.as_ref().unwrap().lines.iter().filter(|l| l.kind != LineKind::Gap).map(|l| format!("{:?} {} {} {}", l.kind, l.old_no, l.new_no, l.text)).collect::<Vec<_>>();
+    assert_eq!(text("Nine"), ["Same 8 8 eight", "Removed 9 0 9", "Added 0 9 nine"]);
+    assert_eq!((of("Make").0.kind, of("Make").0.path.as_str()), (ChangeKind::New, "a.txt"));
+    let (some, more) = find(None, (8, 9), 1).unwrap();
+    assert_eq!((some.len(), more, some[0].0.id.to_string()), (1, true, nine.clone()));
+
+    // what isn't committed yet moves the lines, and an edited one is still the same line
+    b.write(NAME, &format!("new\nnewer\n{}", b.text(NAME).replace("nine", "9!")));
+    assert_eq!(names((11, 11)), names_at(&b, 9));
+    assert_eq!(names((4, 4)), names_at(&b, 2));
+    assert!(find(None, (1, 2), 99).unwrap_err().message.contains("aren't committed yet"));
+    b.write("fresh.txt", "1\n");
+    assert!(files::line_history(&b.repo, "fresh.txt", None, (1, 1), 9, &Stop::default()).is_err());
+    // more lines than there are
+    assert!(find(Some(ObjectId::from_hex(nine.as_bytes()).unwrap()), (500, 501), 9).is_err());
+}
+
+fn names_at(b: &Bench, line: u32) -> Vec<String> {
+    b.git(&["log", "-s", "--format=%s", &format!("-L{line},{line}:{NAME}")]).lines().map(String::from).collect()
 }

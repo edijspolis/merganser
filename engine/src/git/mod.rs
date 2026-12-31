@@ -3,6 +3,7 @@ pub mod been;
 pub mod big;
 pub mod bisect;
 pub mod branches;
+pub mod chart;
 pub mod cli;
 pub mod commit;
 pub mod compare;

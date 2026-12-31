@@ -155,6 +155,7 @@ calls! {
     {
         commit_info(id: String) -> CommitInfo;
         file_history(path: String, from: Option<String>, most: u32) -> FileHistory;
+        line_history(path: String, from: Option<String>, first: u32, last: u32, most: u32) -> LineHistory;
         blame(path: String, at: Option<String>, all: bool) -> BlameInfo;
         search_code(ids: Vec<String>, text: String, exact: bool) -> Vec<CodeFind>;
         compare(left: String, right: String) -> Meeting;

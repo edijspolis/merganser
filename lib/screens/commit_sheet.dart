@@ -811,12 +811,15 @@ class _DiffLinesState extends State<DiffLines> {
 
 /// Opens the ways to look at a diff.
 class DiffWays extends StatelessWidget {
-  const DiffWays(this.shell, {super.key});
+  const DiffWays(this.shell, {super.key, this.spaces = true});
   final Shell shell;
+
+  /// Spaces can be ignored here.
+  final bool spaces;
 
   @override
   Widget build(BuildContext context) {
-    final split = shell.settings.sideBySide, loose = shell.settings.ignoreSpaces;
+    final split = shell.settings.sideBySide, loose = spaces && shell.settings.ignoreSpaces;
     return Builder(
       builder: (context) => QuietButton(
         loose ? 'Spaces ignored' : 'View',
@@ -825,9 +828,10 @@ class DiffWays extends StatelessWidget {
           split
               ? MenuEntry('Unified', note: 'Old and new lines below each other', onTap: () => shell.showDiffs(sideBySide: false))
               : MenuEntry('Side by side', note: 'Old lines on the left, new ones on the right', onTap: () => shell.showDiffs(sideBySide: true)),
-          loose
-              ? MenuEntry('Show changed spaces', note: 'Every change counts again', onTap: () => shell.showDiffs(ignoreSpaces: false))
-              : MenuEntry('Ignore spaces', note: 'Lines that differ only in spaces count as the same', onTap: () => shell.showDiffs(ignoreSpaces: true)),
+          if (spaces)
+            loose
+                ? MenuEntry('Show changed spaces', note: 'Every change counts again', onTap: () => shell.showDiffs(ignoreSpaces: false))
+                : MenuEntry('Ignore spaces', note: 'Lines that differ only in spaces count as the same', onTap: () => shell.showDiffs(ignoreSpaces: true)),
         ]),
       ),
     );

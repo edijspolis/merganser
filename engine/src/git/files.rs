@@ -7,9 +7,10 @@ use gix::bstr::ByteSlice;
 use gix::ObjectId;
 
 use super::cli::{self, look, Stop};
-use super::diff::{self, ChangeKind, Hunk, Line, LineKind, RawLine};
+use super::diff::{self, ChangeKind, FileDiff, Hunk, Line, LineKind, RawLine};
 use super::fault::unreadable;
 use super::repo::Repo;
+use super::status::read_patch;
 use super::{Fault, Outcome};
 
 /// A commit that changed the file.
@@ -70,6 +71,105 @@ fn read_log(out: &[u8], path: &str) -> Vec<Step> {
         steps.push(step);
     }
     steps
+}
+
+/// The commits that changed these lines, newest first, each with what it did to them. The lines are counted as in
+/// `from`, or as in the file on disk now. A merge that mixed both sides has no change to show for itself.
+/// The flag says that there are more, as `most` commits were found or they have a great many lines.
+pub fn line_history(repo: &Repo, path: &str, from: Option<ObjectId>, (first, last): (u32, u32), most: usize, stop: &Stop) -> Outcome<(Vec<(Step, Option<FileDiff>)>, bool)> {
+    let not_yet = || Fault::other("These lines aren't committed yet.");
+    let (from, (first, last)) = match from {
+        Some(id) => (id, (first, last)),
+        None => {
+            let id = repo.head(&repo.gix()?)?.id.ok_or_else(not_yet)?;
+            (id, committed(repo, path, (first, last))?.ok_or_else(not_yet)?)
+        }
+    };
+    let mut c = look(&repo.root);
+    c.args(["log", "--no-show-signature", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H%x00%s%x00%an%x00%ae%x00%ct"]);
+    c.arg(format!("-n{}", most + 1)).arg(format!("-L{first},{last}:{path}")).arg(from.to_string());
+    let ran = cli::watched(&mut c, stop, |_| {})?;
+    if !ran.ok() {
+        return Err(Fault::from_git(&ran.printed()));
+    }
+    let mut now = path.to_string();
+    let (mut out, mut lines) = (Vec::new(), 0);
+    // every line of a file has a sign in front, so nothing in there can look like the next commit
+    let mut starts: Vec<usize> = ran.out.find_iter(b"\n\x01").map(|at| at + 1).collect();
+    starts.insert(0, 0);
+    starts.push(ran.out.len());
+    for part in starts.windows(2).map(|w| &ran.out[w[0]..w[1]]).filter(|p| p.starts_with(b"\x01")) {
+        if out.len() == most || lines > most * 100 {
+            return Ok((out, true));
+        }
+        let (head, patch) = part.split_once_str(b"\n").unwrap_or((part, b""));
+        let head = head[1..].to_str_lossy();
+        let mut words = head.split('\0');
+        let mut next = || words.next().unwrap_or_default().to_string();
+        let Ok(id) = ObjectId::from_hex(next().as_bytes()) else { continue };
+        let mut step = Step { id, summary: next(), author: next(), email: next(), time: next().parse().unwrap_or(0), kind: ChangeKind::Edited, path: now.clone(), old_path: None };
+        let above = || patch.lines().take_while(|l| !l.starts_with(b"@@ "));
+        let name = |sign: &str| {
+            let line = above().find_map(|l| l.strip_prefix(sign.as_bytes()))?.to_str_lossy();
+            Some(unquoted(line.trim_end_matches('\t'))).and_then(|n| n.split_once('/').filter(|(side, _)| matches!(*side, "a" | "b")).map(|(_, n)| n.to_string()))
+        };
+        let hunks = read_patch(patch);
+        if hunks.is_empty() {
+            out.push((step, None));
+            continue;
+        }
+        step.path = name("+++ ").unwrap_or(step.path);
+        match name("--- ") {
+            None => step.kind = ChangeKind::New,
+            Some(old) if old != step.path => (step.kind, step.old_path) = (ChangeKind::Renamed, Some(old)),
+            Some(_) => {}
+        }
+        now = step.old_path.clone().unwrap_or_else(|| step.path.clone());
+        let (shown, hidden, widest) = diff::lines_of(&step.path, &hunks, None, None, true, false);
+        lines += shown.len();
+        let diff = FileDiff { path: step.path.clone(), old_path: step.old_path.clone(), kind: step.kind, lines: shown, hidden, widest, note: None, picture: false, stamp: diff::stamp(&hunks), part: None };
+        out.push((step, Some(diff)));
+    }
+    Ok((out, false))
+}
+
+/// Where lines of the file on disk are in the last commit. For lines that were edited since, that's what they replaced;
+/// nothing if all of them are new.
+fn committed(repo: &Repo, path: &str, (first, last): (u32, u32)) -> Outcome<Option<(u32, u32)>> {
+    if cli::run(look(&repo.root).args(["cat-file", "-e"]).arg(format!("HEAD:{path}")), None)?.code != 0 {
+        return Ok(None);
+    }
+    let ran = cli::done(look(&repo.root).args(["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "HEAD", "--"]).arg(path), None)?;
+    let changes = read_patch(&ran.out).into_iter().map(|h| {
+        let count = |kind| h.lines.iter().filter(|l| l.kind == kind).count() as u32;
+        let (gone, came) = (count(LineKind::Removed), count(LineKind::Added));
+        // where a side has no lines, git names the line above
+        (h.old_start + (gone == 0) as u32, gone, h.new_start + (came == 0) as u32, came)
+    });
+    Ok(before(&changes.collect::<Vec<_>>(), (first, last)))
+}
+
+/// The same lines before these changes, each of them as its first line and how many there are, old and new.
+fn before(changes: &[(u32, u32, u32, u32)], (first, last): (u32, u32)) -> Option<(u32, u32)> {
+    let mut found: Option<(u32, u32)> = None;
+    let mut add = |from: u32, to: u32| {
+        if from <= to {
+            found = Some(found.map_or((from, to), |f| (f.0.min(from), f.1.max(to))));
+        }
+    };
+    let (mut old_at, mut new_at) = (1, 1);
+    for (old, gone, new, came) in changes.iter().copied().chain([(u32::MAX, 0, u32::MAX, 0)]) {
+        // what stayed the same, up to the change
+        let (from, to) = (first.max(new_at), last.min(new - 1));
+        if from <= to {
+            add(from - new_at + old_at, to - new_at + old_at);
+        }
+        if gone > 0 && came > 0 && first < new + came && last >= new {
+            add(old, old + gone - 1);
+        }
+        (old_at, new_at) = (old.saturating_add(gone), new.saturating_add(came));
+    }
+    found
 }
 
 /// A commit that some lines come from.
@@ -241,6 +341,16 @@ pub fn likeliest<'a>(paths: impl Iterator<Item = Cow<'a, str>>, text: &str, most
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_lines_before_a_change() {
+        // line 3 was edited, two came after line 5, and old line 8 is gone
+        let changes = [(3, 1, 3, 1), (6, 0, 6, 2), (8, 1, 10, 0)];
+        let at = |a, b| before(&changes, (a, b));
+        assert_eq!([at(1, 2), at(3, 3), at(2, 5), at(6, 7), at(5, 8)], [Some((1, 2)), Some((3, 3)), Some((2, 5)), None, Some((5, 6))]);
+        assert_eq!([at(9, 9), at(10, 10), at(1, 12)], [Some((7, 7)), Some((9, 9)), Some((1, 11))]);
+        assert_eq!(before(&[], (4, 7)), Some((4, 7)));
+    }
 
     #[test]
     fn takes_the_quotes_off_names() {

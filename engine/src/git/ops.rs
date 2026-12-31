@@ -613,6 +613,15 @@ pub fn clone_name(url: &str) -> Option<String> {
     (!bad).then(|| name.to_string())
 }
 
+/// Whether an address is a folder of the computer git runs on. As git sees it, `host:path` isn't one, but `./a:b` is.
+pub fn is_local(url: &str) -> bool {
+    let url = url.trim();
+    if let Some((kind, _)) = url.split_once("://") {
+        return kind.eq_ignore_ascii_case("file");
+    }
+    url.split(':').next().is_none_or(|before| before.len() == url.len() || before.contains('/'))
+}
+
 /// How many commits of each branch a clone gets when only recent ones are asked for.
 pub const RECENT: u32 = 50;
 
@@ -748,6 +757,16 @@ pub fn set_identity(repo: Option<&Path>, name: &str, email: &str, everywhere: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_folders_of_this_computer() {
+        for url in ["/srv/a.git", "./a:b", "../a", "file:///srv/a", "FILE:///a", "a/b:c"] {
+            assert!(is_local(url), "{url}");
+        }
+        for url in ["https://a.test/b", "git@a.test:b/c", "a.test:b", "ssh://a.test/b", " https://a.test/b"] {
+            assert!(!is_local(url), "{url}");
+        }
+    }
 
     #[test]
     fn names_a_clone_after_its_address() {

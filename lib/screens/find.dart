@@ -548,6 +548,17 @@ class _AskState extends State<_Ask> {
             runSpacing: 8,
             children: [
               PaperButton(q.button, accent: true, height: 48, onTap: _busy ? null : _done),
+              if (q.other case (final text, final onTap)?)
+                PaperButton(
+                  text,
+                  height: 48,
+                  onTap: _busy
+                      ? null
+                      : () {
+                          onTap();
+                          Navigator.of(context).pop();
+                        },
+                ),
               PaperButton('Cancel', height: 48, onTap: () => Navigator.of(context).pop()),
               if (_busy)
                 SizedBox(

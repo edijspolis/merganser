@@ -765,6 +765,21 @@ pub struct FileHistory {
     pub more: bool,
 }
 
+/// A commit that changed some lines, and what it did to them.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct LineStep {
+    pub step: FileStep,
+    /// Nothing for a merge that mixed both sides.
+    pub diff: Option<DiffInfo>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct LineHistory {
+    pub steps: Vec<LineStep>,
+    /// There are older ones, too.
+    pub more: bool,
+}
+
 /// Where some lines of a file come from.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LineOrigin {

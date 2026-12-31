@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use flutter_rust_bridge::frb;
 
@@ -209,7 +209,9 @@ impl Errand {
 #[frb(opaque)]
 pub struct Cloning {
     stop: Stop,
-    done: AtomicU32,
+    done: Arc<AtomicU32>,
+    /// The same clone, when it runs on a server.
+    far: Mutex<Option<link::Running>>,
     /// Keeps a second run from sharing the numbers above.
     once: Mutex<()>,
 }
@@ -217,12 +219,23 @@ pub struct Cloning {
 impl Cloning {
     #[frb(sync)]
     pub fn new() -> Cloning {
-        Cloning { stop: Stop::default(), done: AtomicU32::new(0), once: Mutex::new(()) }
+        Cloning { stop: Stop::default(), done: Arc::default(), far: Mutex::default(), once: Mutex::new(()) }
     }
 
     /// Clones into a new folder inside `parent` and returns that folder. With `recent`, older history stays on the server.
     pub fn run(&self, url: String, parent: String, recent: bool) -> Result<String, Problem> {
         let _once = self.once.lock().unwrap_or_else(|e| e.into_inner());
+        let begun = |running: link::Running| {
+            let mut far = self.far.lock().unwrap_or_else(|e| e.into_inner());
+            let running = far.insert(running);
+            // it may have been stopped while we connected
+            if self.stop.asked() {
+                running.stop();
+            }
+        };
+        if let Some(done) = link::clone(&url, Path::new(&parent), recent, &self.done, begun) {
+            return Ok(done?.to_string_lossy().into_owned());
+        }
         let to = ops::clone(&url, Path::new(&parent), recent, &self.stop, |p| self.done.store((p * 1000.0) as u32, Ordering::Relaxed))?;
         Ok(to.to_string_lossy().into_owned())
     }
@@ -235,7 +248,17 @@ impl Cloning {
 
     #[frb(sync)]
     pub fn stop(&self) {
+        let far = self.far.lock().unwrap_or_else(|e| e.into_inner());
         self.stop.stop();
+        if let Some(running) = far.as_ref() {
+            running.stop();
+        }
+    }
+
+    /// The server it runs on, if it isn't this computer.
+    #[frb(sync)]
+    pub fn server(&self) -> Option<String> {
+        self.far.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.host.clone())
     }
 }
 

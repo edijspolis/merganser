@@ -72,6 +72,7 @@ void main() {
     testWidgets('writes the filter for you$name', (t) async {
       final lab = await Lab.open(t, size: size);
       await lab.tap(find.bySemanticsLabel('Filter by author, date or file').first);
+      await lab.until(() => find.text('Mara Lindqvist').evaluate().isNotEmpty, 'the people');
       await lab.shot('sieve$name');
       await lab.tap('Mara Lindqvist');
       expect(lab.desk.filter, 'author:"Mara Lindqvist"');

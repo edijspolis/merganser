@@ -174,6 +174,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  DiffInfo dco_decode_box_autoadd_diff_info(dynamic raw);
+
+  @protected
   FileInfo dco_decode_box_autoadd_file_info(dynamic raw);
 
   @protected
@@ -321,10 +324,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KeptPart dco_decode_kept_part(dynamic raw);
 
   @protected
+  LineHistory dco_decode_line_history(dynamic raw);
+
+  @protected
   LineOrigin dco_decode_line_origin(dynamic raw);
 
   @protected
   LineState dco_decode_line_state(dynamic raw);
+
+  @protected
+  LineStep dco_decode_line_step(dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
@@ -394,6 +403,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LineOrigin> dco_decode_list_line_origin(dynamic raw);
+
+  @protected
+  List<LineStep> dco_decode_list_line_step(dynamic raw);
 
   @protected
   List<LooseCommit> dco_decode_list_loose_commit(dynamic raw);
@@ -490,6 +502,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  DiffInfo? dco_decode_opt_box_autoadd_diff_info(dynamic raw);
 
   @protected
   HuntInfo? dco_decode_opt_box_autoadd_hunt_info(dynamic raw);
@@ -785,6 +800,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  DiffInfo sse_decode_box_autoadd_diff_info(SseDeserializer deserializer);
+
+  @protected
   FileInfo sse_decode_box_autoadd_file_info(SseDeserializer deserializer);
 
   @protected
@@ -932,10 +950,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   KeptPart sse_decode_kept_part(SseDeserializer deserializer);
 
   @protected
+  LineHistory sse_decode_line_history(SseDeserializer deserializer);
+
+  @protected
   LineOrigin sse_decode_line_origin(SseDeserializer deserializer);
 
   @protected
   LineState sse_decode_line_state(SseDeserializer deserializer);
+
+  @protected
+  LineStep sse_decode_line_step(SseDeserializer deserializer);
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
@@ -1009,6 +1033,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<LineOrigin> sse_decode_list_line_origin(SseDeserializer deserializer);
+
+  @protected
+  List<LineStep> sse_decode_list_line_step(SseDeserializer deserializer);
 
   @protected
   List<LooseCommit> sse_decode_list_loose_commit(SseDeserializer deserializer);
@@ -1107,6 +1134,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  DiffInfo? sse_decode_opt_box_autoadd_diff_info(SseDeserializer deserializer);
 
   @protected
   HuntInfo? sse_decode_opt_box_autoadd_hunt_info(SseDeserializer deserializer);
@@ -1424,6 +1454,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_diff_info(
+    DiffInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_file_info(
     FileInfo self,
     SseSerializer serializer,
@@ -1589,10 +1625,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_kept_part(KeptPart self, SseSerializer serializer);
 
   @protected
+  void sse_encode_line_history(LineHistory self, SseSerializer serializer);
+
+  @protected
   void sse_encode_line_origin(LineOrigin self, SseSerializer serializer);
 
   @protected
   void sse_encode_line_state(LineState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_line_step(LineStep self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
@@ -1695,6 +1737,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<LineOrigin> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_line_step(List<LineStep> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_loose_commit(
@@ -1833,6 +1878,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_diff_info(
+    DiffInfo? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_hunt_info(

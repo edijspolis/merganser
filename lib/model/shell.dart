@@ -21,7 +21,18 @@ enum Screen { history, changes, merge, repositories }
 
 /// Something the app has to know before it can go on, asked in a small dialog.
 class Question {
-  const Question({required this.title, this.note = '', required this.fields, this.secret = false, this.long = false, this.check, this.checked = true, required this.button, required this.onDone});
+  const Question({
+    required this.title,
+    this.note = '',
+    required this.fields,
+    this.secret = false,
+    this.long = false,
+    this.check,
+    this.checked = true,
+    required this.button,
+    this.other,
+    required this.onDone,
+  });
   final String title, note, button;
 
   /// What each field is called and what is in it already.
@@ -38,6 +49,9 @@ class Question {
 
   /// Whether that box is ticked to begin with.
   final bool checked;
+
+  /// Another answer, next to the button.
+  final (String, VoidCallback)? other;
 
   /// Does it, and returns what is wrong if that didn't work.
   final Future<String?> Function(List<String> answers, bool checked) onDone;
@@ -1400,18 +1414,59 @@ class Shell extends ChangeNotifier {
     say(Message('${d.name} is on ${hostName(found)}. Git could run there, which is much faster.', action: 'How?', onAction: () => askServer(found)));
   }
 
-  /// Says what it means to run git on a server, and does it after a yes.
-  void askServer(String host) {
+  /// Asks where git should run for a folder on a server before anything there is read, as that takes long from here.
+  /// The answer counts for every folder of that server. False when you don't want to open it after all.
+  /// With [about], that is said in place of what goes for opening it.
+  Future<bool> _whereToRun(String folder, {String Function(String server)? about}) async {
+    final found = await serverOf(path: folder);
+    if (_gone) return false;
+    if (found == null || settings.servers.containsKey(found)) return true;
+    // when the app starts, there may be no window to ask in yet
+    if (ask == null) await WidgetsBinding.instance.endOfFrame;
+    // one question at a time
+    if (_gone || _asking) return false;
+    if (ask == null) return true;
+    _asking = true;
+    // nothing is being opened while you think about it
+    if (about == null && opening != null) {
+      opening = null;
+      _tell();
+    }
+    try {
+      await askServer(found, about: (about ?? (on) => '${baseName(folder)} is on $on, and reading it from here can take long.')(hostName(found)));
+    } finally {
+      _asking = false;
+    }
+    return !_gone && settings.servers.containsKey(found);
+  }
+
+  bool _asking = false;
+
+  /// Says what it means to run git on a server, and does it after a yes. When something waits for the
+  /// answer, [about] tells what, and git can also be left to run here.
+  Future<void> askServer(String host, {String? about}) async {
     final name = hostName(host), at = host.lastIndexOf('@'), user = at < 0 ? 'you' : host.substring(0, at);
-    ask?.call(
+    await ask?.call(
       Question(
         title: 'Run git on $name?',
         note:
+            '${about == null ? '' : '$about\n\n'}'
             'Git reads thousands of small files. When it runs where they are, only the results have to travel.\n\n'
             'Merganser puts a small program on $name, in the folder .cache/merganser of $user, and starts it over SSH with your key. It ends when you close Merganser.\n\n'
             'Everything git does for the folders from there, hooks too, then happens on $name as $user. In Settings you can go back, which deletes the program.',
         fields: const [],
         button: 'Run it there',
+        other: about == null
+            ? null
+            : (
+                'Run it here',
+                () {
+                  settings
+                    ..servers[host] = false
+                    ..save();
+                  _tell();
+                },
+              ),
         onDone: (_, _) => runOn(host, true),
       ),
     );
@@ -1484,7 +1539,11 @@ class Shell extends ChangeNotifier {
       opening = null;
       return _turnTo(_tabOf(path)!);
     }
-    opening = path;
+    final go = await _whereToRun(path);
+    // something else may be on its way by now
+    if (_gone || (opening != null && opening != folder)) return;
+    opening = go ? path : null;
+    if (!go) return _tell();
     _tell();
     try {
       Desk? made;
@@ -1787,6 +1846,7 @@ class Shell extends ChangeNotifier {
   }
 
   Future<void> take(String folder) async {
+    if (!await _whereToRun(await _real(folder))) return;
     final found = await _wait('Looking for repositories in ${baseName(folder)}', findRepositories(folder: folder, deep: 5));
     // the folder itself, or something for `open` to explain
     if (found.isEmpty || found.first == folder) return open(folder);
@@ -1930,6 +1990,12 @@ class Shell extends ChangeNotifier {
     if (from.isEmpty) return say(const Message('Paste the address of a repository first'));
     final name = cloneName(url: from);
     if (name == null) return say(const Message('That doesn\'t look like the address of a repository', trouble: true));
+    await _findPlaces();
+    // over there, git has other keys
+    final keys = !isWebLink(from) && !from.startsWith('file:');
+    String about(String on) => '$name will be on $on, and cloning it there from here can take long.${keys ? ' When git runs there, it uses the SSH keys of $on for this address, not yours.' : ''}';
+    if (!await _whereToRun(await _real(cloneInto), about: about)) return;
+    if (_gone || cloning != null) return;
     final work = cloning = Cloning();
     cloned = 0;
     _clock = Timer.periodic(const Duration(milliseconds: 100), (_) {
@@ -1940,7 +2006,6 @@ class Shell extends ChangeNotifier {
     });
     _tell();
     try {
-      await _findPlaces();
       final path = await work.run(url: from, parent: cloneInto, recent: settings.cloneRecent);
       if (_gone) return;
       url.clear();
@@ -1949,7 +2014,7 @@ class Shell extends ChangeNotifier {
       unawaited(peekAll());
       say(Message('Cloned $name', action: 'Open it', onAction: () => open(path)));
     } on Problem catch (p) {
-      if (_gone || p.kind == ProblemKind.stopped || _signIn(p, clone)) return;
+      if (_gone || p.kind == ProblemKind.stopped || _signIn(p, clone, on: work.server())) return;
       say(Message(p.message, detail: p.detail, trouble: true));
     } finally {
       _clock?.cancel();

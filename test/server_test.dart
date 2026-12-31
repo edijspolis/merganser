@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart' hide Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:merganser/engine/api/library.dart';
+import 'package:merganser/model/desk.dart';
 
 import 'lab.dart';
 
@@ -30,7 +31,8 @@ void main() {
   // these have a server of their own
   if (far) return;
 
-  Future<Lab> onServer(WidgetTester t) async {
+  /// Starts with the sample in a folder of a server, and the question about it on screen.
+  Future<Lab> asked(WidgetTester t, {void Function(Lab lab)? open}) async {
     final lab = await Lab.open(t, watch: true), at = lab.folder.path, here = Directory.current.path;
     Directory('$at/server/home').createSync(recursive: true);
     File('$at/mounts').writeAsStringSync('1 0 0:1 / $at/work rw - fuse.sshfs root@far.test:$at/work rw\n');
@@ -40,8 +42,16 @@ void main() {
     setEnv('MERGANSER_SERVER', '$here/engine/target/release/merganser-server');
     // the engine still knows what the test before chose
     useServer(host: 'root@far.test', on_: false);
-    unawaited(lab.shell.open(lab.repo, again: true));
-    await lab.until(() => lab.shell.message?.action == 'How?', 'the offer');
+    open == null ? unawaited(lab.shell.open(lab.repo, again: true)) : open(lab);
+    await lab.until(() => find.text('Run git on far.test?').evaluate().isNotEmpty, 'the question');
+    await lab.rest();
+    return lab;
+  }
+
+  Future<Lab> onServer(WidgetTester t) async {
+    final lab = await asked(t);
+    await lab.tap('Run it here');
+    await lab.until(() => lab.shell.host != null, 'the folder to open');
     await lab.rest();
     return lab;
   }
@@ -52,11 +62,8 @@ void main() {
   Future<void> say(Lab lab, String text) => lab.until(() => find.text(text).evaluate().isNotEmpty, '"$text"');
 
   testWidgets('offers to run git on the server, and goes back', (t) async {
-    final lab = await onServer(t);
+    final lab = await asked(t);
     expect((lab.desk.server, cache(lab).existsSync()), (null, false));
-    await lab.shot('server-offer');
-    await lab.tap('How?');
-    expect(find.text('Run git on far.test?'), findsOneWidget);
     await lab.shot('server-question');
     expect(cache(lab).existsSync(), false, reason: 'nothing goes there before a yes');
 
@@ -87,6 +94,95 @@ void main() {
     await lab.rest();
     expect((cache(lab).existsSync(), lab.desk.state.branch), (false, 'from-afar'));
     expect(lab.shell.settings.servers, {'root@far.test': false});
+    await lab.close();
+  });
+
+  testWidgets('asks before it reads anything of a new repository', (t) async {
+    late Desk before;
+    final lab = await asked(
+      t,
+      open: (lab) {
+        // nothing is open yet, as when a folder is added
+        before = lab.desk;
+        lab.shell.forget(lab.repo);
+        unawaited(lab.shell.take('${lab.folder.path}/work'));
+      },
+    );
+    expect((lab.shell.desk, lab.shell.opening, lab.shell.settings.repositories.length, lab.shell.message), (null, null, 0, null));
+    expect(before.path, lab.repo);
+
+    // no answer is no, and it asks again the next time
+    await lab.tap('Cancel');
+    expect((lab.shell.desk, lab.shell.settings.servers.length, lab.shell.settings.repositories.length), (null, 0, 0));
+    unawaited(lab.shell.open(lab.repo));
+    await say(lab, 'Run git on far.test?');
+    await lab.rest();
+    await lab.shot('server-new');
+    await t.tap(find.text('Run it there'));
+    await lab.until(() => lab.shell.desk != null, 'the repository');
+    await lab.rest();
+    expect(lab.desk.server, 'far.test');
+    expect(lab.shell.settings.servers, {'root@far.test': true});
+    expect(find.text('Run git on far.test?'), findsNothing);
+    await lab.close();
+  });
+
+  testWidgets('asks before it clones to a server, and clones there', (t) async {
+    // only the server knows what this address stands for
+    const address = 'https://hub.test/tidewatch-server.git';
+    final lab = await asked(
+      t,
+      open: (lab) {
+        final at = lab.folder.path;
+        File('$at/server/home/gitconfig')
+            .writeAsStringSync('[user]\n\tname = Root\n\temail = root@far.test\n[url "file://$at/work/"]\n\tinsteadOf = https://hub.test/\n[protocol "file"]\n\tallow = always\n');
+        Directory('$at/work/clones').createSync();
+        lab.shell.showLibrary();
+        lab.shell.cloneInto = lab.shell.settings.cloneInto = '$at/work/clones';
+        lab.shell.url.text = address;
+        unawaited(lab.shell.clone());
+      },
+    );
+    final to = Directory('${lab.folder.path}/work/clones/tidewatch-server');
+    expect(find.textContaining('tidewatch-server will be on far.test'), findsOneWidget);
+    expect((lab.shell.cloning, to.existsSync()), (null, false));
+    await lab.shot('server-clone');
+    expect(find.textContaining('SSH keys of far.test'), findsNothing);
+    await lab.tap('Cancel');
+    expect((lab.shell.cloning, to.existsSync(), lab.shell.url.text), (null, false, address));
+    // another address needs a key, and that has to be one of the server
+    lab.shell.url.text = 'git@hub.test:tidewatch-server.git';
+    unawaited(lab.shell.clone());
+    await say(lab, 'Run it there');
+    await lab.rest();
+    expect(find.textContaining('SSH keys of far.test'), findsOneWidget);
+    await lab.tap('Cancel');
+    lab.shell.url.text = address;
+
+    unawaited(lab.shell.clone());
+    await say(lab, 'Run it there');
+    await lab.rest();
+    await t.tap(find.text('Run it there'));
+    await lab.until(() => lab.shell.message?.action == 'Open it', 'the clone');
+    expect((to.existsSync(), lab.shell.url.text), (true, ''));
+    expect(lab.shell.settings.repositories.map((r) => r.path), contains(to.path));
+    await lab.tap('Open it');
+    await lab.until(() => lab.shell.desk?.path == to.path, 'the clone to open');
+    await lab.rest();
+    expect((lab.desk.server, lab.desk.count > 5), ('far.test', true));
+    await lab.close();
+  });
+
+  testWidgets('leaves git here when you say so, and doesn\'t ask again', (t) async {
+    final lab = await asked(t);
+    await lab.tap('Run it here');
+    await lab.until(() => lab.shell.host != null, 'the folder to open');
+    expect((lab.desk.server, cache(lab).existsSync()), (null, false));
+    expect(lab.shell.settings.servers, {'root@far.test': false});
+    unawaited(lab.shell.open(lab.repo, again: true));
+    await lab.rest();
+    expect(find.text('Run git on far.test?'), findsNothing);
+    expect(lab.shell.message, null);
     await lab.close();
   });
 

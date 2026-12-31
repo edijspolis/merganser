@@ -127,4 +127,64 @@ void main() {
     await lab.shot('blame-small');
     await lab.close();
   });
+
+  for (final (name, size) in [('', const Size(1440, 900)), ('-narrow', const Size(900, 600))]) {
+    testWidgets('follows only the lines you pick$name', (t) async {
+      final lab = await Lab.open(t, size: size);
+      await lab.tap('Blame');
+      final last = await lab.git(['log', '-1', '--format=%s', '--', path]);
+      await sees(lab, find.text(last).hitTestable());
+      Future<List<String>> theirs(String lines) async => (await lab.git(['log', '-s', '--format=%s', '-L$lines:$path'])).split('\n');
+      Finder number(int n) => find.text('$n').hitTestable().last;
+
+      // drag over the numbers, then make it longer with Shift
+      final drag = await t.startGesture(t.getCenter(number(5)), kind: PointerDeviceKind.mouse);
+      await drag.moveTo(t.getCenter(number(6)));
+      await drag.moveTo(t.getCenter(number(7)));
+      await drag.up();
+      await lab.rest();
+      expect(find.text('Lines 5 to 7'), findsOneWidget);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await t.tap(number(4));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await lab.rest();
+      expect(find.text('Lines 4 to 5'), findsOneWidget);
+      await t.tap(number(6));
+      await lab.rest();
+      expect(find.text('Line 6'), findsOneWidget);
+      await lab.shot('lines-picked$name');
+      await lab.tap('History of this line');
+      await sees(lab, find.text('Only line 6'));
+      final all = await theirs('6,6');
+      await sees(lab, row(all.first));
+      for (final s in all) {
+        expect(row(s), findsOneWidget);
+      }
+      expect(all.length, lessThan((await told(lab, path)).length + 1));
+      await lab.shot('lines-history$name');
+      await lab.tap(row(all.last));
+      expect(find.text(all.last).hitTestable(), findsAtLeastNWidgets(2));
+
+      // back to who changed them, where the lines are still picked, and to all of the file
+      await lab.tap(find.text('Blame').last);
+      expect(find.text('Line 6'), findsOneWidget);
+      await lab.tap('Pick none');
+      expect(find.text('Line 6'), findsNothing);
+      await lab.tap(find.text('History').last);
+      await sees(lab, find.text('Only line 6'));
+      await lab.tap('The whole file');
+      await sees(lab, row((await told(lab, path)).last));
+      expect(find.text('Only line 6'), findsNothing);
+
+      // the menu has the lines that came together
+      await lab.tap(find.text('Blame').last);
+      await t.tap(find.text(last).hitTestable().first);
+      await lab.rest();
+      await t.tap(find.textContaining(RegExp('History of (this line|these lines)')));
+      await lab.rest();
+      await sees(lab, find.textContaining('Only line'));
+      await sees(lab, row(last));
+      await lab.close();
+    });
+  }
 }

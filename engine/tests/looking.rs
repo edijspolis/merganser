@@ -5,9 +5,9 @@ mod lab;
 use lab::{run, try_run, Lab};
 use merganser_engine::git::diff::{self, ChangeKind, LineKind};
 use merganser_engine::git::graph::{Graph, MISSING, OWN};
-use merganser_engine::git::history::{MarkKind, Sought};
-use merganser_engine::git::repo::{Doing, Repo};
-use merganser_engine::git::{library, status, FaultKind};
+use merganser_engine::git::history::{MarkKind, Row, Sought};
+use merganser_engine::git::repo::{self, Doing, Repo};
+use merganser_engine::git::{chart, library, status, FaultKind};
 
 /// Every line drawn from a commit must arrive at each of its parents.
 fn lines_arrive(g: &Graph) {
@@ -184,6 +184,136 @@ fn counts_a_file_of_a_merge_only_when_the_merge_changed_it() {
     assert_eq!(find("side.txt"), ["Gone again", "Side"]);
     assert_eq!(find("deep/er"), ["Gone again", "Side"]);
     assert_eq!(find("mine.txt"), ["Merge side", "Mine"]);
+}
+
+/// What git says about the files each commit changed, a merge only those that differ from every side.
+fn told_by_git(b: &lab::Bench) -> Vec<(String, Vec<String>)> {
+    let all = b.git(&["log", "--all", "--full-history", "-c", "--name-only", "--no-renames", "--root", "--format=%x01%H"]);
+    all.split('\u{1}').skip(1).map(|c| (c.lines().next().unwrap().into(), c.lines().skip(1).filter(|l| !l.is_empty()).map(String::from).collect())).collect()
+}
+
+#[test]
+fn finds_the_same_files_as_git_in_tangled_merges() {
+    let lab = Lab::new();
+    let b = lab.empty("tangle");
+    let names = ["a", "a.b", "a/x", "a/y/z", "a-b/x", "ab", "c/d", "c/d/e", "c/d/f/g"];
+    // always the same, but nobody has to think of the cases
+    let mut dice = 7u32;
+    let mut roll = |n: u32| {
+        dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (dice >> 16) % n
+    };
+    let blobs = ["one", "two"].map(|text| {
+        b.write("text", text);
+        b.git(&["hash-object", "-w", "text"])
+    });
+    let mut tips: Vec<String> = Vec::new();
+    for n in 0..120 {
+        // a tree with some of the files, where a folder may be a file elsewhere
+b.git(&["read-tree", "--empty"]);
+        let mut taken: Vec<&str> = Vec::new();
+        let mut args = vec!["update-index".to_string(), "--add".into()];
+        for name in names {
+            let clash = |o: &&str| o.starts_with(&format!("{name}/")) || name.starts_with(&format!("{o}/"));
+            if roll(3) > 0 && !taken.iter().any(clash) {
+                taken.push(name);
+                let mode = if roll(8) == 0 { "100755" } else { "100644" };
+                args.extend(["--cacheinfo".into(), format!("{mode},{},{name}", blobs[roll(2) as usize])]);
+            }
+        }
+        b.git(&args.iter().map(String::as_str).collect::<Vec<_>>());
+        let tree = b.git(&["write-tree"]);
+        let mut args = vec!["commit-tree".to_string(), tree, "-m".into(), format!("{n}")];
+        for _ in 0..roll(4).min(tips.len() as u32) {
+            let parent = tips[tips.len() - 1 - roll(tips.len().min(5) as u32) as usize].clone();
+            if !args.contains(&parent) {
+                args.extend(["-p".into(), parent]);
+            }
+        }
+        tips.push(b.git(&args.iter().map(String::as_str).collect::<Vec<_>>()));
+        b.git(&["update-ref", &format!("refs/heads/t{n}"), tips.last().unwrap()]);
+    }
+    // nothing is drawn beyond forty branches, so one has them all
+    let mut args = vec!["commit-tree".to_string(), b.git(&["mktree"]), "-m".into(), "All".into()];
+    tips.iter().for_each(|t| args.extend(["-p".into(), t.clone()]));
+    let all = b.git(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    b.git(&["update-ref", "refs/heads/main", &all]);
+    let theirs = told_by_git(&b);
+    assert!(theirs.iter().filter(|t| !t.1.is_empty()).count() > 60);
+    let check = |indexed: bool| {
+        let fresh = lab.open("tangle");
+        let h = fresh.look().history;
+        assert_eq!(repo::index_of(&fresh.repo.gix().unwrap()).is_some(), indexed);
+        // twice: the second time it remembers
+        for name in names.iter().chain(&names) {
+            let mut want: Vec<u32> = theirs.iter().filter(|t| t.1.iter().any(|f| f.contains(name))).map(|t| h.graph.row(&gix::ObjectId::from_hex(t.0.as_bytes()).unwrap()).unwrap()).collect();
+            want.sort_unstable();
+            let ours = h.search_while(&Sought { file: name.to_string(), ..Sought::default() }, || true).unwrap();
+            assert_eq!(ours, want, "{name}, with the index: {indexed}");
+        }
+    };
+    check(false);
+    chart::write(&b.repo.root).unwrap();
+    check(true);
+}
+
+#[test]
+fn remembers_files_from_one_look_to_the_next() {
+    let lab = Lab::new();
+    let b = lab.sample();
+    let count = |file: &str| b.look().history.search_while(&Sought { file: file.into(), ..Sought::default() }, || true).unwrap().len();
+    let before = count("schedule");
+    b.write("schedule/new.txt", "new\n");
+    b.git(&["add", "schedule"]);
+    b.git(&["commit", "-q", "-m", "New", "--", "schedule"]);
+    assert_eq!((count("schedule"), count("schedule/new")), (before + 1, 1));
+    // one that was stopped leaves nothing wrong behind
+    let fresh = lab.sample();
+    let h = fresh.look().history;
+    assert!(h.search_while(&Sought { file: "schedule".into(), ..Sought::default() }, || false).is_err());
+    assert_eq!(h.search_while(&Sought { file: "schedule".into(), ..Sought::default() }, || true).unwrap().len(), before + 1);
+}
+
+#[test]
+fn has_git_write_its_index_for_a_long_history() {
+    let lab = Lab::new();
+    let b = lab.empty("long");
+    let mut text = String::new();
+    for n in 0..chart::WORTH + 50 {
+        text += &format!("commit refs/heads/main\ncommitter T <t@example.com> {} +0000\ndata 1\nx\nM 644 inline f{}\ndata 4\n{:04}\n", 1_700_000_000 + n, n % 9, n % 9999);
+    }
+    std::fs::write(lab.path("stream"), text).unwrap();
+    let done = std::process::Command::new("git").current_dir(&b.repo.root).args(["-c", "fastimport.unpackLimit=0", "fast-import", "--quiet"]).stdin(std::fs::File::open(lab.path("stream")).unwrap()).status().unwrap();
+    assert!(done.success());
+    b.git(&["reset", "-q", "--hard"]);
+    let index = b.repo.root.join(".git/objects/info/commit-graphs/commit-graph-chain");
+    // not when the settings are against it
+    b.git(&["config", "gc.writeCommitGraph", "false"]);
+    chart::write(&b.repo.root).unwrap();
+    assert!(!index.exists());
+    b.git(&["config", "--unset", "gc.writeCommitGraph"]);
+
+    let first = b.rows();
+    let pulse = b.repo.pulse();
+    assert!(chart::tend(&b.repo));
+    let start = std::time::Instant::now();
+    while !index.exists() {
+        assert!(start.elapsed().as_secs() < 60, "no index");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    b.git(&["commit-graph", "verify"]);
+    // it isn't a change in the repository, and there is nothing left to do
+    assert_eq!(b.repo.pulse(), pulse);
+    assert!(!chart::tend(&b.repo));
+    let again = lab.open("long");
+    let same = |a: &[Row], b: &[Row]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a.id, a.time, a.parents, a.lane) == (b.id, b.time, b.parents, b.lane));
+    assert!(same(&first, &again.rows()));
+    assert!(!chart::tend(&again.repo));
+
+    // a commit that stands for another one is drawn, whatever the index says
+    let (old, new) = (b.git(&["rev-parse", "HEAD~3"]), b.git(&["rev-parse", "HEAD~9"]));
+    b.git(&["replace", &old, &new]);
+    assert!(repo::index_of(&b.repo.gix().unwrap()).is_none());
 }
 
 #[test]

@@ -805,6 +805,10 @@ class Desk extends ChangeNotifier {
   /// The commits that changed a file, up to [from] or to where you are.
   Future<FileHistory> fileHistory(String path, {String? from, required int most}) => session.fileHistory(look: _look, path: path, from: from, most: most);
 
+  /// The commits that changed the lines from [first] to [last], as they are counted in the version [from] or in the file as it is now.
+  Future<LineHistory> lineHistory(String path, {String? from, required int first, required int last, required int most}) =>
+      session.lineHistory(look: _look, path: path, from: from, first: first, last: last, most: most);
+
   /// Who last changed each line of a file, in the version of a commit or as it is now.
   Future<BlameInfo> blame(String path, {String? at, bool all = false}) => session.blame(look: _look, path: path, at: at, all: all);
 

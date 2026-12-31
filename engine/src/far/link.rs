@@ -414,6 +414,51 @@ pub fn about<T: DeserializeOwned>(path: &Path, what: &str, args: impl Serialize)
     Some(pack(&args).and_then(|args| link.ask(0, what, &(spot.there, args))))
 }
 
+/// A clone that runs on a server.
+pub struct Running {
+    link: Arc<Link>,
+    number: u32,
+    pub host: String,
+}
+
+impl Running {
+    /// Never waits, as the window asks for it.
+    pub fn stop(&self) {
+        let _ = self.link.to.send(Say::Nudge { session: self.number, how: Nudge::Stop });
+    }
+}
+
+/// Clones on the server that has the folder `parent`, and returns the new folder as it is called here. Nothing when that
+/// has to be done here. `begun` gets the clone before it starts.
+pub fn clone(url: &str, parent: &Path, recent: bool, done: &Arc<AtomicU32>, begun: impl FnOnce(Running)) -> Option<Result<PathBuf, Problem>> {
+    // a folder of this computer is something else over there
+    if ops::is_local(url) {
+        return None;
+    }
+    let (host, spot, link) = match way(parent)? {
+        Ok(way) => way,
+        Err(p) => return Some(Err(p)),
+    };
+    let near = mount::short(&spot.host).to_string();
+    let run = || -> Result<PathBuf, Problem> {
+        let number: u32 = link.ask(0, "new_clone", &(&spot.there, pack(&())?))?;
+        locked(&link.ears.progress).insert(number, done.clone());
+        begun(Running { link: link.clone(), number, host: near.clone() });
+        let name: Result<String, Problem> = pack(&(number, url, recent)).and_then(|args| link.ask(0, "clone", &(&spot.there, args)));
+        locked(&link.ears.progress).remove(&number);
+        Ok(parent.join(name?))
+    };
+    Some(run().map_err(|mut p| {
+        host.note(&p);
+        if p.detail.contains("Permission denied (") {
+            p.message = format!("{near} has no SSH key that is accepted there. Yours stays on this computer.");
+        } else if p.detail.contains("Host key verification failed") {
+            p.message = format!("{near} doesn't know that server yet. Connect to it once with ssh from there.");
+        }
+        p
+    }))
+}
+
 pub fn open(path: &Path) -> Option<Result<Far, Snag>> {
     let (host, spot, link) = match way(path)? {
         Ok(way) => way,
