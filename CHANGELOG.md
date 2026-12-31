@@ -30,6 +30,8 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 - Branches that were squashed or rebased into another one count as merged, also when that happened in a pull request, and can be cleaned up with the rest.
 - Many files that are staged and then changed again are read in one go. With 400 of them in a big repository it takes one second in place of six.
 - What you pick in a menu now also works when another program switched the branch while the menu was open.
+- Fixed on Windows: a file or folder with a name such as `a&b` could run a part of its name as a command when it was opened in another program. A script in a repository could also be started in place of a program with the same name.
+- Fixed on Windows: showing a folder in Explorer opens that folder.
 
 ## 1.9.0
 
