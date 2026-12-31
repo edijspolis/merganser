@@ -20,6 +20,7 @@ Each version has a heading of its own. `tool/release.sh` publishes the text unde
 - Filtering by file is instant after the first time, and blame is up to three times faster in long histories.
 - Folders on a server: Merganser asks whether git should run there before it opens the first one or clones into one, so you no longer wait for the slow way first.
 - Clones into a folder on a server run on that server when git does.
+- Linux (X11): the window is drawn with about half the work, so the moving water takes much less of your processor.
 - What you pick in a menu now also works when another program switched the branch while the menu was open.
 
 ## 1.9.0

@@ -34,8 +34,9 @@ class Motion extends ChangeNotifier with WidgetsBindingObserver {
   static final _x11 = Platform.isLinux && (Platform.environment['GDK_BACKEND'] == 'x11' || !Platform.environment.containsKey('WAYLAND_DISPLAY'));
 
   /// Milliseconds from one tick to the next. On X11, Flutter copies every frame from the graphics card to memory and
-  /// back. That takes 30 ms for a full HD window, and longer for larger ones.
-  static int beat(Size window, {required bool x11}) => x11 ? max(33, window.width * window.height ~/ 60000) : 33;
+  /// back. That takes 18 ms for a full HD window, and 45 for one in 4K, so 20 a second have
+  /// to do there, and fewer in larger windows.
+  static int beat(Size window, {required bool x11}) => x11 ? max(50, window.width * window.height ~/ 60000) : 33;
 
   /// The same for this window, as it is now.
   static int get pace => beat(WidgetsBinding.instance.platformDispatcher.views.firstOrNull?.physicalSize ?? Size.zero, x11: _x11);

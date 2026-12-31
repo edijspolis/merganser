@@ -1417,8 +1417,9 @@ class Shell extends ChangeNotifier {
   /// Asks where git should run for a folder on a server before anything there is read, as that takes long from here.
   /// The answer counts for every folder of that server. False when you don't want to open it after all.
   /// With [about], that is said in place of what goes for opening it.
-  Future<bool> _whereToRun(String folder, {String Function(String server)? about}) async {
-    final found = await serverOf(path: folder);
+  /// [looking] is shown while it finds out.
+  Future<bool> _whereToRun(String folder, {String Function(String server)? about, String? looking}) async {
+    final which = serverOf(path: folder), found = await (looking == null ? which : _wait(looking, which));
     if (_gone) return false;
     if (found == null || settings.servers.containsKey(found)) return true;
     // when the app starts, there may be no window to ask in yet
@@ -1846,8 +1847,9 @@ class Shell extends ChangeNotifier {
   }
 
   Future<void> take(String folder) async {
-    if (!await _whereToRun(await _real(folder))) return;
-    final found = await _wait('Looking for repositories in ${baseName(folder)}', findRepositories(folder: folder, deep: 5));
+    final looking = 'Looking for repositories in ${baseName(folder)}';
+    if (!await _whereToRun(await _wait(looking, _real(folder)), looking: looking)) return;
+    final found = await _wait(looking, findRepositories(folder: folder, deep: 5));
     // the folder itself, or something for `open` to explain
     if (found.isEmpty || found.first == folder) return open(folder);
     final added = found.where(settings.add).length;

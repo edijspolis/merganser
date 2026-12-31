@@ -37,7 +37,7 @@ void main() {
   });
 
   test('draws large windows less often where that is slow', () {
-    expect(Motion.beat(const Size(1920, 1080), x11: true), lessThan(36));
+    expect(Motion.beat(const Size(1920, 1080), x11: true), 50);
     expect(Motion.beat(const Size(3840, 2160), x11: true), greaterThan(120));
     expect(Motion.beat(const Size(3840, 2160), x11: false), 33);
   });
