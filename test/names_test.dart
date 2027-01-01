@@ -77,6 +77,17 @@ void main() {
   // read from the file, as a git of this test would get in the way of the engine's
   Future<String> mail(Lab lab) async => RegExp(r'email = (\S+)').firstMatch(lab.read('.git/config'))?[1] ?? 'none';
 
+  test('a repository that is forgotten leaves no choice behind for the next one in its folder', () {
+    final at = Directory.systemTemp.createTempSync('merganser');
+    final settings = Settings(at.path)..named.addAll({'/code/picked': '', '/code/written': 'Mara <mara@work.example>'});
+    settings
+      ..forget('/code/picked')
+      ..forget('/code/written')
+      ..saveNow();
+    expect(settings.named, {'/code/written': 'Mara <mara@work.example>'});
+    at.deleteSync(recursive: true);
+  });
+
   testWidgets('a repository gets the name that is for it', (t) async {
     final lab = await open(t);
     await lab.tap(find.textContaining('Changes'));
@@ -160,7 +171,11 @@ void main() {
     await t.runAsync(() => lab.shell.names.pick(lab.desk, null));
     await t.runAsync(lab.shell.names.settleAll);
     expect(await mail(lab), 'none');
-    // and so does what was set elsewhere
+    // until the repository is forgotten, as another one in this folder gets the name for its place
+    lab.shell.settings.forget(lab.desk.path);
+    await t.runAsync(lab.shell.names.settleAll);
+    expect(await mail(lab), 'mara@work.example');
+    // what was set elsewhere stays, too
     lab.shell.settings.named.clear();
     await lab.rest();
     await lab.git(['config', 'user.email', 'by@hand.example']);

@@ -228,6 +228,8 @@ class Settings {
   void forget(String path) {
     repositories.removeWhere((r) => r.path == path);
     drafts.remove(path);
+    // another one may come to the same folder. A name that Merganser wrote is still in this one, and goes on with the list
+    if (named[path] == '') named.remove(path);
     if (last == path) last = null;
     save();
   }
