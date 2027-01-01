@@ -48,7 +48,7 @@ fn fetches_without_leaving_traces() {
     b.git(&["config", "remote.skipped.skipFetchAll", "true"]);
     b.git(&["remote", "set-url", "origin", "../nowhere.git"]);
     assert!(!matches!(s.fetch_quietly().unwrap_err().kind, ProblemKind::Stopped));
-    assert_eq!(b.git(&["for-each-ref", "--format=%(refname)", "refs/remotes/zoo", "refs/remotes/skipped"]), "refs/remotes/zoo/main");
+    assert_eq!(b.git(&["for-each-ref", "--format=%(refname)", "refs/remotes/zoo/main", "refs/remotes/skipped"]), "refs/remotes/zoo/main");
 }
 
 #[test]

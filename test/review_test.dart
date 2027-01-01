@@ -65,6 +65,20 @@ void main() {
     await lab.rest();
     expect(find.textContaining('Something changed there'), findsNothing);
     expect(find.textContaining('3 files not committed yet'), findsOneWidget);
+    // in folders, which needs no reading
+    expect(find.text('All 3 files'), findsNothing);
+    lab.shell.showFolders(true);
+    await lab.rest();
+    await lab.tap('All 3 files');
+    await lab.shot('review-folders');
+    await lab.tap(find.text('3 files'));
+    expect(find.textContaining('third.ts', findRichText: true), findsNothing);
+    await lab.tap(find.text('3 files'));
+    await lab.tap(find.textContaining('third.ts', findRichText: true).last);
+    await lab.until(() => find.text('src/third.ts').evaluate().isNotEmpty, 'the lines of the third file');
+    await lab.tap('All 3 files');
+    await lab.tap('One list');
+    expect(find.text('All 3 files'), findsNothing);
     // nothing was touched by looking
     expect(await lab.git(['status', '--porcelain'], at: at), ' M src/login.ts\n?? src/session.ts\n?? src/third.ts');
     await lab.tap('Close');

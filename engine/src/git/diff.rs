@@ -514,7 +514,7 @@ pub fn between(repo: &gix::Repository, old: Option<&gix::Tree>, new: &gix::Tree)
         let kind = if modes.iter().any(|m| m.is_commit()) { ChangeKind::Submodule } else { kind };
         out.push(Pair { sum: FileSum { path, old_path, kind, added: 0, removed: 0, binary: false }, old, new });
     }
-    out.sort_by(|a, b| a.sum.path.cmp(&b.sum.path));
+    out.sort_by_cached_key(|p| super::order::by_path(&p.sum.path));
     Ok(out)
 }
 

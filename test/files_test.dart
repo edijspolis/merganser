@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:merganser/engine/api/types.dart';
+import 'package:merganser/model/settings.dart';
 
 import 'lab.dart';
 
@@ -217,7 +218,7 @@ void main() {
     await lab.tap('Compact rows');
     await lab.shot('files-compact');
     expect(seen(), greaterThan(before * 3 ~/ 2));
-    expect(lab.shell.settings.compact, isTrue);
+    expect(lab.shell.settings.rows, FileRows.compact);
     // clicking, picking, ticking and walking go by the new height
     await lab.tap(row(all[2]));
     expect(lab.desk.openChange, all[2]);
@@ -235,10 +236,10 @@ void main() {
     final list = Scrollable.of(t.element(find.bySemanticsLabel('Include ${all.last} in the commit')));
     list.position.jumpTo(38 * 10);
     await lab.rest();
-    lab.shell.showCompact(false);
+    lab.shell.showRows(FileRows.roomy);
     await lab.rest();
     expect(list.position.pixels, 68 * 10);
-    lab.shell.showCompact(true);
+    lab.shell.showRows(FileRows.compact);
     await lab.rest();
     expect(list.position.pixels, 38 * 10);
     await lab.close();

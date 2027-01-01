@@ -307,7 +307,8 @@ pub(super) fn part_of(repo: &Repo, lib: &gix::Repository, change: &Change, pick:
         return Ok((mode_on_disk(&repo.root.join(&pick.path)).into(), id));
     }
     let id = lib.write_blob(&text).map_err(unreadable)?.detach();
-    let tree = lib.head_commit().and_then(|c| c.tree()).map_err(unreadable)?;
+    let head = repo.head(&lib)?.id.ok_or_else(|| Fault::other("There is no commit yet."))?;
+    let tree = lib.find_commit(head).map_err(unreadable)?.tree().map_err(unreadable)?;
     let entry = tree.lookup_entry_by_path(change.sum.old_path.as_ref().unwrap_or(&pick.path)).map_err(unreadable)?;
     let mode = entry.map_or_else(|| "100644".into(), |e| format!("{:o}", e.mode().value()));
     Ok((mode, id))

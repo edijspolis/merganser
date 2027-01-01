@@ -12,12 +12,14 @@ import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
 import '../model/desk.dart';
+import '../model/settings.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'checks.dart';
 import 'commit_menu.dart';
 import 'parts.dart';
 import 'file_sheet.dart';
+import 'files_list.dart';
 import 'linked.dart';
 import 'pictures.dart';
 import 'shelf.dart';
@@ -44,6 +46,7 @@ class _CommitSheetState extends State<CommitSheet> {
   final _scroll = ScrollController(), _sideways = Sideways();
   String? _shown;
   bool _allFiles = false, _wholeBody = false;
+  final _folds = <String>{};
 
   @override
   void dispose() {
@@ -70,6 +73,7 @@ class _CommitSheetState extends State<CommitSheet> {
     if (_shown != info.id) {
       _shown = info.id;
       _allFiles = _wholeBody = false;
+      _folds.clear();
       _sideways.to(0);
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
@@ -90,6 +94,7 @@ class _CommitSheetState extends State<CommitSheet> {
               sliver: SliverToBoxAdapter(
                 child: FileTabs(
                   files: files,
+                  folders: widget.shell.settings.rows == FileRows.folders,
                   open: desk.openingFile ?? diff?.path,
                   all: _allFiles,
                   onOpen: _openFile,
@@ -99,14 +104,7 @@ class _CommitSheetState extends State<CommitSheet> {
               ),
             ),
             if (_allFiles)
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 8),
-                sliver: SliverFixedExtentList.builder(
-                  itemExtent: 40,
-                  itemCount: files.length,
-                  itemBuilder: (_, i) => FileLine(files[i], on: files[i].path == diff?.path, onTap: () => _openFile(files[i].path), onRightTap: (at) => _fileMenu(info, files[i], at)),
-                ),
-              )
+              FilesList(shell: widget.shell, files: files, open: diff?.path, folds: _folds, onOpen: _openFile, onMenu: (f, at) => _fileMenu(info, f, at))
             else ...[
               SliverPadding(
                 padding: EdgeInsets.only(top: 14, bottom: 6),
@@ -398,8 +396,11 @@ class _CommitSheetState extends State<CommitSheet> {
 
 /// The files as tabs. When there are many, the first few and a way to see all of them.
 class FileTabs extends StatelessWidget {
-  const FileTabs({super.key, required this.files, required this.open, required this.all, required this.onOpen, this.onMenu, required this.onAll});
+  const FileTabs({super.key, required this.files, this.folders = false, required this.open, required this.all, required this.onOpen, this.onMenu, required this.onAll});
   final List<FileInfo> files;
+
+  /// Files are listed in their folders, which helps with a few of them already.
+  final bool folders;
 
   /// The path of the file whose lines are shown.
   final String? open;
@@ -416,7 +417,10 @@ class FileTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     const most = 8;
     var shown = files;
-    if (files.length > most + 1) {
+    if (all) {
+      // the list has them, and needs the room
+      shown = const [];
+    } else if (files.length > most + 1) {
       shown = files.take(most).toList();
       final now = files.where((f) => f.path == open).firstOrNull;
       if (now != null && !shown.contains(now)) shown = [now, ...shown.take(most - 1)];
@@ -428,7 +432,7 @@ class FileTabs extends StatelessWidget {
         children: [
           for (final f in shown)
             _Tab(
-              on: f.path == open && !all,
+              on: f.path == open,
               tip: f.oldPath != null && f.oldPath != f.path ? '${f.path}, before ${f.oldPath}' : f.path,
               onTap: () => onOpen(f.path),
               onRightTap: onMenu == null ? null : (at) => onMenu!(f, at),
@@ -441,7 +445,7 @@ class FileTabs extends StatelessWidget {
                 ],
               ),
             ),
-          if (files.length > shown.length) _Tab(on: all, onTap: onAll, child: Text(all ? 'Back to the lines' : 'All ${grouped(files.length)} files')),
+          if (files.length > shown.length || (folders && files.length > 2)) _Tab(on: all, onTap: onAll, child: Text(all ? 'Back to the lines' : 'All ${grouped(files.length)} files')),
         ],
       ),
     );
@@ -450,8 +454,11 @@ class FileTabs extends StatelessWidget {
 
 /// A file in the list of all of them.
 class FileLine extends StatelessWidget {
-  const FileLine(this.file, {super.key, required this.on, required this.onTap, this.onRightTap});
+  const FileLine(this.file, {super.key, this.depth, required this.on, required this.onTap, this.onRightTap});
   final FileInfo file;
+
+  /// How many folders it is in, if these are shown around it.
+  final int? depth;
   final bool on;
   final VoidCallback onTap;
   final void Function(Offset at)? onRightTap;
@@ -465,7 +472,7 @@ class FileLine extends StatelessWidget {
       hover: Ink.soft,
       radius: 12,
       inset: true,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      padding: EdgeInsets.only(left: 14 + folderIndent(depth ?? 0), right: 14),
       child: Row(
         children: [
           Expanded(
@@ -473,10 +480,11 @@ class FileLine extends StatelessWidget {
               TextSpan(
                 children: [
                   TextSpan(text: baseName(file.path)),
-                  TextSpan(
-                    text: '  ${folderName(file.path)}',
-                    style: Type.ui(size: 14, color: Ink.dim),
-                  ),
+                  if (depth == null)
+                    TextSpan(
+                      text: '  ${folderName(file.path)}',
+                      style: Type.ui(size: 14, color: Ink.dim),
+                    ),
                 ],
               ),
               maxLines: 1,

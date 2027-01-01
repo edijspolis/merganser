@@ -66,6 +66,11 @@ pub fn between(from: &Path, to: &Path) -> PathBuf {
 
 /// The folders where branches are open, except this one. Git doesn't let two folders have the same branch.
 pub fn elsewhere(repo: &Repo) -> HashMap<String, String> {
+    if repo.common_dir.join("reftable").is_dir() {
+        // what they have open isn't in files, so git has to say it
+        let all = if places(repo).is_empty() { Vec::new() } else { list(repo).unwrap_or_default() };
+        return all.into_iter().filter(|t| !t.here).filter_map(|t| Some((t.branch?, as_listed(&t.path)))).collect();
+    }
     let on = |dir: &Path| Some(std::fs::read_to_string(dir.join("HEAD")).ok()?.trim().strip_prefix("ref: refs/heads/")?.to_string());
     let mut all = HashMap::new();
     if repo.git_dir != repo.common_dir && repo.common_dir.ends_with(".git") {

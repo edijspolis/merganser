@@ -16,6 +16,9 @@ class Known {
 /// When the paper is light.
 enum Light { day, night, system }
 
+/// How changed files are listed: on two lines each, on one, or in their folders.
+enum FileRows { roomy, compact, folders }
+
 /// What the app remembers between runs, in one small file of its own.
 class Settings {
   Settings(this.folder);
@@ -41,8 +44,7 @@ class Settings {
   Light light = Light.system;
   bool sideBySide = false, ignoreSpaces = false, stillWater = false;
 
-  /// The changed files take one line each.
-  bool compact = false;
+  FileRows rows = FileRows.roomy;
 
   /// How large everything in the window is, in percent.
   int textSize = 100;
@@ -96,7 +98,8 @@ class Settings {
       sideBySide = all['sideBySide'] == true;
       ignoreSpaces = all['ignoreSpaces'] == true;
       stillWater = all['stillWater'] == true;
-      compact = all['compact'] == true;
+      // until 2.0.0, there were only two of them
+      rows = FileRows.values.where((r) => r.name == all['rows']).firstOrNull ?? (all['compact'] == true ? FileRows.compact : FileRows.roomy);
       if (all['textSize'] case final int n when textSizes.contains(n)) textSize = n;
       if (all['details'] case final num n when n > 0 && n < 1) details = n.toDouble();
       if (all['fetchEvery'] case final int n when fetchChoices.contains(n)) fetchEvery = n;
@@ -139,7 +142,7 @@ class Settings {
     'sideBySide': sideBySide,
     'ignoreSpaces': ignoreSpaces,
     'stillWater': stillWater,
-    'compact': compact,
+    'rows': rows.name,
     'textSize': textSize,
     'details': details,
     'fetchEvery': fetchEvery,

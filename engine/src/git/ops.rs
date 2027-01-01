@@ -10,7 +10,7 @@ use super::cli::{self, git, look, Stop};
 use super::commit::{self, Made};
 use super::fault::unreadable;
 use super::repo::{cut_off, doing, Doing, Repo};
-use super::{away, branches, keys, lines, parts, patch, remotes, rewrite, stashes, tags, trees, Fault, FaultKind, Outcome};
+use super::{away, branches, keys, lines, parts, patch, refs, remotes, rewrite, stashes, tags, trees, Fault, FaultKind, Outcome};
 
 /// How to take the last action back.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,7 +114,7 @@ pub fn switch(repo: &Repo, name: &str, remote_only: bool, stash_first: bool) -> 
         let names = remotes::names(&lib);
         let (server, bare) = remotes::split(&names, name).unwrap_or(("copy", name));
         // yours of that name may follow another server
-        let taken = lib.try_find_reference(&format!("refs/heads/{bare}")).map_err(unreadable)?.is_some();
+        let taken = refs::exists(&lib, &format!("refs/heads/{bare}"))?;
         let local = if taken { format!("{server}-{bare}") } else { bare.into() };
         c.args(["--track", "-c", &local]).arg(format!("refs/remotes/{name}"));
     } else {
@@ -174,18 +174,18 @@ const SQUASH: &str = "merganser-squash";
 
 /// The branch that is coming in as one commit, and its end, when git stopped in the middle of that.
 pub fn squashing(repo: &gix::Repository) -> Option<(ObjectId, String)> {
-    let read = |name: &str| std::fs::read_to_string(repo.git_dir().join(name)).ok();
-    let note = read(SQUASH)?;
+    let note = std::fs::read_to_string(repo.git_dir().join(SQUASH)).ok()?;
     let (made, rest) = note.trim().split_once(' ')?;
     let (tip, name) = rest.split_once(' ')?;
     // one that was left behind says nothing about what goes on now
-    (read("CHERRY_PICK_HEAD")?.trim() == made).then_some((ObjectId::from_hex(tip.as_bytes()).ok()?, name.to_string()))
+    (refs::under_way(repo, "CHERRY_PICK_HEAD")?.to_string() == made).then_some((ObjectId::from_hex(tip.as_bytes()).ok()?, name.to_string()))
 }
 
 /// Clears the note about that away once it is over.
 pub(super) fn forget_squash(repo: &Repo) {
-    if !repo.git_dir.join("CHERRY_PICK_HEAD").exists() {
-        let _ = std::fs::remove_file(repo.git_dir.join(SQUASH));
+    let note = repo.git_dir.join(SQUASH);
+    if note.exists() && repo.gix().is_ok_and(|lib| refs::under_way(&lib, "CHERRY_PICK_HEAD").is_none()) {
+        let _ = std::fs::remove_file(note);
     }
 }
 
@@ -293,7 +293,7 @@ pub(super) fn past_empty(repo: &Repo, name: &str, mut ran: cli::Ran) -> Outcome<
 }
 
 fn stopped_at_one(repo: &Repo) -> bool {
-    ["CHERRY_PICK_HEAD", "REVERT_HEAD"].iter().any(|f| repo.git_dir.join(f).exists())
+    repo.gix().is_ok_and(|lib| ["CHERRY_PICK_HEAD", "REVERT_HEAD"].iter().any(|n| refs::under_way(&lib, n).is_some()))
 }
 
 /// Git stops, too, when a copied commit turns out to change nothing.

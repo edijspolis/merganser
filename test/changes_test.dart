@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:merganser/look/field.dart';
 import 'package:merganser/look/ink.dart';
 import 'package:merganser/model/desk.dart';
 import 'package:merganser/model/shell.dart';
@@ -12,8 +13,8 @@ import 'lab.dart';
 void main() {
   setUpAll(wake);
 
-  Future<Lab> open(WidgetTester t) async {
-    final lab = await Lab.open(t);
+  Future<Lab> open(WidgetTester t, {Size size = const Size(1440, 900)}) async {
+    final lab = await Lab.open(t, size: size);
     await lab.tap(find.textContaining('Changes'));
     expect(find.text('4 files changed'), findsOneWidget);
     return lab;
@@ -276,6 +277,43 @@ void main() {
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await lab.rest();
     expect(await lab.git(['log', '-1', '--format=%s']), 'Quick');
+    await lab.close();
+  });
+
+  testWidgets('has room for the files in a low window', (t) async {
+    final lab = await open(t, size: const Size(900, 600));
+    double box() => t.getSize(find.ancestor(of: message(), matching: find.byType(FieldFrame))).height;
+    final small = box(), row = find.text('curve.ts');
+    expect(small, lessThan(60));
+    // three whole files, where there was one
+    expect(t.getBottomLeft(row).dy, lessThan(t.getTopLeft(find.text('Message')).dy - 20));
+    await lab.shot('changes-low');
+    // it grows when you go there, and what is above it can be clicked from there, although it shrinks again
+    await lab.tap(message());
+    expect(box(), greaterThan(small + 40));
+    await lab.shot('changes-low-writing');
+    final mouse = await t.startGesture(t.getCenter(find.text('Co-author')), kind: PointerDeviceKind.mouse);
+    await t.pump(const Duration(milliseconds: 200));
+    expect(box(), greaterThan(small + 40));
+    await mouse.up();
+    await lab.rest();
+    expect(find.text('Who wrote this with you?'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await lab.rest();
+    await t.enterText(message(), 'One');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await lab.rest();
+    expect(box(), greaterThan(small + 40), reason: 'what you wrote stays in sight');
+    await t.enterText(message(), '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await lab.rest();
+    expect(box(), small);
+    // what is below the message in a higher window is in the menu
+    expect(find.text('Stash everything for later'), findsNothing);
+    await lab.tap(find.bySemanticsLabel('More').first);
+    await lab.shot('changes-low-menu');
+    await lab.tap('Stash everything for later');
+    expect(await lab.git(['status', '--porcelain']), '');
     await lab.close();
   });
 }

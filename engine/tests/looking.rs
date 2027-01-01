@@ -7,7 +7,7 @@ use merganser_engine::git::diff::{self, ChangeKind, LineKind};
 use merganser_engine::git::graph::{Graph, MISSING, OWN};
 use merganser_engine::git::history::{MarkKind, Row, Sought};
 use merganser_engine::git::repo::{self, Doing, Repo};
-use merganser_engine::git::{chart, library, status, FaultKind};
+use merganser_engine::git::{chart, library, status, FaultKind, order};
 
 /// Every line drawn from a commit must arrive at each of its parents.
 fn lines_arrive(g: &Graph) {
@@ -346,8 +346,11 @@ fn agrees_with_git_about_commits() {
     let (h, git) = (b.look().history, b.repo.gix().unwrap());
     for id in &h.graph.ids {
         let shown = b.git(&["show", "--first-parent", "--format=", "--numstat", &id.to_string()]);
+        // the same files, but in the order that the app lists them in
+        let mut shown: Vec<&str> = shown.lines().collect();
+        shown.sort_by_cached_key(|l| order::by_path(l.rsplit('\t').next().unwrap()));
         let mine: Vec<String> = diff::detail(&git, None, *id).unwrap().files.iter().map(|f| format!("{}\t{}\t{}", f.added, f.removed, f.path)).collect();
-        assert_eq!(mine.join("\n"), shown);
+        assert_eq!(mine, shown);
     }
 }
 

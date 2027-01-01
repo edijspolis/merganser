@@ -18,6 +18,7 @@ class Field extends StatelessWidget {
     this.autofocus = false,
     this.secret = false,
     this.lines = 1,
+    this.least,
     this.padding = EdgeInsets.zero,
     this.enabled = true,
   });
@@ -33,6 +34,9 @@ class Field extends StatelessWidget {
   /// Shows dots in place of what you type.
   final bool secret;
   final int lines;
+
+  /// With fewer than [lines], it starts with these and grows as you type.
+  final int? least;
   final EdgeInsets padding;
 
   @override
@@ -50,7 +54,7 @@ class Field extends StatelessWidget {
         obscureText: secret,
         autocorrect: !secret,
         enableSuggestions: !secret,
-        minLines: lines,
+        minLines: least ?? lines,
         maxLines: lines,
         style: base,
         cursorColor: paper ? Ink.plus : Ink.ringOnWater,
@@ -62,6 +66,7 @@ class Field extends StatelessWidget {
           contentPadding: padding,
           border: InputBorder.none,
           hintText: hint,
+          hintMaxLines: least,
           hintStyle: base.copyWith(color: hintColor ?? (paper ? Ink.hint : Ink.haze)),
         ),
       ),

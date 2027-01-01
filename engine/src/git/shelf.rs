@@ -61,7 +61,7 @@ pub fn folder(repo: &Repo, id: ObjectId, path: &str) -> Outcome<Vec<Item>> {
         let size = if kind == ItemKind::File { lib.find_header(e.object_id()).map_err(unreadable)?.size() } else { 0 };
         out.push(Item { name: e.filename().to_str_lossy().into_owned(), kind, size });
     }
-    out.sort_by_cached_key(|i| (i.kind != ItemKind::Folder, i.name.to_lowercase(), i.name.clone()));
+    out.sort_by_cached_key(|i| (i.kind != ItemKind::Folder, super::order::by_path(&i.name)));
     Ok(out)
 }
 

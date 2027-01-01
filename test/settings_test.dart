@@ -15,11 +15,11 @@ void main() {
       ..remember('/code/one')
       ..remember('/code/two')
       ..sideBySide = true
-      ..compact = true
+      ..rows = FileRows.folders
       ..drafts['/code/one'] = 'Half a "thought"\n'
       ..saveNow();
     final b = Settings(where)..load();
-    expect((b.last, b.sideBySide, b.compact, b.stillWater), ('/code/two', true, true, false));
+    expect((b.last, b.sideBySide, b.rows, b.stillWater), ('/code/two', true, FileRows.folders, false));
     expect(b.repositories.map((r) => r.path), containsAll(['/code/one', '/code/two']));
     expect(b.drafts['/code/one'], 'Half a "thought"\n');
     File('$where/settings.json').writeAsStringSync('{"repositories": 3');

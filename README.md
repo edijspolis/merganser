@@ -31,7 +31,7 @@ Get the file for your system from the [latest release](https://github.com/edijsp
 | Windows, 64-bit | `merganser_…_windows_x64.zip` |
 | macOS 12 or newer, Intel and Apple Silicon | `merganser_…_universal.dmg` |
 
-It needs git 2.34 or newer. No repository at hand? "Try a sample repository" makes the one in these pictures.
+It needs git 2.34 or newer, and 2.45 or newer for repositories in the reftable format. No repository at hand? "Try a sample repository" makes the one in these pictures.
 
 ### Linux
 
@@ -132,6 +132,8 @@ Click a line to open it.
 - **Many files**: the arrow keys walk through the changed files, and Space ticks one. Ctrl+F filters them by name. Hold Shift or Ctrl and
   click to pick several, then right-click to tick, stash or throw away the changes to all of them, or save them as a patch.
   With many files, compact rows from the dots at the top show nearly twice as many.
+- **Folders**: the dots also list the files in their folders. Fold a folder, tick all in it at once, or right-click it to stash, throw away
+  or save what is in it. The files of commits, reviews, comparisons, stashes and pull requests can be listed the same way.
 - **Changed lines**: throw one line, one change or everything you left out away, from the menu of a line in Changes.
   All of that can be undone.
 - **Stashes**: everything you put aside, from the button under the commit message, or only what is ticked, from the dots at the
@@ -296,6 +298,7 @@ server loses, and stops if anyone pushed in the meantime.
 | ← or → in a merge | The decision before, or the next one |
 | Enter in a merge | What the large button says: the next open decision, or finish |
 | ↑ ↓, Space in Changes | Walk through the files, tick or untick |
+| ← → in Changes | Fold or open a folder, when the files are listed in folders |
 | Shift+click, Ctrl+click, Shift+↑ ↓, Ctrl+A in Changes | Pick several files |
 | Right click on a commit, or Shift+F10 | Everything that can be done with it |
 | Shift+click on a commit, Shift+↑ ↓ | Pick all commits up to there |
@@ -391,6 +394,7 @@ After changing `engine/src/api/`, run `flutter_rust_bridge_codegen generate`. Af
     tool/test.sh test/history_test.dart     # of the app, only this
     tool/test.sh --far                      # of the app, with git on a pretended server
     GIT_DEFAULT_HASH=sha256 tool/test.sh    # any of these, with repositories that have SHA-256 hashes
+    GIT_DEFAULT_REF_FORMAT=reftable tool/test.sh    # with branches in tables, which needs git 2.45 or newer
 
 All of it works on throwaway repositories in the temporary folder. The app's tests click through real screens with the
 real engine, and `monkey_test.dart` clicks at random. `SHOTS=some/folder tool/test.sh` keeps pictures of what they saw.

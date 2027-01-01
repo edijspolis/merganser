@@ -2,7 +2,6 @@
 //! branches have been, so they can be found and brought back.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 
 use gix::bstr::ByteSlice;
 use gix::ObjectId;
@@ -10,7 +9,7 @@ use gix::ObjectId;
 use super::cli::{self, git, look};
 use super::fault::unreadable;
 use super::repo::Repo;
-use super::{stashes, Outcome};
+use super::{refs, stashes, Outcome};
 
 /// Nobody looks through more than this.
 const LINES: usize = 200;
@@ -96,7 +95,7 @@ pub fn find(repo: &Repo, deep: bool) -> Outcome<Vec<Line>> {
         return Ok(Vec::new());
     }
 
-    let log = Log::read(repo, &lib);
+    let log = Log::read(&lib);
     let known: HashMap<ObjectId, usize> = all.iter().enumerate().map(|(i, g)| (g.id, i)).collect();
     // parents always come after their children
     let (mut held, mut lines) = (HashSet::new(), Vec::new());
@@ -161,37 +160,28 @@ struct Log {
 }
 
 impl Log {
-    fn read(repo: &Repo, lib: &gix::Repository) -> Log {
+    fn read(lib: &gix::Repository) -> Log {
         let mut log = Log::default();
-        let logs = repo.common_dir.join("logs");
-        let now = |head: &gix::Repository| head.head_name().ok().flatten().map(|n| n.shorten().to_str_lossy().into_owned());
-        let exists = |name: &str| matches!(lib.try_find_reference(&format!("refs/heads/{name}")), Ok(Some(_)));
-        log.head(&repo.git_dir.join("logs/HEAD"), now(lib), &exists);
-        // other folders of the same repository
-        for other in std::fs::read_dir(repo.common_dir.join("worktrees")).into_iter().flatten().flatten() {
-            if other.path() != repo.git_dir {
-                log.head(&other.path().join("logs/HEAD"), None, &exists);
-            }
-        }
-        if repo.git_dir != repo.common_dir {
-            log.head(&logs.join("HEAD"), None, &exists);
-        }
-        let mut found = Vec::new();
-        for (kind, mine) in [("refs/heads", true), ("refs/remotes", false)] {
-            files(&logs.join(kind), "", &mut |path, name| found.push((path.to_path_buf(), name.to_string(), mine)));
-        }
-        for (path, name, mine) in found {
-            for (old, time, what) in entries(&path) {
+        let short = |full: &str| full.strip_prefix("refs/heads/").unwrap_or(full).to_string();
+        let now = refs::head(lib).ok().and_then(|h| h.0).map(|b| short(&b));
+        let exists = |name: &str| refs::exists(lib, &format!("refs/heads/{name}")).unwrap_or(false);
+        for (name, entries) in refs::logs(lib) {
+            let Some((name, mine)) = ["refs/heads/", "refs/remotes/"].iter().enumerate().find_map(|(i, k)| Some((name.strip_prefix(k)?, i == 0))) else {
+                // where you have been, here or in another folder of the same repository
+                log.head(entries, now.clone().filter(|_| name == "HEAD"), &exists);
+                continue;
+            };
+            for (old, time, what) in moves(entries) {
                 let why = if mine { reason(&what).unwrap_or(Why::Moved) } else { Why::Replaced };
-                log.add(old, Left { why, branch: Some(name.clone()), time, step: false, sure: true });
+                log.add(old, Left { why, branch: Some(name.to_string()), time, step: false, sure: true });
             }
         }
         log
     }
 
     /// Goes through where you have been, from the end, because only leaving a branch tells which one it was.
-    fn head(&mut self, path: &Path, mut on: Option<String>, exists: &dyn Fn(&str) -> bool) {
-        for (old, time, what) in entries(path).into_iter().rev() {
+    fn head(&mut self, entries: Vec<refs::Entry>, mut on: Option<String>, exists: &dyn Fn(&str) -> bool) {
+        for (old, time, what) in moves(entries).into_iter().rev() {
             if let Some(from) = what.strip_prefix("checkout: moving from ").and_then(|w| w.split(" to ").next()) {
                 // without a branch, git writes the commit here
                 on = Some(from.to_string()).filter(|f| ObjectId::from_hex(f.as_bytes()).is_err());
@@ -229,28 +219,6 @@ fn reason(what: &str) -> Option<Why> {
 }
 
 /// Each time something moved: where it was before, when, and why. Oldest first.
-fn entries(path: &Path) -> Vec<(ObjectId, i64, String)> {
-    let log = std::fs::read(path).unwrap_or_default();
-    let read = |line: &[u8]| {
-        // each line: the one before, this one, who and when, a tab, and why
-        let (who, what) = line.split_once_str("\t").unwrap_or((line, b""));
-        let mut ids = who.split_str(" ").map(|id| ObjectId::from_hex(id).ok());
-        let (old, new) = (ids.next()??, ids.next()??);
-        let time = who.rsplit_str(" ").nth(1)?.to_str().ok()?.parse().ok()?;
-        (old != new && !old.is_null()).then(|| (old, time, what.to_str_lossy().into_owned()))
-    };
-    log.lines().filter_map(read).collect()
-}
-
-/// All files in a folder and the ones inside it, with their names from there.
-fn files(dir: &Path, name: &str, each: &mut dyn FnMut(&Path, &str)) {
-    for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let part = file.file_name().to_string_lossy().into_owned();
-        let name = if name.is_empty() { part } else { format!("{name}/{part}") };
-        match file.file_type() {
-            Ok(t) if t.is_dir() => files(&file.path(), &name, each),
-            Ok(t) if t.is_file() => each(&file.path(), &name),
-            _ => {}
-        }
-    }
+fn moves(log: Vec<refs::Entry>) -> Vec<(ObjectId, i64, String)> {
+    log.into_iter().filter_map(|e| Some((e.old.filter(|o| *o != e.new)?, e.time, e.what))).collect()
 }

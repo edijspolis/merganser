@@ -137,7 +137,7 @@ fn read_in(repo: &Repo, mut counting: Command, paths: &[String]) -> Outcome<Stat
     }
     fresh.retain(|p| !out.changes.iter().any(|c| c.sum.path == *p));
     out.changes.extend(count_new(&repo.root, fresh));
-    out.changes.sort_by_cached_key(|c| (c.sum.path.to_lowercase(), c.sum.path.clone()));
+    out.changes.sort_by_cached_key(|c| super::order::by_path(&c.sum.path));
     Ok(out)
 }
 
@@ -226,7 +226,7 @@ pub fn since(repo: &Repo, from: Option<ObjectId>) -> Outcome<Vec<FileSum>> {
     }
     let new = new.into_iter().filter(|p| !all.iter().any(|f| f.path == *p)).collect();
     all.extend(count_new(&repo.root, new).into_iter().map(|c| c.sum));
-    all.sort_by_cached_key(|f| (f.path.to_lowercase(), f.path.clone()));
+    all.sort_by_cached_key(|f| super::order::by_path(&f.path));
     Ok(all)
 }
 
@@ -466,35 +466,46 @@ fn read_patches(patch: &[u8]) -> Vec<Vec<Hunk>> {
     files
 }
 
-/// Has git compare files that kept their names, as many at once as it can take. Those it says nothing clear about are
-/// missing in the answer.
-fn compared(repo: &Repo, how: &[&str], base: &str, files: &[(&str, &'static str)]) -> Outcome<HashMap<String, Vec<Hunk>>> {
+/// How many renamed files git gets at once. It may compare each old one with each new one.
+const MOST_RENAMED: usize = 200;
+
+/// Has git compare files, as many at once as it can take. Those it says nothing clear about are missing in the answer.
+fn compared(repo: &Repo, how: &[&str], base: &str, files: &[(&FileSum, &'static str)]) -> Outcome<HashMap<String, Vec<Hunk>>> {
     let mut found = HashMap::new();
+    let was: HashMap<&str, Option<&str>> = files.iter().map(|(f, _)| (f.path.as_str(), f.old_path.as_deref())).collect();
     let ways: BTreeSet<&str> = files.iter().map(|(_, way)| *way).collect();
     for way in ways {
-        let mut left: Vec<&str> = files.iter().filter(|f| f.1 == way).map(|f| f.0).collect();
+        let mut left: Vec<&FileSum> = files.iter().filter(|f| f.1 == way).map(|f| f.0).collect();
         while !left.is_empty() {
-            let mut length = 0;
-            let fit = left.iter().take_while(|p| {
-                length += p.len() + 1;
-                length <= LONGEST_NAMED
+            let (mut length, mut renamed) = (0, 0);
+            // both names of a renamed file stay together
+            let fit = left.iter().take_while(|f| {
+                length += f.path.len() + 1 + f.old_path.as_ref().map_or(0, |o| o.len() + 1);
+                renamed += f.old_path.is_some() as usize;
+                length <= LONGEST_NAMED && renamed <= MOST_RENAMED
             });
-            let some: Vec<&str> = left.drain(..fit.count().max(1)).collect();
+            let some: Vec<&FileSum> = left.drain(..fit.count().max(1)).collect();
             // first a list with every name as it is, and then the patches in the same order
-            let ran = cli::done(look(&repo.root).args(how).args([way, "--raw", "-z", "-p", "-M", base, "--"]).args(&some), None)?;
+            let names = some.iter().flat_map(|f| f.old_path.iter().chain([&f.path]));
+            let ran = cli::done(look(&repo.root).args(how).args([way, "--raw", "-z", "-p", "-M", base, "--"]).args(names), None)?;
             let (mut rest, mut names) = (ran.out.as_slice(), Vec::new());
             while let Some((about, name, after)) = rest.strip_prefix(b":").and_then(|r| {
                 let (about, r) = r.split_once_str(b"\0")?;
                 let (name, r) = r.split_once_str(b"\0")?;
-                Some((about, name, r))
+                // `:100644 100644 id id R086`, and then both names
+                let how = about.rsplit(|b| *b == b' ').next().and_then(|h| h.first().copied())?;
+                let (old, name, r) = if how == b'R' { r.split_once_str(b"\0").map(|(new, r)| (Some(name), new, r))? } else { (None, name, r) };
+                Some(((how, old), name, r))
             }) {
-                names.push((name.to_str_lossy().into_owned(), matches!(about.last(), Some(b'M' | b'A'))));
+                names.push((name.to_str_lossy().into_owned(), about.0, about.1.map(|o| o.to_str_lossy().into_owned())));
                 rest = after;
             }
             let patches = read_patches(rest.strip_prefix(b"\0").unwrap_or(rest));
             // a file that became a link has two patches, for example
-            if patches.len() == names.len() && names.iter().all(|n| n.1) {
-                found.extend(names.into_iter().map(|n| n.0).zip(patches));
+            if patches.len() == names.len() && names.iter().all(|n| matches!(n.1, b'M' | b'A' | b'R' | b'D')) {
+                // among many files, git may find that one came from another than it says when it only sees two
+                let clear = |(name, how, old): &(String, u8, Option<String>)| *how != b'D' && was.get(name.as_str()) == Some(&old.as_deref());
+                found.extend(names.into_iter().zip(patches).filter(|(n, _)| clear(n)).map(|(n, patch)| (n.0, patch)));
             }
         }
     }
@@ -514,8 +525,7 @@ fn not_staged(repo: &Repo, sums: &[&FileSum], base: &str) -> Outcome<Vec<(Vec<u3
     for sum in sums {
         all.push(sides(repo, &git, sum, since, || kept.contains(&sum.path))?);
     }
-    let named = |s: &FileSum| s.old_path.is_none();
-    let open: Vec<_> = sums.iter().zip(&all).filter(|(s, a)| a.1 && named(s)).map(|(s, a)| (s.path.as_str(), a.0.way())).collect();
+    let open: Vec<_> = sums.iter().zip(&all).filter(|(_, a)| a.1).map(|(s, a)| (*s, a.0.way())).collect();
     let mut now = compared(repo, &NOW, base, &open)?;
     for (sum, (seen, open)) in sums.iter().zip(&mut all).filter(|(_, a)| a.1) {
         match now.remove(&sum.path).filter(|_| *open) {
@@ -524,7 +534,7 @@ fn not_staged(repo: &Repo, sums: &[&FileSum], base: &str) -> Outcome<Vec<(Vec<u3
         }
     }
     // both have to be compared the same way
-    let worth: Vec<_> = sums.iter().zip(&all).filter(|(s, a)| !a.0.hunks.is_empty() && named(s)).map(|(s, a)| (s.path.as_str(), a.0.way())).collect();
+    let worth: Vec<_> = sums.iter().zip(&all).filter(|(_, a)| !a.0.hunks.is_empty()).map(|(s, a)| (*s, a.0.way())).collect();
     let mut staged = compared(repo, &STAGED, base, &worth)?;
     let mut out = Vec::with_capacity(sums.len());
     for (sum, (seen, _)) in sums.iter().zip(all) {
@@ -593,16 +603,69 @@ mod tests {
         write("three\n");
         let repo = Repo::open(dir.path()).unwrap();
         let way = diff::way_of_git(None, None);
-        let all: Vec<_> = names.iter().chain(&["new.txt"]).map(|n| (*n, way)).collect();
+        let sum = |path: &str, old: Option<&str>| FileSum { path: path.into(), old_path: old.map(Into::into), kind: ChangeKind::Edited, added: 0, removed: 0, binary: false };
+        let sums: Vec<_> = names.iter().chain(&["new.txt"]).map(|n| sum(n, None)).collect();
+        let all: Vec<_> = sums.iter().map(|s| (s, way)).collect();
         for how in [&NOW, &STAGED] {
             let found = compared(&repo, how, "HEAD", &all).unwrap();
             assert_eq!(found.len(), all.len(), "{:?}", found.keys());
-            for (name, _) in &all {
+            for name in sums.iter().map(|s| &s.path) {
                 let one = cli::done(look(&repo.root).args(how).args([way, "-M", "HEAD", "--", name]), None).unwrap();
-                assert_eq!(diff::stamp(&found[*name]), diff::stamp(&read_patch(&one.out)), "{name}");
-                assert_eq!(found[*name].len(), 1, "{name}");
+                assert_eq!(diff::stamp(&found[name]), diff::stamp(&read_patch(&one.out)), "{name}");
+                assert_eq!(found[name].len(), 1, "{name}");
             }
         }
+    }
+
+    #[test]
+    fn many_renamed_files_are_compared_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(dir.path()).args(["-c", "user.name=T", "-c", "user.email=t@example.com"]).args(args).output().unwrap().status.success(), "{args:?}");
+        let text = |n: usize| (0..30).map(|l| format!("line {l} of {n}\n")).collect::<String>();
+        let (old, new) = (|n: usize| format!("was/a b {n}.txt"), |n: usize| format!("is/ķ \t{n}.txt"));
+        git(&["init", "-q"]);
+        std::fs::create_dir(dir.path().join("was")).unwrap();
+        // more than git gets at once
+        let many = MOST_RENAMED + 20;
+        (0..many).for_each(|n| std::fs::write(dir.path().join(old(n)), text(n)).unwrap());
+        std::fs::write(dir.path().join("same.txt"), text(900)).unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "One"]);
+        std::fs::create_dir(dir.path().join("is")).unwrap();
+        (0..many).for_each(|n| std::fs::rename(dir.path().join(old(n)), dir.path().join(new(n))).unwrap());
+        (0..many).for_each(|n| std::fs::write(dir.path().join(new(n)), text(n) + "staged\n").unwrap());
+        std::fs::write(dir.path().join("same.txt"), text(900) + "staged\n").unwrap();
+        git(&["add", "."]);
+        (0..many).for_each(|n| std::fs::write(dir.path().join(new(n)), format!("first\n{}staged\n", text(n))).unwrap());
+        std::fs::write(dir.path().join("same.txt"), text(900) + "staged\nlater\n").unwrap();
+
+        let repo = Repo::open(dir.path()).unwrap();
+        let all = read(&repo).unwrap().changes;
+        assert_eq!(all.len(), many + 1);
+        let way = diff::way_of_git(None, None);
+        let sums: Vec<_> = all.iter().map(|c| (&c.sum, way)).collect();
+        for (how, lines) in [(&NOW, 2), (&STAGED, 1)] {
+            let found = compared(&repo, how, "HEAD", &sums).unwrap();
+            // none of them had to be asked about by itself
+            assert_eq!(found.len(), all.len());
+            for (sum, _) in sums.iter().step_by(20) {
+                let one = cli::done(look(&repo.root).args(how).args([way, "-M", "HEAD", "--"]).args(&sum.old_path).arg(&sum.path), None).unwrap();
+                assert_eq!(diff::stamp(&found[&sum.path]), diff::stamp(&read_patch(&one.out)), "{}", sum.path);
+                let changed = found[&sum.path].iter().flat_map(|h| &h.lines).filter(|l| l.kind != LineKind::Same).count();
+                assert_eq!(changed, lines, "{}", sum.path);
+            }
+        }
+        // what was typed after staging is left out of both kinds
+        for c in &all {
+            assert_eq!((c.sum.old_path.is_some(), c.staged, c.left_out.len()), (c.sum.path != "same.txt", true, 1), "{}", c.sum.path);
+        }
+        // one that isn't what git finds is left to be asked about by itself
+        let wrong = sum_of(&new(0), &old(1));
+        assert!(compared(&repo, &STAGED, "HEAD", &[(&wrong, way)]).unwrap().is_empty());
+    }
+
+    fn sum_of(path: &str, old: &str) -> FileSum {
+        FileSum { path: path.into(), old_path: Some(old.into()), kind: ChangeKind::Renamed, added: 0, removed: 0, binary: false }
     }
 
     use super::*;

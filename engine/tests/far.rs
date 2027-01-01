@@ -209,7 +209,7 @@ fn changes_things_there_as_you() {
     s.switch_branch("main".into(), false, false).unwrap();
     assert_eq!(s.here().unwrap().0.as_deref(), Some("main"));
     // files that others have to read stay readable
-    let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(dir.join(".git/refs/heads/afar")).unwrap().permissions());
+    let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(if dir.join(".git/reftable").is_dir() { dir.join(".git/reftable/tables.list") } else { dir.join(".git/refs/heads/afar") }).unwrap().permissions());
     assert_eq!(mode & 0o044, 0o044 & !umask());
 }
 

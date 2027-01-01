@@ -2,6 +2,15 @@
 
 Each version has a heading of its own. `tool/release.sh` publishes the text under it, and the app shows it as it is here.
 
+## Next
+
+- Repositories that keep their branches in the new reftable format open and work like any other. Git 3.0 will make new repositories that way. Opening them takes git 2.45 or newer, and with an older one the app says so.
+- Files that were renamed or moved, staged and then changed again are read in one go, too. With 300 of them it takes a fifth of a second in place of two seconds.
+- Changes can list the files in their folders. Fold a folder, tick all in it with one click, or right-click it for more. Switch it on with the dots at the top, or in Settings.
+- The files of a commit can be listed in their folders, too. The same goes for reviews, comparisons, stashes and pull requests.
+- Files are sorted by the numbers in their names, so that f800 comes before f10400. Commits don't tell capital letters apart any more when sorting, like Changes.
+- Changes shows more files in a low window: the message is a single line until you write it, and stashing everything is in the menu under the dots.
+
 ## 2.0.0
 
 - When a program such as Claude Code works in another folder of the repository (a worktree), the history says so by itself.

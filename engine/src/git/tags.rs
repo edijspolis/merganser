@@ -5,10 +5,9 @@ use gix::ObjectId;
 
 use super::branches::{self, Deleted};
 use super::cli::{self, git, look, Stop};
-use super::fault::unreadable;
 use super::ops::{self, Undo};
 use super::repo::Repo;
-use super::{keys, Fault, FaultKind, Outcome};
+use super::{keys, refs, Fault, FaultKind, Outcome};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tag {
@@ -26,16 +25,14 @@ pub struct Tag {
 /// All tags on commits, newest first.
 pub fn list(repo: &Repo) -> Outcome<Vec<Tag>> {
     let lib = repo.gix()?;
-    let refs = lib.references().map_err(unreadable)?;
-    let mut all: Vec<Tag> = refs.tags().map_err(unreadable)?.flatten().filter_map(|r| read(&lib, r)).collect();
+    let mut all: Vec<Tag> = refs::below(&lib, "refs/tags/")?.into_iter().filter_map(|r| read(&lib, r)).collect();
     all.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| b.name.cmp(&a.name)));
     Ok(all)
 }
 
-fn read(lib: &gix::Repository, mut r: gix::Reference<'_>) -> Option<Tag> {
-    let name = r.name().shorten().to_str_lossy().into_owned();
-    let id = r.try_id()?.detach();
-    let commit = lib.find_commit(r.peel_to_id().ok()?.detach()).ok()?;
+fn read(lib: &gix::Repository, r: refs::Ref) -> Option<Tag> {
+    let (name, id) = (r.name.strip_prefix("refs/tags/")?.to_string(), r.own);
+    let commit = lib.find_commit(r.id).ok()?;
     let mut tag = Tag { name, id, commit: commit.id, summary: commit.message().ok()?.summary().to_str_lossy().trim().into(), message: None, time: commit.time().ok()?.seconds };
     if let Ok(note) = lib.find_tag(id) {
         let note = note.decode().ok()?;

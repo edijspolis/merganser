@@ -1016,6 +1016,7 @@ class Desk extends ChangeNotifier {
 
   Future<void> showChange(String file, {bool all = false}) async {
     openChange = file;
+    folds.removeWhere((f) => file.startsWith('$f/'));
     _files.clear();
     _tell();
     await _openDiff(all: all);
@@ -1099,12 +1100,23 @@ class Desk extends ChangeNotifier {
 
   /// The filter says something else now. What it hides can't stay picked, as nobody would see what happens to it.
   void filterFiles() {
+    _foldsFound.clear();
     final shown = shownChanges;
     _dropPicks(shown);
     if (shown.isNotEmpty && !shown.any((c) => c.file.path == openChange)) {
       openChange = shown.first.file.path;
       unawaited(_openDiff());
     }
+    _tell();
+  }
+
+  final _folds = <String>{}, _foldsFound = <String>{};
+
+  /// The folders whose files aren't listed. While you filter, all are open until you fold some of what was found.
+  Set<String> get folds => fileFilter.text.isEmpty ? _folds : _foldsFound;
+
+  void fold(Iterable<String> folders, bool folded) {
+    folded ? folds.addAll(folders) : folds.removeAll(folders);
     _tell();
   }
 

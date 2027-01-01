@@ -149,10 +149,17 @@ class Shell extends ChangeNotifier {
     showTextSize(all[(all.indexOf(settings.textSize) + by).clamp(0, all.length - 1)]);
   }
 
-  /// Gives each changed file one line, or two.
-  void showCompact(bool compact) {
+  /// What the list was like before it was in folders.
+  FileRows _flat = FileRows.roomy;
+
+  /// Lists files in their folders, or the way it was before.
+  void showFolders(bool on) => showRows(on ? FileRows.folders : _flat);
+
+  /// Chooses how changed files are listed.
+  void showRows(FileRows rows) {
+    if (settings.rows != FileRows.folders) _flat = settings.rows;
     settings
-      ..compact = compact
+      ..rows = rows
       ..save();
     _tell();
   }

@@ -15,7 +15,7 @@ use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
 use super::history::{History, Known, Mark, MarkKind, Touched};
 use super::stashes::{self, Stash};
 use super::taken::{self, Taken};
-use super::{away, remotes, trees};
+use super::{away, refs, remotes, trees};
 use super::{Fault, FaultKind, Outcome};
 
 /// With more branches than this, only the most recently used ones get a line.
@@ -208,14 +208,16 @@ impl Repo {
                 }
             }
         }
+        // branches that are in tables, here and in the other folders
+        refs::stamp(&self.git_dir, &self.common_dir).hash(&mut h);
+        let others = std::fs::read_dir(self.common_dir.join("worktrees")).into_iter().flatten().flatten();
+        others.for_each(|e| refs::stamp(&e.path(), &e.path()).hash(&mut h));
         h.finish()
     }
 
     pub fn head(&self, repo: &gix::Repository) -> Outcome<Head> {
-        let head = repo.head().map_err(unreadable)?;
-        let branch = head.referent_name().map(|n| n.shorten().to_str_lossy().into_owned());
-        let id = head.try_into_peeled_id().map_err(unreadable)?.map(|id| id.detach());
-        Ok(Head { branch, id })
+        let (branch, id) = refs::head(repo)?;
+        Ok(Head { branch: branch.map(|b| b.strip_prefix("refs/heads/").map(String::from).unwrap_or(b)), id })
     }
 
     /// Reads branches and history. With a `limit`, only the newest commits, which is enough for the first screen.
@@ -225,22 +227,16 @@ impl Repo {
         let time_of = |id: ObjectId| repo.find_commit(id).ok().and_then(|c| c.time().ok()).map(|t| t.seconds);
 
         let (mut tips, mut tags, mut remote_main) = (Vec::new(), Vec::new(), None);
-        let refs = repo.references().map_err(unreadable)?;
-        for r in refs.all().map_err(unreadable)?.flatten() {
-            let mut r = r;
-            let full = r.name().as_bstr().to_str_lossy().into_owned();
-            let Some((kind, name)) = ["refs/heads/", "refs/remotes/", "refs/tags/"].iter().find_map(|p| Some((*p, full.strip_prefix(p)?.to_string()))) else { continue };
-            if kind == "refs/remotes/" && name.ends_with("/HEAD") {
-                if let gix::refs::TargetRef::Symbolic(to) = r.target() {
-                    remote_main = to.as_bstr().to_str_lossy().strip_prefix("refs/remotes/").map(String::from).or(remote_main);
+        for kind in ["refs/heads/", "refs/remotes/", "refs/tags/"] {
+            for r in refs::below(&repo, kind)? {
+                let (name, id) = (r.name[kind.len()..].to_string(), r.id);
+                if kind == "refs/remotes/" && name.ends_with("/HEAD") {
+                    remote_main = r.to.and_then(|to| to.strip_prefix(kind).map(String::from)).or(remote_main);
+                } else if kind == "refs/tags/" {
+                    tags.push((name, id));
+                } else if let Some(time) = time_of(id) {
+                    tips.push(Tip { name, remote: kind == "refs/remotes/", id, time });
                 }
-                continue;
-            }
-            let Ok(id) = r.peel_to_id().map(|id| id.detach()) else { continue };
-            if kind == "refs/tags/" {
-                tags.push((name, id));
-            } else if let Some(time) = time_of(id) {
-                tips.push(Tip { name, remote: kind == "refs/remotes/", id, time });
             }
         }
 
@@ -404,7 +400,7 @@ impl Repo {
                     let theirs = graph.beyond(u, &graph.reach([r]));
                     behind = theirs.len() as u32;
                     if ahead > 0 && behind > 0 {
-                        let (amended, rebased) = self.replaced(&t.name);
+                        let (amended, rebased) = self.replaced(&repo, &t.name);
                         rewritten = theirs.iter().all(|row| amended.contains(&graph.ids[*row as usize])) || was_in(&repo, rebased, graph.ids[u as usize]);
                     }
                 }
@@ -445,15 +441,13 @@ impl Repo {
 
     /// The commits that were amended on a branch, as they were before, and where it was right before each rebase.
     /// Git writes that down in the branch's log.
-    fn replaced(&self, branch: &str) -> (HashSet<ObjectId>, HashSet<ObjectId>) {
-        let log = std::fs::read(self.common_dir.join("logs/refs/heads").join(branch)).unwrap_or_default();
+    fn replaced(&self, lib: &gix::Repository, branch: &str) -> (HashSet<ObjectId>, HashSet<ObjectId>) {
         let (mut amended, mut rebased) = (HashSet::new(), HashSet::new());
-        for line in log.lines() {
-            let Some((who, what)) = line.split_once_str("\t") else { continue };
-            let Some(old) = who.split_str(" ").next().and_then(|id| ObjectId::from_hex(id).ok()) else { continue };
-            if what.starts_with(b"commit (amend)") {
+        for refs::Entry { old, what, .. } in refs::log(lib, &format!("refs/heads/{branch}")) {
+            let Some(old) = old else { continue };
+            if what.starts_with("commit (amend)") {
                 amended.insert(old);
-            } else if (what.starts_with(b"rebase") || what.starts_with(b"pull")) && what.contains_str("(finish): refs/heads/") {
+            } else if (what.starts_with("rebase") || what.starts_with("pull")) && what.contains("(finish): refs/heads/") {
                 rebased.insert(old);
             }
         }
@@ -476,7 +470,7 @@ pub fn cut_off(repo: &gix::Repository) -> Vec<ObjectId> {
 
 /// Git's index of the history, unless something here isn't the way the index says.
 pub fn index_of(repo: &gix::Repository) -> Option<gix::commitgraph::Graph> {
-    let replaced = || repo.references().is_ok_and(|all| all.prefixed("refs/replace/").is_ok_and(|mut some| some.next().is_some()));
+    let replaced = || refs::below(repo, "refs/replace/").is_ok_and(|all| !all.is_empty());
     if !cut_off(repo).is_empty() || replaced() {
         return None;
     }
@@ -485,7 +479,15 @@ pub fn index_of(repo: &gix::Repository) -> Option<gix::commitgraph::Graph> {
 
 pub fn doing(repo: &gix::Repository) -> Option<Doing> {
     use gix::state::InProgress::*;
-    Some(match repo.state()? {
+    let written = repo.state();
+    // the two that aren't always in files, which the other way of finding out goes by
+    let state = match written {
+        Some(Rebase | RebaseInteractive | ApplyMailbox | ApplyMailboxRebase) => written,
+        _ if refs::under_way(repo, "CHERRY_PICK_HEAD").is_some() => Some(CherryPick),
+        None => refs::under_way(repo, "REVERT_HEAD").map(|_| Revert),
+        _ => written,
+    };
+    Some(match state? {
         Merge => Doing::Merge,
         CherryPick if super::ops::squashing(repo).is_some() => Doing::Squash,
         CherryPick | CherryPickSequence => Doing::CherryPick,

@@ -294,12 +294,12 @@ class _FindState extends State<_Find> {
       if (d != null && words.isNotEmpty) ...[
         _Item(shell.settings.sideBySide ? 'Show changes unified' : 'Show changes side by side', 'Action', () => shell.showDiffs(sideBySide: !shell.settings.sideBySide), also: 'diff split view'),
         _Item('Filter commits by author, date or file', 'Action', () => shell.filterForm?.call(), also: 'search history who when path person'),
-        _Item(
-          shell.settings.compact ? 'Give changed files more room' : 'Show changed files in compact rows',
-          'Action',
-          () => shell.showCompact(!shell.settings.compact),
-          also: 'dense list density small roomy view',
-        ),
+        for (final (rows, title) in const [
+          (FileRows.roomy, 'Give changed files more room'),
+          (FileRows.compact, 'Show changed files in compact rows'),
+          (FileRows.folders, 'Show changed files in folders'),
+        ])
+          if (shell.settings.rows != rows) _Item(title, 'Action', () => shell.showRows(rows), also: 'dense list density small roomy view tree group by folder'),
         _Item(
           shell.settings.ignoreSpaces ? 'Show changed spaces' : 'Ignore spaces in changes',
           'Action',

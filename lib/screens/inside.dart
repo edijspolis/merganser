@@ -9,9 +9,11 @@ import '../look/ink.dart';
 import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
+import '../model/settings.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'commit_sheet.dart';
+import 'files_list.dart';
 
 /// What is in a stash or a lost commit, in place of the list it was picked from. Needs a key that tells them apart.
 class Inside extends StatefulWidget {
@@ -64,10 +66,12 @@ class _InsideState extends State<Inside> {
   List<FileInfo>? _files;
   DiffInfo? _diff;
   bool _allFiles = false;
+  final _folds = <String>{};
 
   /// The file whose lines are on their way.
   String? _opening;
   late bool _loose = widget.shell.settings.ignoreSpaces;
+  late FileRows _rows = widget.shell.settings.rows;
   String? _trouble;
 
   @override
@@ -85,8 +89,9 @@ class _InsideState extends State<Inside> {
     super.dispose();
   }
 
-  /// Reads the open file again when spaces are to be ignored, or not any more.
+  /// Reads the open file again when spaces are to be ignored, or not any more, and lists the files in another way.
   void _ways() {
+    if (_rows != widget.shell.settings.rows) setState(() => _rows = widget.shell.settings.rows);
     final now = widget.shell.settings.ignoreSpaces;
     if (now == _loose) return;
     _loose = now;
@@ -184,20 +189,14 @@ class _InsideState extends State<Inside> {
                     Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: widget.buttons),
                     const SizedBox(height: 18),
                     if (widget.more case final more?) ...[more, const SizedBox(height: 18)],
-                    if (files != null && files.isNotEmpty) FileTabs(files: files, open: _opening ?? diff?.path, all: _allFiles, onOpen: _show, onAll: () => setState(() => _allFiles = !_allFiles)),
+                    if (files != null && files.isNotEmpty)
+                      FileTabs(files: files, folders: _rows == FileRows.folders, open: _opening ?? diff?.path, all: _allFiles, onOpen: _show, onAll: () => setState(() => _allFiles = !_allFiles)),
                   ],
                 ),
               ),
             ),
             if (_allFiles && files != null)
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 8),
-                sliver: SliverFixedExtentList.builder(
-                  itemExtent: 40,
-                  itemCount: files.length,
-                  itemBuilder: (_, i) => FileLine(files[i], on: files[i].path == diff?.path, onTap: () => _show(files[i].path)),
-                ),
-              )
+              FilesList(shell: widget.shell, files: files, open: diff?.path, folds: _folds, onOpen: _show)
             else ...[
               SliverPadding(
                 padding: EdgeInsets.only(top: 14, bottom: 6),

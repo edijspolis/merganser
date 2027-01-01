@@ -100,6 +100,8 @@ impl Fault {
             (FaultKind::Other, "The server doesn't have some of the big files. Whoever committed them may not have pushed them.".into())
         } else if let Some((branch, folder)) = open_elsewhere(printed) {
             (FaultKind::Other, format!("{branch} is open in another folder, {folder}."))
+        } else if has("unknown repository extension") && printed.to_lowercase().contains("refstorage") || has("unknown ref storage format") {
+            (FaultKind::Other, "This repository keeps its branches in a newer way, called reftable. It takes git 2.45 or newer to open it.".into())
         } else if has("not a git repository") {
             (FaultKind::NotARepository, "This folder isn't a git repository.".into())
         } else {

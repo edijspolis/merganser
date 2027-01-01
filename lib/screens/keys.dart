@@ -35,7 +35,13 @@ const allKeys = {
     ('Shift+↑ ↓', 'Pick several commits'),
     ('Shift+F10', 'What can be done with this commit, as with a right click'),
   ],
-  'In Changes': [('↑ ↓', 'Walk through the files'), ('Space', 'Tick or untick'), ('Shift+↑ ↓', 'Pick several files'), ('Ctrl+A', 'Pick all files')],
+  'In Changes': [
+    ('↑ ↓', 'Walk through the files'),
+    ('Space', 'Tick or untick'),
+    ('Shift+↑ ↓', 'Pick several files'),
+    ('Ctrl+A', 'Pick all files'),
+    ('← →', 'Fold or open a folder, when they are listed'),
+  ],
   'In a merge': [
     ('↑ or ↓', 'Take the upper or the lower side'),
     ('B', 'Keep both'),

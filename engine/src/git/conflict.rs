@@ -12,7 +12,7 @@ use super::fault::unreadable;
 use super::lex::{Lang, State};
 use super::ops::{self, Joined};
 use super::repo::{doing, Doing, Repo};
-use super::{tidy, Fault, FaultKind, Outcome};
+use super::{refs, tidy, Fault, FaultKind, Outcome};
 
 /// Longer than any row of signs in a real file, so git's marks can't be mistaken for content.
 const MARK: usize = 61;
@@ -259,6 +259,8 @@ pub fn read(repo: &Repo) -> Outcome<Clash> {
             all.entry(path.to_string()).or_default()[stage.parse::<usize>().unwrap_or(1).clamp(1, 3) - 1] = Some((mode.to_string(), id));
         }
     }
+    let mut all: Vec<_> = all.into_iter().collect();
+    all.sort_by_cached_key(|(path, _)| super::order::by_path(path));
     let files = all.into_iter().map(|(path, stages)| read_file(repo, &lib, path, stages)).collect::<Outcome<Vec<_>>>()?;
     Ok(Clash { doing, ours, theirs, files })
 }
@@ -372,8 +374,8 @@ fn split(text: &[u8], size: usize) -> Option<Vec<Piece>> {
 }
 
 fn short(lib: &gix::Repository, name: &str) -> Option<String> {
-    let id = lib.find_reference(name).ok()?.into_fully_peeled_id().ok()?;
-    Some(id.shorten_or_id().to_string())
+    let id = refs::find(lib, name).ok()??;
+    Some(gix::prelude::ObjectIdExt::attach(id, lib).shorten_or_id().to_string())
 }
 
 /// What the two sides are called.
@@ -390,9 +392,8 @@ fn names(repo: &Repo, lib: &gix::Repository, doing: Option<Doing>) -> Outcome<(S
             let dir = if repo.git_dir.join("rebase-merge").exists() { "rebase-merge" } else { "rebase-apply" };
             let onto = text(&format!("{dir}/onto"));
             let branch = ObjectId::from_hex(onto.as_bytes()).ok().and_then(|id| {
-                let refs = lib.references().ok()?;
-                let mut all = refs.local_branches().ok()?.flatten();
-                all.find(|r| r.try_id().is_some_and(|i| i.detach() == id)).map(|r| r.name().shorten().to_str_lossy().into_owned())
+                let all = refs::below(lib, "refs/heads/").ok()?;
+                all.iter().find(|r| r.own == id).map(|r| r.name.trim_start_matches("refs/heads/").to_string())
             });
             (branch.unwrap_or_else(|| onto.chars().take(7).collect()), text(&format!("{dir}/head-name")).trim_start_matches("refs/heads/").to_string())
         }

@@ -11,7 +11,7 @@ use super::diff::{self, ChangeKind, FileDiff, FileSum, LineKind};
 use super::fault::unreadable;
 use super::ops::{self, Undo};
 use super::repo::Repo;
-use super::{branches, lines, rewrite, status, Fault, FaultKind, Outcome};
+use super::{branches, lines, refs, rewrite, status, Fault, FaultKind, Outcome};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stash {
@@ -45,23 +45,14 @@ impl Stash {
 
 /// The ids and names in git's own order, which its numbers follow.
 fn numbered(repo: &Repo) -> Vec<(ObjectId, String)> {
-    // each line: the one before, this one, who and when, a tab, and the name
-    let log = std::fs::read(repo.common_dir.join("logs/refs/stash")).unwrap_or_default();
-    let mut all: Vec<_> = log
-        .lines()
-        .filter_map(|line| {
-            let (who, name) = line.split_once_str("\t").unwrap_or((line, b""));
-            Some((ObjectId::from_hex(who.split_str(" ").nth(1)?).ok()?, name.to_str_lossy().into_owned()))
-        })
-        .collect();
-    all.reverse();
-    all
+    let Ok(lib) = repo.gix() else { return Vec::new() };
+    refs::log(&lib, "refs/stash").into_iter().rev().map(|e| (e.new, e.what)).collect()
 }
 
 /// All stashes, newest first.
 pub fn list(repo: &Repo, lib: &gix::Repository) -> Vec<Stash> {
     // what was cleared can leave the log behind
-    if !matches!(lib.try_find_reference("refs/stash"), Ok(Some(_))) {
+    if !refs::exists(lib, "refs/stash").unwrap_or(false) {
         return Vec::new();
     }
     let read = |(id, raw): (ObjectId, String)| Some(Stash { id, raw, time: lib.find_commit(id).ok()?.time().ok()?.seconds });
@@ -91,7 +82,7 @@ pub fn files(lib: &gix::Repository, id: ObjectId) -> Outcome<Vec<FileSum>> {
     if let Some(extra) = extra {
         let known: HashSet<String> = all.iter().map(|f| f.path.clone()).collect();
         all.extend(diff::detail(lib, None, extra)?.files.into_iter().filter(|f| !known.contains(&f.path)));
-        all.sort_by(|a, b| a.path.cmp(&b.path));
+        all.sort_by_cached_key(|f| super::order::by_path(&f.path));
     }
     Ok(all)
 }

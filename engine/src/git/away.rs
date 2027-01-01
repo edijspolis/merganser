@@ -4,9 +4,8 @@
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 
-use super::fault::unreadable;
 use super::repo::Repo;
-use super::{Fault, Outcome};
+use super::{refs, Fault, Outcome};
 
 /// The file with their full names, one on each line.
 pub const FILE: &str = "merganser-hidden";
@@ -40,7 +39,7 @@ pub fn put(repo: &Repo, names: &[String], away: bool) -> Outcome<()> {
         let lib = repo.gix()?;
         let mut there = BTreeSet::new();
         for name in all {
-            if name.starts_with("refs/") && lib.try_find_reference(name.as_str()).map_err(unreadable)?.is_some() {
+            if name.starts_with("refs/") && refs::exists(&lib, &name)? {
                 there.insert(name);
             }
         }
