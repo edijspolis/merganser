@@ -128,7 +128,7 @@ pub fn head(lib: &gix::Repository) -> Outcome<(Option<String>, Option<ObjectId>)
 /// What a full name, or one such as `HEAD`, comes down to.
 pub fn find(lib: &gix::Repository, name: &str) -> Outcome<Option<ObjectId>> {
     if in_tables(lib.common_dir()) {
-        return Ok(tables(lib)?.all.get(name).map(|r| r.id));
+        return Ok(tables(lib)?.all.get(name).map(|r| r.id).or_else(|| in_file(lib, name)));
     }
     let Some(found) = lib.try_find_reference(name).map_err(unreadable)? else { return Ok(None) };
     Ok(Some(found.into_fully_peeled_id().map_err(unreadable)?.detach()))
@@ -171,7 +171,12 @@ pub fn under_way(lib: &gix::Repository, name: &str) -> Option<ObjectId> {
     if in_tables(lib.common_dir()) {
         return tables(lib).ok()?.all.get(name).map(|r| r.id);
     }
-    ObjectId::from_hex(std::fs::read(lib.git_dir().join(name)).ok()?.trim_ascii()).ok()
+    in_file(lib, name)
+}
+
+/// The first commit in a file of this name. Git keeps `MERGE_HEAD` in one even when all others are in tables.
+fn in_file(lib: &gix::Repository, name: &str) -> Option<ObjectId> {
+    ObjectId::from_hex(std::fs::read(lib.git_dir().join(name)).ok()?.lines().next()?.trim_ascii()).ok()
 }
 
 /// The log of one name, oldest first. Nothing when there is none.

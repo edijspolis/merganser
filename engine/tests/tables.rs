@@ -125,6 +125,12 @@ fn knows_what_is_under_way() {
     b.git(&["revert", "--abort"]);
     assert!(!try_run(&b.repo.root, &["merge", "side"]).0);
     assert_eq!(doing(), Some(Doing::Merge));
+    assert_eq!(conflict::read(&b.repo).unwrap().theirs, "side");
+    b.git(&["merge", "--abort"]);
+    // a message of your own doesn't say what comes in, and git has that in a file
+    assert!(!try_run(&b.repo.root, &["merge", "-m", "Bring it in", "side"]).0);
+    let theirs = conflict::read(&b.repo).unwrap().theirs;
+    assert!(!theirs.is_empty() && side.starts_with(&theirs), "{theirs}");
     b.git(&["merge", "--abort"]);
     assert!(!try_run(&b.repo.root, &["rebase", "side"]).0);
     assert_eq!(doing(), Some(Doing::Rebase));

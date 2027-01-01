@@ -174,19 +174,20 @@ void main() {
 
     testWidgets('sorts by number, and the same before and after a commit', (t) async {
       final lab = await open(t);
-      const names = ['mods/f2.js', 'mods/f800.js', 'mods/F801.js', 'mods/f10400.js', 'Mods/b.js', 'mods/a.js'];
+      const names = ['mods/f2.js', 'mods/f800.js', 'mods/F801.js', 'mods/f10400.js', 'Modt/b.js', 'mods/a.js'];
       for (final n in names) {
         await lab.write(n, 'x\n');
       }
       await lab.refresh();
-      const right = ['Mods/b.js', 'mods/a.js', 'mods/f2.js', 'mods/f800.js', 'mods/F801.js', 'mods/f10400.js'];
+      // no two that only differ in capital letters, as macOS and Windows take those for one
+      const right = ['mods/a.js', 'mods/f2.js', 'mods/f800.js', 'mods/F801.js', 'mods/f10400.js', 'Modt/b.js'];
       List<String> mods(Iterable<String> all) => [
         for (final p in all)
-          if (p.toLowerCase().startsWith('mods')) p,
+          if (p.toLowerCase().startsWith('mod')) p,
       ];
       expect(mods(lab.desk.changes!.map((c) => c.file.path)), right);
       await lab.shot('folders-numbers');
-      await lab.git(['add', 'mods', 'Mods']);
+      await lab.git(['add', 'mods', 'Modt']);
       await lab.git(['commit', '-qm', 'Numbers']);
       await lab.refresh();
       await lab.tap('History');
