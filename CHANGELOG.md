@@ -2,7 +2,7 @@
 
 Each version has a heading of its own. `tool/release.sh` publishes the text under it, and the app shows it as it is here.
 
-## Next
+## 2.1.0
 
 - Several names and email addresses, such as one for work and one for your own projects. Say which servers, companies on GitHub or folders each is for, and Merganser sets the right one in every repository you open or clone. The line above the commit button says who commits, and lets you pick another. Add them in Settings, under Other names.
 - Repositories that keep their branches in the new reftable format open and work like any other. Git 3.0 will make new repositories that way. Opening them takes git 2.45 or newer, and with an older one the app says so.
