@@ -49,6 +49,9 @@ pub struct Problem {
 pub struct Identity {
     pub name: String,
     pub email: String,
+
+    /// The repository has them in its own settings, whatever the usual ones are.
+    pub own: bool,
 }
 
 /// A server that wants to know who you are.

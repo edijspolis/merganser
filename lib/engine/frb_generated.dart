@@ -8320,11 +8320,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Identity dco_decode_identity(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return Identity(
       name: dco_decode_String(arr[0]),
       email: dco_decode_String(arr[1]),
+      own: dco_decode_bool(arr[2]),
     );
   }
 
@@ -10298,7 +10299,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_name = sse_decode_String(deserializer);
     var var_email = sse_decode_String(deserializer);
-    return Identity(name: var_name, email: var_email);
+    var var_own = sse_decode_bool(deserializer);
+    return Identity(name: var_name, email: var_email, own: var_own);
   }
 
   @protected
@@ -12454,6 +12456,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.name, serializer);
     sse_encode_String(self.email, serializer);
+    sse_encode_bool(self.own, serializer);
   }
 
   @protected
@@ -14614,7 +14617,8 @@ class SessionImpl extends RustOpaque implements Session {
       .api
       .crateApiSessionSessionServerTags(that: this, server: server);
 
-  /// Tells git who is committing, in this repository or in all of them.
+  /// Tells git who is committing, in this repository or in all of them. With nothing, this repository goes by the usual
+  /// name and address again.
   Future<void> setIdentity({
     required String name,
     required String email,

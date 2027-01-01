@@ -26,6 +26,7 @@ import 'file_sheet.dart';
 import 'history.dart';
 import 'keys.dart';
 import 'online.dart';
+import 'names.dart';
 import 'own.dart';
 import 'partners.dart';
 import 'parts.dart';
@@ -254,6 +255,7 @@ class _FindState extends State<_Find> {
             _Item('${c.name}: ${d.info!.short}', d.info!.title, () => shell.runOwn(c, commit: d.info!.id), also: '${c.command} run own custom')
           else if (c.spot == Spot.file && shell.screen == Screen.changes && d.openChange != null)
             _Item('${c.name}: ${baseName(d.openChange!)}', 'Your command', () => shell.runOwn(c, file: d.openChange), also: '${c.command} run own custom'),
+        if (words.isNotEmpty) _Item('Your names and email addresses', 'Action', () => showNames(context, shell), also: 'identity account work private user author who commits'),
         if (words.isNotEmpty) _Item('Your own commands', 'Action', () => showOwn(context, shell), also: 'custom actions scripts menu add'),
         if (changed > 0) _Item('Stash everything for later', 'Action', d.stash),
         if (words.isNotEmpty) ...[

@@ -130,7 +130,7 @@ pub fn lend() {
     if links.is_empty() {
         return;
     }
-    let (name, email) = ops::identity(None).unwrap_or_default();
+    let (name, email, _) = ops::identity(None).unwrap_or_default();
     links.iter().for_each(|l| drop(l.to.send(Say::Lend { name: name.clone(), email: email.clone() })));
 }
 
@@ -269,7 +269,7 @@ fn start(host: &str) -> Result<Link, Problem> {
     }
 
     let (to, from_app) = channel();
-    let (name, email) = ops::identity(None).unwrap_or_default();
+    let (name, email, _) = ops::identity(None).unwrap_or_default();
     let _ = to.send(Say::Lend { name, email });
     let ears = Arc::new(Ears { waiting: Mutex::new(Some(HashMap::new())), progress: Mutex::default() });
     let listening = ears.clone();

@@ -14,6 +14,7 @@ import '../model/words.dart';
 import 'commit_sheet.dart';
 import 'updates.dart';
 import 'keys.dart';
+import 'names.dart';
 import 'own.dart';
 
 /// Shows what can be set, all on one page. Every choice counts at once.
@@ -126,7 +127,7 @@ class _SettingsState extends State<_Settings> {
 
   String _who(Identity? you, Identity? here) => [
     if (you != null) you.name.isEmpty && you.email.isEmpty ? 'Git doesn\'t know your name and email address yet.' : _name(you),
-    if (here != null && here != you) 'In ${shell.desk?.name}: ${_name(here)}',
+    if (here != null && (here.name, here.email) != (you?.name, you?.email)) 'In ${shell.desk?.name}: ${_name(here)}',
   ].join('\n');
 
   Widget _updates() {
@@ -262,6 +263,13 @@ class _SettingsState extends State<_Settings> {
                       ]),
                     _Section('You and your folders', [
                       _Line('Name and email', _trouble ?? _who(you, here), PaperButton('Change', onTap: you == null ? null : () => shell.askIdentity(you, _read))),
+                      _Line(
+                        'Other names',
+                        set.people.isEmpty
+                            ? 'Another name and email for some repositories, such as your work address for those of your company.'
+                            : set.people.map((p) => p.places.isEmpty ? p.email : '${p.email} for ${p.places.join(', ')}').join('\n'),
+                        PaperButton(set.people.isEmpty ? 'Add one' : 'Change', onTap: () => showNames(context, shell).then((_) => _read())),
+                      ),
                       _Line('Clones go into', shell.cloneInto, PaperButton('Choose a folder', onTap: shell.chooseCloneInto)),
                     ]),
                   ],

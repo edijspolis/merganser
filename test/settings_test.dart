@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:merganser/model/names.dart';
 import 'package:merganser/model/settings.dart';
 import 'package:merganser/model/words.dart';
 
@@ -16,11 +17,14 @@ void main() {
       ..remember('/code/two')
       ..sideBySide = true
       ..rows = FileRows.folders
+      ..people.add(const Alias('Ann', 'ann@work.example', ['github.com/acme']))
+      ..named['/code/one'] = 'Ann <ann@work.example>'
       ..drafts['/code/one'] = 'Half a "thought"\n'
       ..saveNow();
     final b = Settings(where)..load();
     expect((b.last, b.sideBySide, b.rows, b.stillWater), ('/code/two', true, FileRows.folders, false));
     expect(b.repositories.map((r) => r.path), containsAll(['/code/one', '/code/two']));
+    expect((b.people.single.text, b.people.single.places.single, b.named.length), ('Ann <ann@work.example>', 'github.com/acme', 1));
     expect(b.drafts['/code/one'], 'Half a "thought"\n');
     File('$where/settings.json').writeAsStringSync('{"repositories": 3');
     final c = Settings(where)..load();

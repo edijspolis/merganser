@@ -6338,7 +6338,8 @@ impl SseDecode for crate::api::types::Identity {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_email = <String>::sse_decode(deserializer);
-        return crate::api::types::Identity { name: var_name, email: var_email };
+        let mut var_own = <bool>::sse_decode(deserializer);
+        return crate::api::types::Identity { name: var_name, email: var_email, own: var_own };
     }
 }
 
@@ -8710,7 +8711,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::HuntMark> for crate::a
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::types::Identity {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [self.name.into_into_dart().into_dart(), self.email.into_into_dart().into_dart()].into_dart()
+        [self.name.into_into_dart().into_dart(), self.email.into_into_dart().into_dart(), self.own.into_into_dart().into_dart()].into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::Identity {}
@@ -10154,6 +10155,7 @@ impl SseEncode for crate::api::types::Identity {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.name, serializer);
         <String>::sse_encode(self.email, serializer);
+        <bool>::sse_encode(self.own, serializer);
     }
 }
 

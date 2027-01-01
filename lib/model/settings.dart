@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'names.dart';
 import 'own.dart';
 
 /// A repository the app knows about.
@@ -75,6 +76,12 @@ class Settings {
   /// Your own commands, in the order of the menus.
   final own = <OwnCommand>[];
 
+  /// Names of yours besides the usual one, and where they are used.
+  final people = <Alias>[];
+
+  /// The names that Merganser wrote into repositories by itself, or nothing for those it leaves alone.
+  final named = <String, String>{};
+
   /// The repositories that are open in tabs, from left to right.
   List<String> tabs = [];
 
@@ -111,6 +118,8 @@ class Settings {
       terminal = all['terminal'] as String?;
       merger = all['merger'] as String?;
       own.addAll((all['own'] as List? ?? []).map(OwnCommand.read).nonNulls);
+      people.addAll((all['people'] as List? ?? []).map(Alias.read).nonNulls);
+      named.addAll((all['named'] as Map? ?? {}).cast<String, String>());
       tabs = [for (final t in all['tabs'] as List? ?? []) t as String];
       checkUpdates = all['checkUpdates'] != false;
       checkedAt = all['checkedAt'] as int? ?? 0;
@@ -154,6 +163,8 @@ class Settings {
     'terminal': terminal,
     'merger': merger,
     'own': [for (final c in own) c.json],
+    'people': [for (final p in people) p.json],
+    'named': named,
     'tabs': tabs,
     'checkUpdates': checkUpdates,
     'checkedAt': checkedAt,

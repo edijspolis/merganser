@@ -1356,10 +1356,13 @@ class Identity {
   final String name;
   final String email;
 
-  const Identity({required this.name, required this.email});
+  /// The repository has them in its own settings, whatever the usual ones are.
+  final bool own;
+
+  const Identity({required this.name, required this.email, required this.own});
 
   @override
-  int get hashCode => name.hashCode ^ email.hashCode;
+  int get hashCode => name.hashCode ^ email.hashCode ^ own.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1367,7 +1370,8 @@ class Identity {
       other is Identity &&
           runtimeType == other.runtimeType &&
           name == other.name &&
-          email == other.email;
+          email == other.email &&
+          own == other.own;
 }
 
 /// What to ignore, seen from one file: only that, all with the same ending, or its whole folder.

@@ -9,6 +9,7 @@ use lab::{run, Lab};
 use merganser_engine::api::library::{git_identity, set_git_identity};
 use merganser_engine::api::session::open_session;
 use merganser_engine::api::types::{Identity, ProblemKind};
+use merganser_engine::git::ops;
 
 /// A clone of a repository on a server that has gone on since.
 fn behind(lab: &Lab) -> lab::Bench {
@@ -80,12 +81,25 @@ fn makes_way() {
 fn knows_who_commits() {
     let lab = Lab::new();
     lab.empty("a").git(&["config", "user.email", "work@example.com"]);
-    let who = |name: &str, email: &str| Identity { name: name.into(), email: email.into() };
+    let who = |name: &str, email: &str, own: bool| Identity { name: name.into(), email: email.into(), own };
     let before = git_identity(None).unwrap();
     set_git_identity(" Ann ".into(), "ann@example.com".into()).unwrap();
-    assert_eq!(git_identity(None).unwrap(), who("Ann", "ann@example.com"));
+    assert_eq!(git_identity(None).unwrap(), who("Ann", "ann@example.com", false));
     let at = |p: &str| git_identity(Some(lab.path(p).to_string_lossy().into_owned())).unwrap();
-    assert_eq!(at("a"), who("Ann", "work@example.com"));
+    assert_eq!(at("a"), who("Ann", "work@example.com", true));
+    // its own ones come and go without touching the usual ones
+    let root = lab.path("a");
+    ops::set_identity(Some(&root), " Ann W. ", "ann@work.example", false).unwrap();
+    assert_eq!(at("a"), who("Ann W.", "ann@work.example", true));
+    for _ in 0..2 {
+        ops::set_identity(Some(&root), "", "", false).unwrap();
+        assert_eq!(at("a"), who("Ann", "ann@example.com", false));
+    }
+    // even when a key is there twice
+    run(&root, &["config", "--add", "user.email", "one@example.com"]);
+    run(&root, &["config", "--add", "user.email", "two@example.com"]);
+    ops::set_identity(Some(&root), "Ann W.", "ann@work.example", false).unwrap();
+    assert_eq!(at("a"), who("Ann W.", "ann@work.example", true));
     // the other tests share these settings
     set_git_identity(before.name, before.email).unwrap();
 }

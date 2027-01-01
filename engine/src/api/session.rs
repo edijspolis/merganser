@@ -1575,7 +1575,8 @@ impl Session {
         Ok(conflict::cancel(&self.repo)?)
     }
 
-    /// Tells git who is committing, in this repository or in all of them.
+    /// Tells git who is committing, in this repository or in all of them. With nothing, this repository goes by the usual
+    /// name and address again.
     pub fn set_identity(&self, name: String, email: String, everywhere: bool) -> Result<(), Problem> {
         if let Some(far) = &self.far {
             // everywhere means on this computer, and the servers go by that

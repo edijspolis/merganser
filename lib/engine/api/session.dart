@@ -490,7 +490,8 @@ abstract class Session implements RustOpaqueInterface {
 
   Future<List<ServerTag>> serverTags({required String server});
 
-  /// Tells git who is committing, in this repository or in all of them.
+  /// Tells git who is committing, in this repository or in all of them. With nothing, this repository goes by the usual
+  /// name and address again.
   Future<void> setIdentity({
     required String name,
     required String email,

@@ -25,6 +25,7 @@ import '../model/words.dart';
 import 'own.dart';
 import 'commit_sheet.dart';
 import 'files_list.dart';
+import 'names.dart';
 import 'partners.dart';
 import 'parts.dart';
 import 'patch.dart';
@@ -926,6 +927,8 @@ class _Panel extends StatelessWidget {
                   child: Text('${n == 1 ? '1 ticked file isn\'t' : '${grouped(n)} ticked files aren\'t'} on the list, because of the filter.', style: Type.ui(size: 15, color: Ink.mist)),
                 ),
               if (desk.partners.isNotEmpty) ...[const SizedBox(height: 8), PartnerChips(desk)],
+              // an amended commit stays by whom it was
+              if (!amending && shell.names.of(desk) != null) ...[const SizedBox(height: 6), CommitsAs(shell, desk)],
               const SizedBox(height: 10),
               ListenableBuilder(
                 listenable: desk.message,

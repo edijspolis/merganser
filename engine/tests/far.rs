@@ -196,14 +196,14 @@ fn changes_things_there_as_you() {
 
     s.set_identity("x".into(), "x@y".into(), false).unwrap();
     assert_eq!(run(&dir, &["config", "--local", "user.email"]).trim(), "x@y");
-    run(&dir, &["config", "--unset", "user.email"]);
-    run(&dir, &["config", "--unset", "user.name"]);
-    std::thread::sleep(Duration::from_millis(3100));
+    let who = git_identity(Some(s.path())).unwrap();
+    assert_eq!((who.email.as_str(), who.own), ("x@y", true));
+    s.set_identity("".into(), "".into(), false).unwrap();
     s.commit(tick(&s.changes().unwrap()), "Again".into(), false).unwrap();
     assert_eq!(run(&dir, &["log", "-1", "--format=%an %ae %ce"]).trim(), "Tester tester@example.com tester@example.com", "not the one of the server");
     assert!(s.look(5).unwrap().rows(0, 1)[0].you);
     let who = git_identity(Some(s.path())).unwrap();
-    assert_eq!(who.email, "tester@example.com");
+    assert_eq!((who.email.as_str(), who.own), ("tester@example.com", false));
 
     s.new_branch("afar".into(), None).unwrap();
     s.switch_branch("main".into(), false, false).unwrap();

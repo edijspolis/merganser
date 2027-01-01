@@ -90,6 +90,11 @@ pub fn lend(name: String, email: String) {
     *LENT.lock().unwrap_or_else(|e| e.into_inner()) = who;
 }
 
+/// Looks again whether folders have a name and email address of their own, as that has just changed.
+pub fn forget_own() {
+    *OWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// The name and email address lent to the repository in this folder.
 pub fn lent(dir: &Path) -> Option<(String, String)> {
     let who = LENT.lock().unwrap_or_else(|e| e.into_inner()).clone()?;

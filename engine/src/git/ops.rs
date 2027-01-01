@@ -794,10 +794,11 @@ pub fn init(path: &Path) -> Outcome<()> {
     Ok(())
 }
 
-/// The name and email address git writes into commits: in this repository, or usually. Empty when it has none.
-pub fn identity(repo: Option<&Path>) -> Outcome<(String, String)> {
-    if let Some(who) = repo.and_then(cli::lent) {
-        return Ok(who);
+/// The name and email address git writes into commits, in this repository or usually, and whether the repository has them
+/// of its own. Empty when there are none.
+pub fn identity(repo: Option<&Path>) -> Outcome<(String, String, bool)> {
+    if let Some((name, email)) = repo.and_then(cli::lent) {
+        return Ok((name, email, false));
     }
     let get = |key: &str| {
         let mut c = cli::look(repo.unwrap_or(&anywhere()));
@@ -806,9 +807,13 @@ pub fn identity(repo: Option<&Path>) -> Outcome<(String, String)> {
             c.args(["--global", "--includes"]);
         }
         // it fails when there is none, or no settings at all
-        cli::run(c.args(["--get", key]), None).map(|r| if r.ok() { r.text() } else { String::new() })
+        let ran = cli::run(c.args(["--show-scope", "--get", key]), None)?;
+        let text = if ran.ok() { ran.text() } else { String::new() };
+        let (scope, value) = text.split_once('\t').unwrap_or_default();
+        Ok::<_, Fault>((value.to_string(), repo.is_some() && matches!(scope, "local" | "worktree")))
     };
-    Ok((get("user.name")?, get("user.email")?))
+    let ((name, one), (email, other)) = (get("user.name")?, get("user.email")?);
+    Ok((name, email, one || other))
 }
 
 /// A folder to run git in when it isn't about a repository.
@@ -816,14 +821,29 @@ fn anywhere() -> PathBuf {
     std::env::home_dir().filter(|h| h.is_dir()).unwrap_or_else(std::env::temp_dir)
 }
 
-/// Tells git who is committing, for one repository or for all of them.
+/// Tells git who is committing, for one repository or for all of them. Without a name and an address, the repository
+/// goes by the usual ones again.
 pub fn set_identity(repo: Option<&Path>, name: &str, email: &str, everywhere: bool) -> Outcome<()> {
-    for (key, value) in [("user.name", name), ("user.email", email)] {
+    let (name, email) = (name.trim(), email.trim());
+    let scope = if everywhere { "--global" } else { "--local" };
+    let config = || {
         let mut c: Command = git(repo.unwrap_or(&anywhere()));
-        c.args(["config", if everywhere { "--global" } else { "--local" }, key]).arg(value.trim());
-        cli::done(&mut c, None)?;
-    }
-    Ok(())
+        c.args(["config", scope]);
+        c
+    };
+    let all = || {
+        for (key, value) in [("user.name", name), ("user.email", email)] {
+            if !name.is_empty() || !email.is_empty() {
+                cli::done(config().args(["--replace-all", key, value]), None)?;
+            } else if !everywhere && cli::run(config().args(["--get-all", key]), None)?.ok() {
+                cli::done(config().args(["--unset-all", key]), None)?;
+            }
+        }
+        Ok(())
+    };
+    let done = all();
+    cli::forget_own();
+    done
 }
 
 #[cfg(test)]

@@ -147,6 +147,10 @@ Click a line to open it.
   (`commit.template`), if there is one, and says when the first line gets too long.
 - **Commit and push** in one go, from the arrow next to the button. When a check of the repository (a git hook) stops a commit, you
   see what it said and can commit anyway.
+- **Names for work and private**: under Other names in Settings, write the names and email addresses you use, and where: a server, a company
+  or group on one (`github.com/your-company`), or a folder. Each repository you open or clone gets the right one, and the line above the
+  commit button says which that is. Click it to pick another. The name goes into the settings of the repository (`user.name` and
+  `user.email`), so git uses it in a terminal, too. What you set there yourself is left alone.
 - **Co-authors**: add people who wrote a commit with you, from those who have commits here or by name and email.
 
 </details>

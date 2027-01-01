@@ -161,7 +161,7 @@ abstract class Running implements RustOpaqueInterface {
   /// The code it ended with, or nothing while it runs.
   int? ended();
 
-  /// What it prints goes where the app's own words go.
+  /// What it prints goes where the app's own words go. On Windows, one that works in a console gets a window for it.
   static Future<Running> start({
     required List<String> command,
     required String folder,

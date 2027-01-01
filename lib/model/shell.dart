@@ -11,6 +11,7 @@ import '../look/zoom.dart';
 import 'desk.dart';
 import 'forge.dart';
 import 'forges.dart';
+import 'names.dart';
 import 'opener.dart';
 import 'own.dart';
 import 'settings.dart';
@@ -89,6 +90,9 @@ class Shell extends ChangeNotifier {
 
   /// GitHub, GitLab and your accounts there.
   late final forges = Forges(settings, tell: _tell, say: say);
+
+  /// Your names, and which one each repository gets.
+  late final names = Names(settings, tell: _tell, say: say, all: () => tabs.map((t) => t.desk).nonNulls);
 
   /// New versions of this program.
   late final updates = Updates(settings, opener, tell: _tell);
@@ -190,6 +194,7 @@ class Shell extends ChangeNotifier {
     _rounds?.cancel();
     settings.saveNow();
     forges.dispose();
+    names.dispose();
     updates.dispose();
     for (final r in runs) {
       r.dispose();
@@ -393,6 +398,7 @@ class Shell extends ChangeNotifier {
         if (!email.contains('@')) return 'That doesn\'t look like an email address.';
         try {
           await desk!.session.setIdentity(name: name.trim(), email: email.trim(), everywhere: everywhere);
+          unawaited(names.settle(desk!));
         } on Problem catch (p) {
           return p.message;
         }
@@ -415,6 +421,7 @@ class Shell extends ChangeNotifier {
         if (!email.contains('@')) return 'That doesn\'t look like an email address.';
         try {
           await setGitIdentity(name: name, email: email);
+          unawaited(names.settleAll());
         } on Problem catch (p) {
           return p.message;
         }
@@ -1675,6 +1682,7 @@ class Shell extends ChangeNotifier {
 
   void _follow() {
     forges.follow(desk);
+    names.follow(desk);
     if (_handed.isNotEmpty) _clearHanded();
   }
 

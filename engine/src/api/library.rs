@@ -75,11 +75,11 @@ pub fn sign_out(server: String) {
 /// The name and email address git writes into commits: in this repository, or usually. Empty when it has none.
 pub fn git_identity(path: Option<String>) -> Result<Identity, Problem> {
     if let Some(who) = path.as_deref().and_then(|p| link::about(Path::new(p), "identity", ())) {
-        let (name, email) = who?;
-        return Ok(Identity { name, email });
+        let (name, email, own) = who?;
+        return Ok(Identity { name, email, own });
     }
-    let (name, email) = ops::identity(path.as_deref().map(Path::new))?;
-    Ok(Identity { name, email })
+    let (name, email, own) = ops::identity(path.as_deref().map(Path::new))?;
+    Ok(Identity { name, email, own })
 }
 
 /// Changes what git usually writes into commits.
