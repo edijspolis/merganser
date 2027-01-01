@@ -14,7 +14,7 @@ use super::diff::{ChangeKind, FileSum};
 use super::{status, Fault, FaultKind, Outcome};
 
 /// Whatever the settings say, others have to be able to read it.
-const PLAIN: [&str; 7] = ["--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
+pub(super) const PLAIN: [&str; 7] = ["--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
 
 const MOST: u64 = 100 << 20;
 
@@ -44,18 +44,24 @@ pub fn of_changes(repo: &Repo, picks: &[Pick]) -> Outcome<Vec<u8>> {
     Ok(out)
 }
 
-/// These files as they are now, against how they were in a commit. New ones are in it, too.
-pub fn since(repo: &Repo, base: &str, files: &[FileSum]) -> Outcome<Vec<u8>> {
-    // git only compares new files that it was told about, which must not happen in the index of someone who works here
-    let dir = ops::scratch(repo)?;
+/// A copy of the index, for git to write into without anyone noticing.
+pub(super) fn own_index(repo: &Repo, dir: &ops::Scratch) -> Outcome<std::path::PathBuf> {
     let index = dir.0.join("index");
-    if repo.git_dir.join("index").exists() {
-        let real = repo.git_dir.join("index");
+    let real = repo.git_dir.join("index");
+    if real.exists() {
         let written = real.metadata()?.modified()?;
         std::fs::copy(real, &index)?;
         // git compares files with this time to know which ones may have changed right after it looked
         std::fs::File::options().write(true).open(&index)?.set_modified(written)?;
     }
+    Ok(index)
+}
+
+/// These files as they are now, against how they were in a commit. New ones are in it, too.
+pub fn since(repo: &Repo, base: &str, files: &[FileSum]) -> Outcome<Vec<u8>> {
+    // git only compares new files that it was told about, which must not happen in the index of someone who works here
+    let dir = ops::scratch(repo)?;
+    let index = own_index(repo, &dir)?;
     let list = |names: Vec<&str>| names.iter().flat_map(|n| n.bytes().chain([0])).collect::<Vec<u8>>();
     let new = list(files.iter().filter(|f| f.kind == ChangeKind::New).map(|f| f.path.as_str()).collect());
     if !new.is_empty() {

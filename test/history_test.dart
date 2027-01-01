@@ -339,13 +339,18 @@ void main() {
     await lab.tap('Amend the message');
     expect(find.text('Amended. origin/storm-alerts still has the old version'), findsOneWidget);
     await lab.shot('amended');
+    // the app compares with the server before it asks
+    Future<void> asked() => lab.until(() => find.text('Replace origin/storm-alerts?').evaluate().isNotEmpty, 'the question');
     await lab.tap('Force push');
-    expect(find.text('Replace origin/storm-alerts?'), findsOneWidget);
+    await asked();
+    await lab.rest();
     expect(find.textContaining('"Warn crews 40 minutes before the tide turns"'), findsWidgets);
     await lab.shot('force-push');
     await lab.tap('Cancel');
     expect(await there(), before);
     await lab.tap('Force push');
+    await asked();
+    await lab.rest();
     await lab.tap(find.text('Force push').last);
     await lab.until(() => lab.shell.message?.text == 'Replaced origin/storm-alerts with yours', 'the push');
     expect(await there(), startsWith(await lab.git(['rev-parse', 'HEAD'])));

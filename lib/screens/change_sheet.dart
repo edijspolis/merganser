@@ -8,6 +8,7 @@ import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/split.dart';
 import '../look/tap.dart';
+import '../look/writable.dart';
 import '../model/desk.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
@@ -15,6 +16,7 @@ import 'changes.dart';
 import 'parts.dart';
 import 'commit_sheet.dart';
 import 'file_sheet.dart';
+import 'notes.dart';
 import 'pictures.dart';
 
 /// What changed in the open file, where every changed line can be left out of the commit.
@@ -36,6 +38,7 @@ class _ChangeSheetState extends State<ChangeSheet> {
   List<int> _count = const [];
   List<(int?, int?)> _pairs = const [];
   int _digits = 1;
+  final _pick = Picking();
 
   Desk get desk => widget.desk;
 
@@ -43,12 +46,14 @@ class _ChangeSheetState extends State<ChangeSheet> {
   void dispose() {
     _scroll.dispose();
     _sideways.dispose();
+    _pick.dispose();
     super.dispose();
   }
 
   void _read(DiffInfo diff) {
     if (identical(diff, _diff)) return;
     _diff = diff;
+    _pick.follow(diff.lines);
     var n = 0, most = 0;
     _count = [for (final l in diff.lines) isChanged(l) ? n++ : -1];
     for (final l in diff.lines) {
@@ -82,6 +87,8 @@ class _ChangeSheetState extends State<ChangeSheet> {
           MenuEntry('Throw away this change', note: 'The $around lines here go back to how they were', onTap: () => desk.discardLines(change, diff, [for (var i = first; i <= last; i++) _count[i]])),
         if (out > 1) MenuEntry('Throw away all you left out', note: plural(out, 'line'), onTap: () => desk.discardLines(change, diff, ticks.out.toList())),
       ],
+      MenuEntry('Write a note for Claude', note: 'About this line', onTap: () => widget.shell.askNote(diff, [lines[at]])),
+      if (around > 1) MenuEntry('Write a note on this change', note: 'About the $around lines here', onTap: () => widget.shell.askNote(diff, lines.sublist(first, last + 1))),
       MenuEntry(ticks.takes(_count[at]) ? 'Leave this line out' : 'Take this line in', note: 'Of the next commit', onTap: () => desk.flipLine(_count[at])),
     ]);
   }
@@ -133,6 +140,7 @@ class _ChangeSheetState extends State<ChangeSheet> {
               split: split,
               onAll: () => desk.showChange(diff.path, all: true),
               pictures: () => desk.session.changePictures(file: change.file),
+              notes: notesOn(widget.shell, loose),
             )
           else if (diff != null)
             ..._lines(change, diff, split),
@@ -150,10 +158,10 @@ class _ChangeSheetState extends State<ChangeSheet> {
         : loose && all > 0
         ? '${grouped(kept)} of ${plural(all, 'changed line')} included. To pick single lines, stop ignoring spaces.'
         : diff.hidden > 0
-        ? '${plural(f.added + f.removed, 'changed line')}. Click a line to leave it out${_canTake(change) ? ', right-click to throw it away' : ''}.'
+        ? '${plural(f.added + f.removed, 'changed line')}. Click a line to leave it out${_canTake(change) ? ', right-click for more' : ''}.'
         : all == 0
         ? (ticks.on ? 'It goes into the commit as it is.' : 'It stays out of the commit.')
-        : '${grouped(kept)} of ${plural(all, 'changed line')} included. Click a line to leave it out${_canTake(change) ? ', right-click to throw it away' : ''}.';
+        : '${grouped(kept)} of ${plural(all, 'changed line')} included. Click a line to leave it out${_canTake(change) ? ', right-click for more' : ''}.';
     return Wrap(
       spacing: 24,
       runSpacing: 16,
@@ -279,40 +287,59 @@ class _ChangeSheetState extends State<ChangeSheet> {
     }
     final ticks = desk.ticksOf(change), lines = diff.lines;
     bool taken(int i) => _count[i] < 0 || ticks.takes(_count[i]);
+    final notes = notesOn(widget.shell, diff), under = notes.all.isEmpty ? const <int, List<Widget>>{} : notes.sort(lines);
+    Widget pairs(int from, int to) => SliverList.builder(
+      itemCount: to - from,
+      itemBuilder: (_, i) {
+        final (a, b) = _pairs[from + i];
+        if (a != null && lines[a].state == LineState.gap) return SizedBox(height: 32, child: GapLine(lines[a].text, height: 32, indent: 48));
+        Widget half(int? n, bool old) {
+          final it = SplitHalf(
+            line: n == null ? null : lines[n],
+            old: old,
+            digits: _digits,
+            taken: n == null || taken(n),
+            onTap: n == null || _count[n] < 0 ? null : () => desk.flipLine(_count[n]),
+            onRightTap: n == null ? null : (at) => _menu(change, diff, n, at),
+          );
+          // a click on a changed line is for its tick, so that has the note in its menu
+          return n == null ? it : Writable(line: lines[n], at: n, now: !old, pick: _pick, width: 36, height: 32, plus: _count[n] < 0, onLines: notes.onLines, child: it);
+        }
+
+        return SplitRow(half(a, true), half(b, false));
+      },
+    );
     return [
       if (split)
-        SliverList.builder(
-          itemCount: _pairs.length,
-          itemBuilder: (_, i) {
-            final (a, b) = _pairs[i];
-            if (a != null && lines[a].state == LineState.gap) return SizedBox(height: 32, child: GapLine(lines[a].text, height: 32, indent: 48));
-            Widget half(int? n, bool old) => SplitHalf(
-              line: n == null ? null : lines[n],
-              old: old,
-              digits: _digits,
-              taken: n == null || taken(n),
-              onTap: n == null || _count[n] < 0 ? null : () => desk.flipLine(_count[n]),
-              onRightTap: n == null ? null : (at) => _menu(change, diff, n, at),
-            );
-            return SplitRow(half(a, true), half(b, false));
-          },
-        )
+        ...rowsWith(_pairs, under, pairs)
       else
         SliverLayoutBuilder(
           builder: (_, box) {
             _sideways.room(diff.widest * 16 * codeWidth + 32, box.crossAxisExtent - TickLine.numbers(_digits));
-            return SliverFixedExtentList.builder(
+            Widget some(int from, int to) => SliverFixedExtentList.builder(
               itemExtent: TickLine.height,
-              itemCount: lines.length,
-              itemBuilder: (_, i) => TickLine(
-                lines[i],
-                sideways: _sideways,
-                digits: _digits,
-                taken: taken(i),
-                onTap: _count[i] < 0 ? null : () => desk.flipLine(_count[i]),
-                onRightTap: (at) => _menu(change, diff, i, at),
-              ),
+              itemCount: to - from,
+              itemBuilder: (_, n) {
+                final i = from + n;
+                return Writable(
+                  line: lines[i],
+                  at: i,
+                  pick: _pick,
+                  width: 28,
+                  height: TickLine.height,
+                  onLines: notes.onLines,
+                  child: TickLine(
+                    lines[i],
+                    sideways: _sideways,
+                    digits: _digits,
+                    taken: taken(i),
+                    onTap: _count[i] < 0 ? null : () => desk.flipLine(_count[i]),
+                    onRightTap: (at) => _menu(change, diff, i, at),
+                  ),
+                );
+              },
             );
+            return SliverMainAxisGroup(slivers: rowsWith([for (var i = 0; i < lines.length; i++) (i, null)], under, some));
           },
         ),
       if (diff.hidden > 0) SliverToBoxAdapter(child: RestButton(diff.hidden, () => desk.showChange(diff.path, all: true))),

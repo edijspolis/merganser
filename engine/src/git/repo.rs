@@ -15,7 +15,7 @@ use super::graph::{Anchors, Bits, Graph, COLORS, MAIN_COLOR, OWN_COLOR};
 use super::history::{History, Known, Mark, MarkKind, Touched};
 use super::stashes::{self, Stash};
 use super::taken::{self, Taken};
-use super::{away, refs, remotes, trees};
+use super::{away, refs, remotes, trees, turns};
 use super::{Fault, FaultKind, Outcome};
 
 /// With more branches than this, only the most recently used ones get a line.
@@ -194,7 +194,7 @@ impl Repo {
                 (p, m.len(), m.modified().ok()).hash(&mut h);
             }
         };
-        ["HEAD", "index", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_START", "BISECT_LOG"].iter().for_each(|n| stamp(&self.git_dir.join(n)));
+        ["HEAD", "index", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_START", "BISECT_LOG", turns::FOLDER].iter().for_each(|n| stamp(&self.git_dir.join(n)));
         // what the other folders have open
         let others = std::fs::read_dir(self.common_dir.join("worktrees")).into_iter().flatten().flatten();
         others.for_each(|e| stamp(&e.path().join("HEAD")));

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'names.dart';
+import 'notes.dart';
 import 'own.dart';
 
 /// A repository the app knows about.
@@ -93,6 +94,9 @@ class Settings {
   /// Unfinished commit messages by repository.
   final drafts = <String, String>{};
 
+  /// What you wrote about lines of code, by repository.
+  final notes = <String, List<Note>>{};
+
   File get _file => File('$folder/settings.json');
 
   void load() {
@@ -125,6 +129,9 @@ class Settings {
       checkedAt = all['checkedAt'] as int? ?? 0;
       skipVersion = all['skipVersion'] as String?;
       drafts.addAll((all['drafts'] as Map? ?? {}).cast<String, String>());
+      for (final MapEntry(:key, :value) in (all['notes'] as Map? ?? {}).entries) {
+        notes[key as String] = [...(value as List).map(Note.read).nonNulls];
+      }
     } on FileSystemException {
       // the first run
     } catch (_) {
@@ -170,6 +177,9 @@ class Settings {
     'checkedAt': checkedAt,
     'skipVersion': skipVersion,
     'drafts': drafts,
+    'notes': {
+      for (final MapEntry(:key, :value) in notes.entries) key: [for (final n in value) n.json],
+    },
   });
 
   Future<void>? _writing;
@@ -228,6 +238,7 @@ class Settings {
   void forget(String path) {
     repositories.removeWhere((r) => r.path == path);
     drafts.remove(path);
+    notes.remove(path);
     // another one may come to the same folder. A name that Merganser wrote is still in this one, and goes on with the list
     if (named[path] == '') named.remove(path);
     if (last == path) last = null;

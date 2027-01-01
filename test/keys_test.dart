@@ -163,7 +163,8 @@ void main() {
     expect(lab.shell.message!.action, 'Pull anyway');
     expect(await lab.git(['log', '-1', '--format=%s']), 'Said better');
     await press(lab, LogicalKeyboardKey.keyP);
-    expect(find.text('Replace origin/storm-alerts?'), findsOneWidget);
+    await lab.until(() => find.text('Replace origin/storm-alerts?').evaluate().isNotEmpty, 'the question');
+    await lab.rest();
     expect(await lab.git(['rev-parse', '@{upstream}']), head);
     // nothing happens behind a dialog
     await press(lab, LogicalKeyboardKey.keyL);

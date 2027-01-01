@@ -579,6 +579,9 @@ abstract class Session implements RustOpaqueInterface {
   /// All tags on commits, newest first.
   Future<List<TagInfo>> tags();
 
+  /// Takes back what one of them did to the files, and leaves the rest. Nothing is committed.
+  Future<BroughtInfo> takeBackTurn({required String id});
+
   /// Gets a pull request from someone's fork and switches to it.
   Future<TakenInfo> takeRequest({
     required String from,
@@ -618,6 +621,12 @@ abstract class Session implements RustOpaqueInterface {
 
   /// The folders of this repository.
   Future<List<TreeInfo>> trees();
+
+  /// What one of them did.
+  Future<TurnView> turnView({required String id});
+
+  /// The requests to Claude Code that changed something here, the latest first.
+  Future<List<TurnInfo>> turns();
 
   Future<void> undo({required int step});
 

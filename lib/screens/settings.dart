@@ -70,6 +70,14 @@ class _SettingsState extends State<_Settings> {
     _read();
     shell.opener.lookAgain();
     _lookAround();
+    shell.claude.look().then((_) => mounted ? setState(() {}) : null);
+  }
+
+  String? _claudeTrouble;
+
+  Future<void> _claude(bool on) async {
+    final trouble = await shell.claude.set(on);
+    if (mounted) setState(() => _claudeTrouble = trouble);
   }
 
   List<Program> _editors = const [], _terminals = const [], _mergers = const [];
@@ -251,6 +259,13 @@ class _SettingsState extends State<_Settings> {
                         set.own.isEmpty ? 'Puts commands that you write into the menus of commits, branches and files.' : set.own.map((c) => c.name).join(', '),
                         PaperButton(set.own.isEmpty ? 'Add one' : 'Change', onTap: () => showOwn(context, shell).then((_) => mounted ? setState(() {}) : null)),
                       ),
+                      if (shell.claude.able)
+                        _Line(
+                          'Requests to Claude Code',
+                          _claudeTrouble ??
+                              'Remembers how your files look before and after each, so that you can see what one changed and undo just that. This adds two entries to the settings of Claude Code.',
+                          Choices(const {true: 'On', false: 'Off'}, value: shell.claude.on, onPick: _claude),
+                        ),
                     ]),
                     if (shell.updates.able)
                       _Section('New versions', [

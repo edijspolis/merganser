@@ -39,6 +39,8 @@ pub mod tidy;
 pub mod taken;
 pub mod told;
 pub mod trees;
+pub mod turns;
 pub mod words;
 
 pub use fault::{Fault, FaultKind, Outcome};
+pub use repo::Repo;

@@ -1178,6 +1178,41 @@ pub struct BroughtInfo {
     pub undo: u32,
 }
 
+/// A request to Claude Code, and when it was.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnInfo {
+    pub id: String,
+    /// The beginning of what you wrote.
+    pub text: String,
+    /// It went on by itself with that.
+    pub again: bool,
+    /// In seconds.
+    pub asked: i64,
+    /// Nothing while it is at work, or when it was stopped.
+    pub done: Option<i64>,
+    /// How many files it changed, once it is done.
+    pub files: u32,
+    /// Another session worked here at the same time.
+    pub beside: bool,
+    /// It ended on another branch than it began.
+    pub switched: bool,
+}
+
+/// What a request did to the files, and whether that can be taken back.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TurnView {
+    /// The files before and after it, for `files_between` and its like.
+    pub from: String,
+    pub to: String,
+    pub files: Vec<FileInfo>,
+    /// Nothing of it is left.
+    pub nothing: bool,
+    /// Files that were changed again at the same places, so it can't be taken back.
+    pub clash: Vec<String>,
+    /// It moved submodules, which would stay as they are.
+    pub parts: bool,
+}
+
 /// Everything a folder has that the branch here lacks, committed or not.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TreeReview {

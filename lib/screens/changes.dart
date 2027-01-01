@@ -26,11 +26,13 @@ import 'own.dart';
 import 'commit_sheet.dart';
 import 'files_list.dart';
 import 'names.dart';
+import 'notes.dart';
 import 'partners.dart';
 import 'parts.dart';
 import 'patch.dart';
 import 'file_sheet.dart';
 import 'stashes.dart';
+import 'turns.dart';
 
 /// How large the headings on water are.
 double titleSize(BuildContext context) => MediaQuery.sizeOf(context).height <= 820 ? 29 : 36;
@@ -307,6 +309,8 @@ class _ChangesScreenState extends State<ChangesScreen> {
               child: CustomScrollView(
                 controller: _scroll,
                 slivers: [
+                  if (TurnsBar.due(desk)) SliverToBoxAdapter(child: TurnsBar(shell, desk)),
+                  if (shell.notes.any((n) => !n.copied)) SliverToBoxAdapter(child: NotesBar(shell)),
                   if (desk.clashes.isNotEmpty)
                     SliverToBoxAdapter(
                       child: _Clashes(shell: shell, desk: desk),
@@ -1103,6 +1107,19 @@ class _Nothing extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 20),
+        // these have room around them already
+        if (TurnsBar.due(desk) || shell.notes.any((n) => !n.copied))
+          Transform.translate(
+            offset: const Offset(-20, 0),
+            child: LayoutBuilder(
+              builder: (_, box) => OverflowBox(
+                fit: OverflowBoxFit.deferToChild,
+                alignment: Alignment.topLeft,
+                maxWidth: box.maxWidth + 40,
+                child: Column(children: [if (TurnsBar.due(desk)) TurnsBar(shell, desk), if (shell.notes.any((n) => !n.copied)) NotesBar(shell)]),
+              ),
+            ),
+          ),
         const Duck(168),
         const SizedBox(height: 18),
         ConstrainedBox(

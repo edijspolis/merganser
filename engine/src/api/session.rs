@@ -10,7 +10,7 @@ use gix::ObjectId;
 use super::types::*;
 use crate::far::link::{self, Far, Seen, Snag};
 use crate::far::wire::Nudge;
-use crate::git::{away, been, big, bisect, branches, chart, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, patch, remotes, repo::Repo, repo::Snapshot, rewrite, shelf, signs, stashes, status, tags, tidy, told, trees, Fault, FaultKind};
+use crate::git::{away, been, big, bisect, branches, chart, cli::Stop, commit, compare, conflict, diff, dig, ignore, files, gone, history::History, lines, ops, parts, patch, remotes, repo::Repo, repo::Snapshot, rewrite, shelf, signs, stashes, status, tags, tidy, told, trees, turns, Fault, FaultKind};
 
 /// A repository that is open in the app.
 #[frb(opaque)]
@@ -934,6 +934,36 @@ impl Session {
         }
         let _turn = self.turn();
         let (files, undo) = trees::bring(&self.repo, &path)?;
+        Ok(BroughtInfo { files, undo: self.remember(undo) })
+    }
+
+    /// The requests to Claude Code that changed something here, the latest first.
+    pub fn turns(&self) -> Result<Vec<TurnInfo>, Problem> {
+        // it isn't heard from there
+        if self.far.is_some() {
+            return Ok(Vec::new());
+        }
+        let info = |t: turns::Turn| TurnInfo { switched: t.switched(), id: t.id, text: t.text, again: t.again, asked: t.asked / 1000, done: t.done.map(|d| d / 1000), files: t.files, beside: t.beside };
+        Ok(turns::list(&self.repo)?.into_iter().map(info).collect())
+    }
+
+    /// What one of them did.
+    pub fn turn_view(&self, id: String) -> Result<TurnView, Problem> {
+        let v = turns::view(&self.repo, &id)?;
+        let (from, to) = (v.from.to_string(), v.to.to_string());
+        let files = self.between(&from, &to)?.files().into_iter().map(Into::into).collect();
+        let (nothing, clash) = match v.way {
+            turns::Way::To(_) => (false, Vec::new()),
+            turns::Way::Nothing => (true, Vec::new()),
+            turns::Way::Clash(files) => (false, files),
+        };
+        Ok(TurnView { from, to, files, nothing, clash, parts: v.parts })
+    }
+
+    /// Takes back what one of them did to the files, and leaves the rest. Nothing is committed.
+    pub fn take_back_turn(&self, id: String) -> Result<BroughtInfo, Problem> {
+        let _turn = self.turn();
+        let (files, undo) = turns::take_back(&self.repo, &id)?;
         Ok(BroughtInfo { files, undo: self.remember(undo) })
     }
 

@@ -481,6 +481,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TreeWork> dco_decode_list_tree_work(dynamic raw);
 
   @protected
+  List<TurnInfo> dco_decode_list_turn_info(dynamic raw);
+
+  @protected
   List<Written> dco_decode_list_written(dynamic raw);
 
   @protected
@@ -647,6 +650,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TreeWork dco_decode_tree_work(dynamic raw);
+
+  @protected
+  TurnInfo dco_decode_turn_info(dynamic raw);
+
+  @protected
+  TurnView dco_decode_turn_view(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -1116,6 +1125,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TreeWork> sse_decode_list_tree_work(SseDeserializer deserializer);
 
   @protected
+  List<TurnInfo> sse_decode_list_turn_info(SseDeserializer deserializer);
+
+  @protected
   List<Written> sse_decode_list_written(SseDeserializer deserializer);
 
   @protected
@@ -1288,6 +1300,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TreeWork sse_decode_tree_work(SseDeserializer deserializer);
+
+  @protected
+  TurnInfo sse_decode_turn_info(SseDeserializer deserializer);
+
+  @protected
+  TurnView sse_decode_turn_view(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -1863,6 +1881,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_tree_work(List<TreeWork> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_turn_info(List<TurnInfo> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_written(List<Written> self, SseSerializer serializer);
 
   @protected
@@ -2065,6 +2086,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_tree_work(TreeWork self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_turn_info(TurnInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_turn_view(TurnView self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

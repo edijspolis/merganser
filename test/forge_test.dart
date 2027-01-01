@@ -476,11 +476,11 @@ void main() {
     expect([top('light = 40'), top('Is it that bright?'), top('dark = 2')], isA<List<double>>().having((l) => l[0] < l[1] && l[1] < l[2], 'in order', true));
     final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
-    await mouse.moveTo(t.getCenter(find.bySemanticsLabel('Write about line 4')));
+    await mouse.moveTo(t.getCenter(find.bySemanticsLabel('Write about line 4').last));
     await lab.rest();
     await lab.shot('review-changes');
     await mouse.removePointer();
-    await lab.tap(find.bySemanticsLabel('Write about line 4'));
+    await lab.tap(find.bySemanticsLabel('Write about line 4').last);
     await lab.shot('review-comment');
     await lab.tap('Send');
     expect(find.text('Write something first.'), findsOneWidget);
@@ -663,7 +663,7 @@ void main() {
     await t.drag(find.byType(Inside), const Offset(0, -260));
     await see(lab, 'moon": true');
     await lab.shot('review-gitlab-lines');
-    await lab.tap(find.bySemanticsLabel('Write about line 3'));
+    await lab.tap(find.bySemanticsLabel('Write about line 3').last);
     await reply(lab, 'Why?', 'Send');
     await see(lab, 'Why?');
     final said = hub.sent['POST /projects/harbour/tidewatch/merge_requests/7/discussions']! as Map;

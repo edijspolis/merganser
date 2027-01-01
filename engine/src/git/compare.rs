@@ -90,7 +90,7 @@ fn only(repo: &Repo, has: ObjectId, lacks: ObjectId) -> Outcome<Vec<Commit>> {
     fields.as_chunks::<5>().0.iter().map(read).collect()
 }
 
-/// The files that differ between two commits. Finding them takes a while when the two are far apart, so this is kept
+/// The files that differ between two commits, or two trees. Finding them takes a while when the two are far apart, so this is kept
 /// for as long as you look at them.
 pub struct Between {
     from: ObjectId,
@@ -100,7 +100,7 @@ pub struct Between {
 
 impl Between {
     pub fn read(lib: &gix::Repository, from: ObjectId, to: ObjectId) -> Outcome<Between> {
-        let tree = |id| lib.find_commit(id).map_err(unreadable)?.tree().map_err(unreadable);
+        let tree = |id| lib.find_object(id).map_err(unreadable)?.peel_to_tree().map_err(unreadable);
         let mut pairs = diff::between(lib, Some(&tree(from)?), &tree(to)?)?;
         diff::tally(lib, &mut pairs);
         Ok(Between { from, to, pairs })

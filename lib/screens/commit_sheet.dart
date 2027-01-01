@@ -8,9 +8,9 @@ import '../look/code.dart';
 import '../look/ink.dart';
 import '../look/menu.dart';
 import '../look/split.dart';
-import '../look/svg.dart';
 import '../look/tap.dart';
 import '../look/working.dart';
+import '../look/writable.dart';
 import '../model/desk.dart';
 import '../model/settings.dart';
 import '../model/shell.dart';
@@ -21,6 +21,7 @@ import 'parts.dart';
 import 'file_sheet.dart';
 import 'files_list.dart';
 import 'linked.dart';
+import 'notes.dart';
 import 'pictures.dart';
 import 'shelf.dart';
 import 'signature.dart';
@@ -136,6 +137,7 @@ class _CommitSheetState extends State<CommitSheet> {
                   split: widget.shell.settings.sideBySide,
                   onAll: () => desk.openFile(diff.path, all: true),
                   pictures: () => desk.session.commitPictures(id: info.id, path: diff.path),
+                  notes: notesOn(widget.shell, diff, where: commitPlace(info)),
                 ),
             ],
             const SliverPadding(padding: EdgeInsets.only(bottom: 40)),
@@ -603,12 +605,14 @@ class PaperButton extends StatelessWidget {
   );
 }
 
-/// The lines of a diff, built as they come into view.
 /// Things that stand under lines of a diff, and what happens when someone wants to write about one.
 class LineNotes {
-  const LineNotes(this.all, {this.onLine});
+  const LineNotes(this.all, {this.onLine, this.onLines});
   final List<({int line, bool old, bool outdated, Widget child})> all;
   final ValueChanged<DiffLine>? onLine;
+
+  /// In place of that, when it can be about several lines in a row.
+  final ValueChanged<List<DiffLine>>? onLines;
 
   /// Sorts them by the line they are about. Those without a line here are under -1.
   Map<int, List<Widget>> sort(List<DiffLine> lines) {
@@ -623,69 +627,7 @@ class LineNotes {
   }
 }
 
-/// Lets you write about a line, by its numbers. A plus shows where while the mouse is on it.
-class _Writable extends StatefulWidget {
-  const _Writable({required this.line, required this.width, required this.onTap, required this.child});
-  final DiffLine line;
-  final double width;
-  final ValueChanged<DiffLine>? onTap;
-  final Widget child;
-
-  @override
-  State<_Writable> createState() => _WritableState();
-}
-
-class _WritableState extends State<_Writable> {
-  bool _on = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = widget.line, go = widget.onTap;
-    if (go == null || l.state == LineState.gap) return widget.child;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _on = true),
-      onExit: (_) => setState(() => _on = false),
-      child: Stack(
-        fit: StackFit.passthrough,
-        children: [
-          widget.child,
-          Positioned(
-            left: 0,
-            top: 0,
-            width: widget.width,
-            height: PlainDiffLine.height,
-            child: Semantics(
-              container: true,
-              button: true,
-              label: 'Write about ${l.newNo > 0 ? 'line ${l.newNo}' : 'old line ${l.oldNo}'}',
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => go(l),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: _on
-                        ? Container(
-                            margin: const EdgeInsets.only(left: 4),
-                            width: 21,
-                            height: 21,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(color: Ink.accent, borderRadius: BorderRadius.circular(7)),
-                            child: const MarkIcon(Mark.plus, size: 11, color: Ink.onAccent),
-                          )
-                        : null,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
+/// The lines of a diff, built as they come into view.
 class DiffLines extends StatefulWidget {
   const DiffLines({super.key, required this.diff, required this.sideways, required this.split, required this.onAll, required this.pictures, this.notes});
   final DiffInfo diff;
@@ -709,6 +651,13 @@ class _DiffLinesState extends State<DiffLines> {
   DiffInfo? _read;
   List<(int?, int?)>? _pairs;
   int _digits = 1;
+  final _pick = Picking();
+
+  @override
+  void dispose() {
+    _pick.dispose();
+    super.dispose();
+  }
 
   /// The side that text is copied from, which is the one you start on. Both at once would be mixed up line by line.
   bool _old = false;
@@ -736,10 +685,11 @@ class _DiffLinesState extends State<DiffLines> {
       _pairs = null;
       _digits = '${lines.fold(0, (n, l) => max(n, max(l.oldNo, l.newNo)))}'.length;
     }
+    _pick.follow(lines);
     return SliverMainAxisGroup(
       slivers: [
         if (widget.split)
-          ..._between([for (final p in _pairs ??= pairUp(lines)) (p.$1, p.$2)], under, (from, to) => _split(lines, _pairs!.sublist(from, to)))
+          ...rowsWith([for (final p in _pairs ??= pairUp(lines)) (p.$1, p.$2)], under, (from, to) => _split(lines, _pairs!.sublist(from, to)))
         else
           SliverLayoutBuilder(
             builder: (_, box) {
@@ -747,46 +697,24 @@ class _DiffLinesState extends State<DiffLines> {
               Widget some(int from, int to) => SliverFixedExtentList.builder(
                 itemExtent: PlainDiffLine.height,
                 itemCount: to - from,
-                itemBuilder: (_, i) => _Writable(
+                itemBuilder: (_, i) => Writable(
                   line: lines[from + i],
+                  at: from + i,
+                  pick: _pick,
+                  height: PlainDiffLine.height,
                   width: PlainDiffLine.numbers(_digits) - 20,
                   onTap: notes?.onLine,
+                  onLines: notes?.onLines,
                   child: PlainDiffLine(lines[from + i], sideways: sideways, digits: _digits),
                 ),
               );
               if (under.isEmpty) return some(0, lines.length);
-              return SliverMainAxisGroup(slivers: _between([for (var i = 0; i < lines.length; i++) (i, null)], under, some));
+              return SliverMainAxisGroup(slivers: rowsWith([for (var i = 0; i < lines.length; i++) (i, null)], under, some));
             },
           ),
         if (diff.hidden > 0) SliverToBoxAdapter(child: RestButton(diff.hidden, widget.onAll)),
       ],
     );
-  }
-
-  /// The rows, taken apart where something stands under one of them.
-  List<Widget> _between(List<(int?, int?)> rows, Map<int, List<Widget>> under, Widget Function(int from, int to) some) {
-    if (under.isEmpty) return [some(0, rows.length)];
-    final out = <Widget>[
-      if (under[-1] case final first?)
-        SliverToBoxAdapter(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: first),
-        ),
-    ];
-    var from = 0;
-    for (final (i, (a, b)) in rows.indexed) {
-      // an unchanged line is on both sides
-      final here = [...?under[a], if (b != a) ...?under[b]];
-      if (here.isEmpty) continue;
-      out
-        ..add(some(from, i + 1))
-        ..add(
-          SliverToBoxAdapter(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: here),
-          ),
-        );
-      from = i + 1;
-    }
-    return [...out, if (from < rows.length) some(from, rows.length)];
   }
 
   Widget _split(List<DiffLine> lines, List<(int?, int?)> pairs) => SliverList.builder(
@@ -805,16 +733,47 @@ class _DiffLinesState extends State<DiffLines> {
         },
         child: n == null
             ? SplitHalf(line: null, old: old, digits: _digits, height: PlainDiffLine.height)
-            : _Writable(
+            : Writable(
                 line: lines[n],
+                at: n,
+                now: !old,
+                pick: _pick,
+                height: PlainDiffLine.height,
                 width: max(36, 8 + _digits * 14 * codeWidth),
                 onTap: widget.notes?.onLine,
+                onLines: widget.notes?.onLines,
                 child: SplitHalf(line: lines[n], old: old, digits: _digits, height: PlainDiffLine.height, copied: _old == old),
               ),
       );
       return SplitRow(half(a, true), half(b, false));
     },
   );
+}
+
+/// The rows, taken apart where something stands under one of them.
+List<Widget> rowsWith(List<(int?, int?)> rows, Map<int, List<Widget>> under, Widget Function(int from, int to) some) {
+  if (under.isEmpty) return [some(0, rows.length)];
+  final out = <Widget>[
+    if (under[-1] case final first?)
+      SliverToBoxAdapter(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: first),
+      ),
+  ];
+  var from = 0;
+  for (final (i, (a, b)) in rows.indexed) {
+    // an unchanged line is on both sides
+    final here = [...?under[a], if (b != a) ...?under[b]];
+    if (here.isEmpty) continue;
+    out
+      ..add(some(from, i + 1))
+      ..add(
+        SliverToBoxAdapter(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: here),
+        ),
+      );
+    from = i + 1;
+  }
+  return [...out, if (from < rows.length) some(from, rows.length)];
 }
 
 /// Opens the ways to look at a diff.

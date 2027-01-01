@@ -14,6 +14,7 @@ import '../look/working.dart';
 import '../model/desk.dart';
 import '../model/own.dart';
 import '../model/settings.dart';
+import '../model/notes.dart';
 import '../model/shell.dart';
 import '../model/words.dart';
 import 'been.dart';
@@ -27,6 +28,7 @@ import 'history.dart';
 import 'keys.dart';
 import 'online.dart';
 import 'names.dart';
+import 'notes.dart';
 import 'own.dart';
 import 'partners.dart';
 import 'parts.dart';
@@ -45,6 +47,7 @@ import 'tidy.dart';
 import 'told.dart';
 import 'review.dart';
 import 'trees.dart';
+import 'turns.dart';
 
 /// Finds commits, branches and things to do.
 Future<void> showFind(BuildContext context, Shell shell, GlobalKey<RiverListState> list) => showPaper(
@@ -186,6 +189,10 @@ class _FindState extends State<_Find> {
         if (words.isNotEmpty) _Item('Find lost commits', 'Action', () => showRecover(context, shell), also: 'recover restore undo deleted branch stash back missing'),
         if (words.isNotEmpty && d.state.head != null) _Item('Look at where you\'ve been', 'Action', () => showBeen(context, shell), also: 'reflog steps back history of head'),
         if (words.isNotEmpty && d.state.head != null) _Item('Look at the folders of this repository', 'Action', () => showTrees(context, shell), also: 'worktree worktrees list branch folder'),
+        if (words.isNotEmpty && shell.claude.program != null || d.turns.isNotEmpty)
+          _Item('See what each request to Claude changed', 'Action', () => showTurns(context, shell), also: 'claude code agent ai prompt undo session snapshot'),
+        if (words.isNotEmpty || shell.notes.isNotEmpty)
+          _Item('Notes for Claude', shell.notes.isEmpty ? 'Action' : noteCount(shell.notes.length), () => showNotes(context, shell), also: 'comment line review feedback copy agent ai'),
         for (final w in d.trees) _Item('Review what is new in ${treeName(w.tree)}', 'Folder', () => shell.reviewTree?.call(w.tree), also: 'worktree claude agent changes folder'),
         if (words.isNotEmpty)
           for (final b in others)

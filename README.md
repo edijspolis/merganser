@@ -235,6 +235,17 @@ Click a line to open it.
   against the last commit that both have. You don't have to go there, and looking changes nothing. From there, merge the branch,
   or copy everything into your own files without a commit: all of it or nothing, and Undo takes it back. Once everything is
   here, Merganser offers to remove the other folder.
+- **Requests to Claude Code** (only in Merganser for Linux, and for folders on your own computer): see what each request changed in your
+  files, committed or not, and undo just that one. What came before and after it stays, unless a later request changed the same lines; then
+  Merganser says so and changes nothing. Switch it on in Settings. Claude Code then runs a small part of Merganser when a request begins and
+  when it is done, which adds two entries to `~/.claude/settings.json`. That remembers all files that git doesn't ignore, new ones up to
+  50 MB, and the first words of what you wrote. All of it stays in the repository's `.git` folder, is never pushed, and is gone after
+  ten days. What you change yourself while Claude works counts as a part of the request.
+- **Notes for Claude**: click the plus to the left of a line, in Changes, on a commit, in a review of another folder or on a request to
+  Claude, and write what should be different. For several lines, drag from there, or hold Shift and click the first and the last. In Changes,
+  a right click does it for a changed line or the whole change. Copy takes all notes at once, each with its file, line numbers and the lines
+  themselves, to paste to Claude Code or anyone else. A note stays with its lines when they move, and the ones you copied go away when you
+  write the next. They are kept in Merganser's settings on your computer.
 - **Submodules**: add and remove them (the dots at the top of Changes, or Ctrl+K), download them or bring them to the commit that belongs here, one or all. Merganser offers that after a clone,
   a switch or a pull, and never does it by itself. A changed submodule lists its commits, and commits of yours that are on no
   branch get one before anything moves.

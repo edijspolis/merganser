@@ -2,6 +2,11 @@
 
 Each version has a heading of its own. `tool/release.sh` publishes the text under it, and the app shows it as it is here.
 
+## Next
+
+- Write notes on lines, in Changes, on commits, in reviews of other folders and on requests to Claude, and copy all of them at once to paste to Claude. Click the plus to the left of a line, drag from there over several, or right-click a changed line in Changes.
+- See what each request to Claude Code changed in your files, and undo just that one, while everything before and after it stays. Switch it on in Settings, under Requests to Claude Code. In the package for Linux, and for folders on your own computer.
+
 ## 2.1.0
 
 - Several names and email addresses, such as one for work and one for your own projects. Say which servers, companies on GitHub or folders each is for, and Merganser sets the right one in every repository you open or clone. The line above the commit button says who commits, and lets you pick another. Add them in Settings, under Other names.

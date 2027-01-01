@@ -23,6 +23,12 @@ String grouped(int n) => '$n'.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m)
 
 String baseName(String path) => path.substring(path.lastIndexOf(RegExp(r'[/\\]')) + 1);
 
+/// What to call a request to Claude Code: by its first line.
+String turnName(TurnInfo t) {
+  final line = t.text.trim().split('\n').first.trim();
+  return line.isEmpty ? 'A request' : line;
+}
+
 String folderName(String path) {
   final at = path.lastIndexOf(RegExp(r'[/\\]'));
   return at < 0 ? '' : path.substring(0, at);

@@ -37,7 +37,7 @@ use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 flutter_rust_bridge::frb_generated_boilerplate!(default_stream_sink_codec = SseCodec, default_rust_opaque = RustOpaqueMoi, default_rust_auto_opaque = RustAutoOpaqueMoi,);
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1719326551;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 705330678;
 
 // Section: executor
 
@@ -4701,6 +4701,38 @@ fn wire__crate__api__session__Session_tags_impl(
         },
     )
 }
+fn wire__crate__api__session__Session_take_back_turn_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo { debug_name: "Session_take_back_turn", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal },
+        move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Session>>>::sse_decode(&mut deserializer);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::types::Problem>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::session::Session::take_back_turn(&*api_that_guard, api_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__session__Session_take_request_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -4967,6 +4999,69 @@ fn wire__crate__api__session__Session_trees_impl(
                     }
                     let api_that_guard = api_that_guard.unwrap();
                     let output_ok = crate::api::session::Session::trees(&*api_that_guard)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__session__Session_turn_view_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo { debug_name: "Session_turn_view", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal },
+        move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Session>>>::sse_decode(&mut deserializer);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::types::Problem>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::session::Session::turn_view(&*api_that_guard, api_id)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__session__Session_turns_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo { debug_name: "Session_turns", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal },
+        move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<Session>>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::types::Problem>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::session::Session::turns(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -7013,6 +7108,18 @@ impl SseDecode for Vec<crate::api::types::TreeWork> {
     }
 }
 
+impl SseDecode for Vec<crate::api::types::TurnInfo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::types::TurnInfo>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::types::Written> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7695,6 +7802,34 @@ impl SseDecode for crate::api::types::TreeWork {
     }
 }
 
+impl SseDecode for crate::api::types::TurnInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        let mut var_again = <bool>::sse_decode(deserializer);
+        let mut var_asked = <i64>::sse_decode(deserializer);
+        let mut var_done = <Option<i64>>::sse_decode(deserializer);
+        let mut var_files = <u32>::sse_decode(deserializer);
+        let mut var_beside = <bool>::sse_decode(deserializer);
+        let mut var_switched = <bool>::sse_decode(deserializer);
+        return crate::api::types::TurnInfo { id: var_id, text: var_text, again: var_again, asked: var_asked, done: var_done, files: var_files, beside: var_beside, switched: var_switched };
+    }
+}
+
+impl SseDecode for crate::api::types::TurnView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_from = <String>::sse_decode(deserializer);
+        let mut var_to = <String>::sse_decode(deserializer);
+        let mut var_files = <Vec<crate::api::types::FileInfo>>::sse_decode(deserializer);
+        let mut var_nothing = <bool>::sse_decode(deserializer);
+        let mut var_clash = <Vec<String>>::sse_decode(deserializer);
+        let mut var_parts = <bool>::sse_decode(deserializer);
+        return crate::api::types::TurnView { from: var_from, to: var_to, files: var_files, nothing: var_nothing, clash: var_clash, parts: var_parts };
+    }
+}
+
 impl SseDecode for u32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -7892,35 +8027,38 @@ fn pde_ffi_dispatcher_primary_impl(
         142 => wire__crate__api__session__Session_stop_reading_impl(port, ptr, rust_vec_len, data_len),
         143 => wire__crate__api__session__Session_switch_branch_impl(port, ptr, rust_vec_len, data_len),
         144 => wire__crate__api__session__Session_tags_impl(port, ptr, rust_vec_len, data_len),
-        145 => wire__crate__api__session__Session_take_request_impl(port, ptr, rust_vec_len, data_len),
-        146 => wire__crate__api__session__Session_tidy_impl(port, ptr, rust_vec_len, data_len),
-        147 => wire__crate__api__session__Session_track_big_impl(port, ptr, rust_vec_len, data_len),
-        148 => wire__crate__api__session__Session_tree_diff_impl(port, ptr, rust_vec_len, data_len),
-        149 => wire__crate__api__session__Session_tree_pictures_impl(port, ptr, rust_vec_len, data_len),
-        150 => wire__crate__api__session__Session_tree_review_impl(port, ptr, rust_vec_len, data_len),
-        151 => wire__crate__api__session__Session_tree_stake_impl(port, ptr, rust_vec_len, data_len),
-        152 => wire__crate__api__session__Session_trees_impl(port, ptr, rust_vec_len, data_len),
-        153 => wire__crate__api__session__Session_undo_impl(port, ptr, rust_vec_len, data_len),
-        154 => wire__crate__api__session__Session_unlock_big_impl(port, ptr, rust_vec_len, data_len),
-        155 => wire__crate__api__session__Session_unstash_impl(port, ptr, rust_vec_len, data_len),
-        156 => wire__crate__api__session__Session_untrack_big_impl(port, ptr, rust_vec_len, data_len),
-        157 => wire__crate__api__session__Session_update_parts_impl(port, ptr, rust_vec_len, data_len),
-        158 => wire__crate__api__session__Session_who_said_impl(port, ptr, rust_vec_len, data_len),
-        159 => wire__crate__api__session__Session_your_messages_impl(port, ptr, rust_vec_len, data_len),
-        160 => wire__crate__api__types__absorbed_info_default_impl(port, ptr, rust_vec_len, data_len),
-        161 => wire__crate__api__library__ask_program_impl(port, ptr, rust_vec_len, data_len),
-        164 => wire__crate__api__library__find_repositories_impl(port, ptr, rust_vec_len, data_len),
-        165 => wire__crate__api__library__git_identity_impl(port, ptr, rust_vec_len, data_len),
-        166 => wire__crate__api__library__leave_server_impl(port, ptr, rust_vec_len, data_len),
-        167 => wire__crate__api__library__make_sample_impl(port, ptr, rust_vec_len, data_len),
-        168 => wire__crate__api__session__open_session_impl(port, ptr, rust_vec_len, data_len),
-        169 => wire__crate__api__library__peek_repository_impl(port, ptr, rust_vec_len, data_len),
-        170 => wire__crate__api__library__reach_server_impl(port, ptr, rust_vec_len, data_len),
-        171 => wire__crate__api__library__server_of_impl(port, ptr, rust_vec_len, data_len),
-        172 => wire__crate__api__library__set_git_identity_impl(port, ptr, rust_vec_len, data_len),
-        175 => wire__crate__api__types__sought_default_impl(port, ptr, rust_vec_len, data_len),
-        176 => wire__crate__api__library__start_repository_impl(port, ptr, rust_vec_len, data_len),
-        177 => wire__crate__api__library__trust_folder_impl(port, ptr, rust_vec_len, data_len),
+        145 => wire__crate__api__session__Session_take_back_turn_impl(port, ptr, rust_vec_len, data_len),
+        146 => wire__crate__api__session__Session_take_request_impl(port, ptr, rust_vec_len, data_len),
+        147 => wire__crate__api__session__Session_tidy_impl(port, ptr, rust_vec_len, data_len),
+        148 => wire__crate__api__session__Session_track_big_impl(port, ptr, rust_vec_len, data_len),
+        149 => wire__crate__api__session__Session_tree_diff_impl(port, ptr, rust_vec_len, data_len),
+        150 => wire__crate__api__session__Session_tree_pictures_impl(port, ptr, rust_vec_len, data_len),
+        151 => wire__crate__api__session__Session_tree_review_impl(port, ptr, rust_vec_len, data_len),
+        152 => wire__crate__api__session__Session_tree_stake_impl(port, ptr, rust_vec_len, data_len),
+        153 => wire__crate__api__session__Session_trees_impl(port, ptr, rust_vec_len, data_len),
+        154 => wire__crate__api__session__Session_turn_view_impl(port, ptr, rust_vec_len, data_len),
+        155 => wire__crate__api__session__Session_turns_impl(port, ptr, rust_vec_len, data_len),
+        156 => wire__crate__api__session__Session_undo_impl(port, ptr, rust_vec_len, data_len),
+        157 => wire__crate__api__session__Session_unlock_big_impl(port, ptr, rust_vec_len, data_len),
+        158 => wire__crate__api__session__Session_unstash_impl(port, ptr, rust_vec_len, data_len),
+        159 => wire__crate__api__session__Session_untrack_big_impl(port, ptr, rust_vec_len, data_len),
+        160 => wire__crate__api__session__Session_update_parts_impl(port, ptr, rust_vec_len, data_len),
+        161 => wire__crate__api__session__Session_who_said_impl(port, ptr, rust_vec_len, data_len),
+        162 => wire__crate__api__session__Session_your_messages_impl(port, ptr, rust_vec_len, data_len),
+        163 => wire__crate__api__types__absorbed_info_default_impl(port, ptr, rust_vec_len, data_len),
+        164 => wire__crate__api__library__ask_program_impl(port, ptr, rust_vec_len, data_len),
+        167 => wire__crate__api__library__find_repositories_impl(port, ptr, rust_vec_len, data_len),
+        168 => wire__crate__api__library__git_identity_impl(port, ptr, rust_vec_len, data_len),
+        169 => wire__crate__api__library__leave_server_impl(port, ptr, rust_vec_len, data_len),
+        170 => wire__crate__api__library__make_sample_impl(port, ptr, rust_vec_len, data_len),
+        171 => wire__crate__api__session__open_session_impl(port, ptr, rust_vec_len, data_len),
+        172 => wire__crate__api__library__peek_repository_impl(port, ptr, rust_vec_len, data_len),
+        173 => wire__crate__api__library__reach_server_impl(port, ptr, rust_vec_len, data_len),
+        174 => wire__crate__api__library__server_of_impl(port, ptr, rust_vec_len, data_len),
+        175 => wire__crate__api__library__set_git_identity_impl(port, ptr, rust_vec_len, data_len),
+        178 => wire__crate__api__types__sought_default_impl(port, ptr, rust_vec_len, data_len),
+        179 => wire__crate__api__library__start_repository_impl(port, ptr, rust_vec_len, data_len),
+        180 => wire__crate__api__library__trust_folder_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7955,11 +8093,11 @@ fn pde_ffi_dispatcher_sync_impl(
         124 => wire__crate__api__session__Session_server_impl(ptr, rust_vec_len, data_len),
         139 => wire__crate__api__session__Session_stop_impl(ptr, rust_vec_len, data_len),
         140 => wire__crate__api__session__Session_stop_fetching_quietly_impl(ptr, rust_vec_len, data_len),
-        162 => wire__crate__api__library__clone_name_impl(ptr, rust_vec_len, data_len),
-        163 => wire__crate__api__library__colour_lines_impl(ptr, rust_vec_len, data_len),
-        173 => wire__crate__api__library__sign_in_impl(ptr, rust_vec_len, data_len),
-        174 => wire__crate__api__library__sign_out_impl(ptr, rust_vec_len, data_len),
-        178 => wire__crate__api__library__use_server_impl(ptr, rust_vec_len, data_len),
+        165 => wire__crate__api__library__clone_name_impl(ptr, rust_vec_len, data_len),
+        166 => wire__crate__api__library__colour_lines_impl(ptr, rust_vec_len, data_len),
+        176 => wire__crate__api__library__sign_in_impl(ptr, rust_vec_len, data_len),
+        177 => wire__crate__api__library__sign_out_impl(ptr, rust_vec_len, data_len),
+        181 => wire__crate__api__library__use_server_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -9491,6 +9629,48 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::types::TreeWork> for crate::a
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::TurnInfo {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.again.into_into_dart().into_dart(),
+            self.asked.into_into_dart().into_dart(),
+            self.done.into_into_dart().into_dart(),
+            self.files.into_into_dart().into_dart(),
+            self.beside.into_into_dart().into_dart(),
+            self.switched.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::TurnInfo {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::TurnInfo> for crate::api::types::TurnInfo {
+    fn into_into_dart(self) -> crate::api::types::TurnInfo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::types::TurnView {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.from.into_into_dart().into_dart(),
+            self.to.into_into_dart().into_dart(),
+            self.files.into_into_dart().into_dart(),
+            self.nothing.into_into_dart().into_dart(),
+            self.clash.into_into_dart().into_dart(),
+            self.parts.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::TurnView {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::TurnView> for crate::api::types::TurnView {
+    fn into_into_dart(self) -> crate::api::types::TurnView {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::types::Underway {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -10746,6 +10926,16 @@ impl SseEncode for Vec<crate::api::types::TreeWork> {
     }
 }
 
+impl SseEncode for Vec<crate::api::types::TurnInfo> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::types::TurnInfo>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::types::Written> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -11364,6 +11554,32 @@ impl SseEncode for crate::api::types::TreeWork {
         <u32>::sse_encode(self.commits, serializer);
         <i64>::sse_encode(self.time, serializer);
         <bool>::sse_encode(self.same, serializer);
+    }
+}
+
+impl SseEncode for crate::api::types::TurnInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.text, serializer);
+        <bool>::sse_encode(self.again, serializer);
+        <i64>::sse_encode(self.asked, serializer);
+        <Option<i64>>::sse_encode(self.done, serializer);
+        <u32>::sse_encode(self.files, serializer);
+        <bool>::sse_encode(self.beside, serializer);
+        <bool>::sse_encode(self.switched, serializer);
+    }
+}
+
+impl SseEncode for crate::api::types::TurnView {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.from, serializer);
+        <String>::sse_encode(self.to, serializer);
+        <Vec<crate::api::types::FileInfo>>::sse_encode(self.files, serializer);
+        <bool>::sse_encode(self.nothing, serializer);
+        <Vec<String>>::sse_encode(self.clash, serializer);
+        <bool>::sse_encode(self.parts, serializer);
     }
 }
 

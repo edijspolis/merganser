@@ -11,6 +11,7 @@ import 'package:merganser/app.dart';
 import 'package:merganser/engine/api/library.dart';
 import 'package:merganser/engine/frb_generated.dart';
 import 'package:merganser/look/motion.dart';
+import 'package:merganser/model/claude.dart';
 import 'package:merganser/model/desk.dart';
 import 'package:merganser/model/opener.dart';
 import 'package:merganser/model/settings.dart';
@@ -76,6 +77,8 @@ class Lab {
       lab.started.add((command, at));
       return Errand.start(command: ['true'], folder: at, names: const {});
     };
+    // and nobody's own Claude may hear of this
+    shell.claude = Claude(program: '${Directory.current.path}/engine/target/release/merganser-server', folder: '${folder.path}/claude');
     shell.toBrowser = (url) async {
       lab.pages.add(url);
       return true;

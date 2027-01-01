@@ -51,6 +51,8 @@ void main() {
     await lab.rest();
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
     await lab.rest();
+    await lab.until(() => find.text('Replace origin/storm-alerts?').evaluate().isNotEmpty, 'the question');
+    await lab.rest();
     await lab.tap('Force push');
     expect((await lab.git(['ls-remote', 'origin', 'refs/heads/storm-alerts'])).split('\t').first, back);
     await lab.close();

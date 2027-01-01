@@ -13,6 +13,7 @@ import '../model/words.dart';
 import 'compare.dart';
 import 'commit_sheet.dart';
 import 'inside.dart';
+import 'notes.dart';
 import 'trees.dart';
 
 /// What to call a folder: by its branch, if it has one.
@@ -256,6 +257,7 @@ class _ReviewState extends State<_Review> {
           return _desk.session.treeDiff(path: t.path, since: r!.since, file: _file(path), all: all, loose: loose);
         },
         pictures: (path) => _desk.session.treePictures(path: t.path, since: r!.since, file: _file(path)),
+        notes: (diff) => notesOn(shell, diff, where: 'the folder ${near ?? t.path}'),
       );
     },
   );

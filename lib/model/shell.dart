@@ -3,15 +3,18 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../engine/api/library.dart';
 import '../engine/api/types.dart';
 import '../look/zoom.dart';
+import 'claude.dart';
 import 'desk.dart';
 import 'forge.dart';
 import 'forges.dart';
 import 'names.dart';
+import 'notes.dart';
 import 'opener.dart';
 import 'own.dart';
 import 'settings.dart';
@@ -87,6 +90,9 @@ class Shell extends ChangeNotifier {
 
   /// The other programs that open files.
   late final opener = Opener(settings);
+
+  /// How we hear of requests to Claude Code.
+  Claude claude = Claude();
 
   /// GitHub, GitLab and your accounts there.
   late final forges = Forges(settings, tell: _tell, say: say);
@@ -660,6 +666,85 @@ class Shell extends ChangeNotifier {
       ),
     ),
   );
+
+  // ---- notes on lines ----
+
+  /// What you wrote about lines in this repository.
+  List<Note> get notes => settings.notes[desk?.path] ?? const [];
+
+  void _keepNotes(String path, List<Note> all) {
+    all.isEmpty ? settings.notes.remove(path) : settings.notes[path] = all;
+    settings.save();
+    _tell();
+  }
+
+  /// Asks what you want to say about some lines of a diff, one after the other.
+  void askNote(DiffInfo diff, List<DiffLine> lines, {String where = ''}) {
+    final path = desk?.path;
+    if (path == null || lines.isEmpty || lines.any((l) => l.state == LineState.gap)) return;
+    final it = Note.on(diff.path, lines, where: where);
+    _askNote(it, 'Write a note', (text) {
+      _keepNotes(path, [
+        for (final n in settings.notes[path] ?? const <Note>[])
+          if (!n.copied) n,
+        it.copy(text: text),
+      ]);
+    });
+  }
+
+  void changeNote(Note it) {
+    final path = desk?.path;
+    if (path == null) return;
+    _askNote(it, 'Change the note', (text) {
+      _keepNotes(path, [for (final n in settings.notes[path] ?? const <Note>[]) identical(n, it) ? it.copy(text: text, copied: false) : n]);
+    });
+  }
+
+  void _askNote(Note it, String title, void Function(String text) then) => ask?.call(
+    Question(
+      title: title,
+      note: '${it.spot}. Only you see it, until you copy your notes and paste them to Claude.',
+      fields: [('What should be different, or what you want to know', it.text)],
+      long: true,
+      button: 'Keep',
+      onDone: (answers, _) async {
+        final text = answers.single.trim();
+        if (text.isEmpty) return 'Write something first.';
+        then(text);
+        return null;
+      },
+    ),
+  );
+
+  void removeNotes(List<Note> some) {
+    final path = desk?.path, before = notes;
+    if (path == null || some.isEmpty) return;
+    _keepNotes(path, [
+      for (final n in before)
+        if (!some.any((s) => identical(s, n))) n,
+    ]);
+    say(
+      Message(
+        'Removed ${noteCount(some.length)}',
+        action: 'Undo',
+        onAction: () => _keepNotes(path, [
+          for (final n in before)
+            if (some.any((s) => identical(s, n)) || (settings.notes[path] ?? const []).any((s) => identical(s, n))) n,
+          for (final n in settings.notes[path] ?? const <Note>[])
+            if (!before.any((b) => identical(b, n))) n,
+        ]),
+      ),
+    );
+  }
+
+  /// Copies the notes that weren't copied before, or all of them when there are none.
+  void copyNotes() {
+    final path = desk?.path, all = notes, fresh = all.where((n) => !n.copied).toList(), some = fresh.isEmpty ? all : fresh;
+    if (path == null || some.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: notesText(some)));
+    _keepNotes(path, [for (final n in all) n.copied ? n : n.copy(copied: true)]);
+    say(Message('Copied ${noteCount(some.length)}. Paste ${some.length == 1 ? 'it' : 'them'} to Claude'));
+  }
 
   /// Asks whether to approve a pull request, or what should change.
   void askReview(Topic t, {required bool approve, required VoidCallback then}) => _known(

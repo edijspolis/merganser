@@ -114,7 +114,7 @@ fn searches_messages_people_and_hashes() {
     assert_eq!(h.search("MARA release").unwrap(), [11]);
     assert_eq!(h.search("oldest phone").unwrap(), [8], "the long part of a message counts too");
     assert_eq!(h.search(&h.graph.ids[4].to_string()[..8]).unwrap(), [4]);
-    assert_eq!(h.search("  ").unwrap(), []);
+    assert!(h.search("  ").unwrap().is_empty());
     assert_eq!(h.search("you tables").unwrap().len(), 0);
 }
 

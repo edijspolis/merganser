@@ -447,6 +447,7 @@ class Desk extends ChangeNotifier {
       }
       // this may take longer in big folders, and nothing waits for it
       unawaited(readTrees());
+      unawaited(readTurns());
       unawaited(_readTaken());
     } finally {
       _tell();
@@ -537,6 +538,33 @@ class Desk extends ChangeNotifier {
       _treesAt = DateTime.now();
       _readingTrees = false;
     }
+  }
+
+  /// The requests to Claude Code that changed something here, the latest first.
+  List<TurnInfo> turns = const [];
+
+  Future<void> readTurns() async {
+    try {
+      final now = await session.turns();
+      if (_gone || listEquals(now, turns)) return;
+      turns = now;
+      _tell();
+    } on Problem catch (_) {
+      // an extra, which nobody waits for
+    }
+  }
+
+  /// Takes back what one request did to the files. What came after it stays.
+  Future<void> takeBackTurn(TurnInfo t) async {
+    if (_stuck()) return;
+    final name = turnName(t);
+    await _run('Undoing "$name"', () async {
+      final back = await session.takeBackTurn(id: t.id);
+      await refresh();
+      place = Place.changes;
+      final what = 'Undid "$name" in ${plural(back.files, 'file')}';
+      say(_done('$what. Nothing is committed yet', () => undo(back.undo), needs: Needs.nothing, what: what));
+    });
   }
 
   /// Merges what was committed in another folder. The rest stays there.
